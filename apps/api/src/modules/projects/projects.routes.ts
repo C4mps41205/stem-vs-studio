@@ -66,6 +66,25 @@ projectsRouter.get("/jobs/:jobId", async (req: AuthenticatedRequest, res) => {
   } catch (err) { handleRouteError(err, res); }
 });
 
+projectsRouter.post("/projects/:projectId/timeline", async (req: AuthenticatedRequest, res) => {
+  try {
+    const { timelineVersionId } = req.body as { timelineVersionId?: string };
+    res.json(await projectService.setTimelineVersion(req.user!.id, req.params.projectId, timelineVersionId ?? ""));
+  } catch (err) { handleRouteError(err, res); }
+});
+
+projectsRouter.get("/projects/:projectId/timeline", async (req: AuthenticatedRequest, res) => {
+  try {
+    res.json(await projectService.getTimelineVersion(req.user!.id, req.params.projectId));
+  } catch (err) { handleRouteError(err, res); }
+});
+
+projectsRouter.post("/projects/:projectId/export", async (req: AuthenticatedRequest, res) => {
+  try {
+    res.json(await projectService.exportProject(req.user!.id, req.params.projectId));
+  } catch (err) { handleRouteError(err, res); }
+});
+
 projectsRouter.get("/files/:fileId/url", async (req: AuthenticatedRequest, res) => {
   try {
     res.json(await projectService.getFileDownloadUrl(req.user!.id, req.params.fileId));
