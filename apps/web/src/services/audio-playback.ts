@@ -1,8 +1,12 @@
 import { ref } from "vue";
 
+const DRIFT_CORRECTION_THRESHOLD_SECONDS = 0.5;
+const HAVE_FUTURE_DATA = 3;
+
 export type PlaybackAudioElement = {
   currentTime: number;
   duration: number;
+  readyState: number;
   volume: number;
   muted: boolean;
   play: () => Promise<void>;
@@ -47,7 +51,7 @@ export function createSynchronizedPlayback() {
     const element = elements.get(control.id);
     if (!element || !control.available || !Number.isFinite(element.duration) || element.duration <= 0) return true;
     const targetTime = clamp(currentTime.value, 0, element.duration);
-    if (!force && Math.abs(element.currentTime - targetTime) < 0.2) return true;
+    if (!force && Math.abs(element.currentTime - targetTime) < DRIFT_CORRECTION_THRESHOLD_SECONDS) return true;
     try {
       element.currentTime = targetTime;
       return true;
@@ -141,10 +145,14 @@ export function createSynchronizedPlayback() {
       error.value = "No audio tracks are available to play.";
       return false;
     }
+    if (activeElements.some((element) => element.readyState < HAVE_FUTURE_DATA)) {
+      error.value = "Audio tracks are still buffering. Try again when they are ready.";
+      return false;
+    }
 
     error.value = "";
     if (duration.value > 0 && currentTime.value >= duration.value) seek(0);
-    if (!alignAvailableTracks(undefined, true)) return false;
+    if (!alignAvailableTracks()) return false;
     const results = await Promise.allSettled(activeElements.map((element) => element.play()));
     if (results.some((result) => result.status === "rejected")) {
       pause();

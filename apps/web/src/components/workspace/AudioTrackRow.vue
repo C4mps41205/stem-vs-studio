@@ -157,7 +157,7 @@ function onVolumeChange(event: Event) {
       :ref="setAudioElement"
       aria-hidden="true"
       class="sr-only"
-      preload="metadata"
+      preload="auto"
       :src="track.mediaUrl ?? undefined"
       tabindex="-1"
       @ended="emit('ended')"
