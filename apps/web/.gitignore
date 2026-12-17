@@ -1,0 +1,2 @@
+﻿# Root ignores are inherited; this file documents web-specific notes.
+# Keep .env files out of git.

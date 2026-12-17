@@ -25,3 +25,9 @@ Thumbs.db
 tmp/
 .temp/
 coverage/
+
+# TypeScript build info
+*.tsbuildinfo
+
+# TypeScript build info
+*.tsbuildinfo

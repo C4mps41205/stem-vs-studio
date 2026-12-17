@@ -3,7 +3,8 @@
 SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Moises Studio.
 
 ## Status
-- Phase: Discovery / MVP planning (no application code yet).
+- Phase: MVP foundation bootstrap (scaffold + local infra). Application features are being implemented incrementally.
+- Tracking: GitHub Issues (see repo issues).
 
 ## Product Goal (MVP)
 - Upload audio (max 100 MB).
@@ -28,6 +29,49 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 - `apps/api` (Node/TS): auth, projects, timeline, jobs, exports, signed URLs.
 - `workers/audio-worker` (Python): separation, tempo analysis, render/export.
 - `PostgreSQL`: source of truth. `Redis/BullMQ`: job orchestration. `S3`: artifacts.
+
+## Repository Layout
+- `apps/web` - Vue 3 + TypeScript web app (Vite)
+- `apps/api` - Node.js + TypeScript API (Express)
+- `workers/audio-worker` - Python worker (Docker, Spleeter/librosa/FFmpeg)
+- `docs/` - product/engineering docs
+- `.ai-team/` - AI team protocol, context, and agent roles
+
+## Getting Started (local)
+### Prerequisites
+- Node.js >= 20, npm
+- Docker + Docker Compose
+- Python 3.11+ (for local worker dev; Docker recommended)
+
+### 1) Start infrastructure
+```bash
+cp .env.example .env
+docker compose up -d
+```
+Services: Postgres (`5432`), Redis (`6379`), MinIO (`9000`, console `9001`).
+
+### 2) Run API
+```bash
+cd apps/api
+cp .env.example .env
+npm install
+npm run dev
+```
+Health check: `GET http://localhost:3000/health`
+
+### 3) Run Web
+```bash
+cd apps/web
+cp .env.example .env
+npm install
+npm run dev
+```
+
+### 4) Worker (Docker)
+```bash
+docker build -t stem-vs-audio-worker ./workers/audio-worker
+```
+(The queue consumer is a bootstrap placeholder; job processing will be implemented next.)
 
 ## Core Job Pipeline
 `uploaded -> separating -> analyzing -> ready -> rendering -> done | failed`
