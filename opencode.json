@@ -1,0 +1,68 @@
+﻿{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "tech-lead",
+  "agent": {
+    "tech-lead": {
+      "mode": "primary",
+      "description": "Plans tasks, delegates to specialist subagents, integrates and delivers the final result",
+      "prompt": "{file:./.ai-team/agents/tech-lead.md}",
+      "permission": {
+        "bash": {
+          "git merge *": "ask",
+          "git push --force*": "ask",
+          "gh pr merge *": "ask"
+        }
+      }
+    },
+    "software-architect": {
+      "mode": "subagent",
+      "description": "Designs solutions and reviews architecture boundaries and technical decisions",
+      "prompt": "{file:./.ai-team/agents/software-architect.md}"
+    },
+    "backend-developer": {
+      "mode": "subagent",
+      "description": "Implements Node.js/TypeScript API, auth, business rules and integrations",
+      "prompt": "{file:./.ai-team/agents/backend-developer.md}"
+    },
+    "frontend-developer": {
+      "mode": "subagent",
+      "description": "Implements Vue 3/TypeScript UI, API integration and accessibility",
+      "prompt": "{file:./.ai-team/agents/frontend-developer.md}"
+    },
+    "database-engineer": {
+      "mode": "subagent",
+      "description": "Designs PostgreSQL schema, migrations, indexes and data integrity",
+      "prompt": "{file:./.ai-team/agents/database-engineer.md}"
+    },
+    "qa-engineer": {
+      "mode": "subagent",
+      "description": "Writes and runs tests and validates acceptance criteria",
+      "prompt": "{file:./.ai-team/agents/qa-engineer.md}"
+    },
+    "code-reviewer": {
+      "mode": "subagent",
+      "description": "Independently reviews code for quality, security, architecture and tests",
+      "prompt": "{file:./.ai-team/agents/code-reviewer.md}",
+      "permission": {
+        "edit": "deny"
+      }
+    },
+    "devops-git-engineer": {
+      "mode": "subagent",
+      "description": "Manages branches, Conventional Commits, pull requests, CI and secrets hygiene",
+      "prompt": "{file:./.ai-team/agents/devops-git-engineer.md}",
+      "permission": {
+        "bash": {
+          "git merge *": "ask",
+          "git push --force*": "ask",
+          "gh pr merge *": "ask"
+        }
+      }
+    },
+    "documentation-engineer": {
+      "mode": "subagent",
+      "description": "Keeps README, API docs, ADRs and setup notes aligned with the code",
+      "prompt": "{file:./.ai-team/agents/documentation-engineer.md}"
+    }
+  }
+}
