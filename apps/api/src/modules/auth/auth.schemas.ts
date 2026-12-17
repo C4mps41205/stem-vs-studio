@@ -19,11 +19,12 @@ export const registerSchema = z.object({
 export const loginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1).max(128),
-  totpCode: z.string().trim().optional()
+  totpCode: z.string().trim().optional(),
+  recoveryCode: z.string().trim().optional()
 });
 
 export const refreshSchema = z.object({
-  refreshToken: z.string().min(20).optional() // also accepted via cookie
+  refreshToken: z.string().min(20).optional()
 });
 
 export const verifyEmailSchema = z.object({
@@ -37,4 +38,12 @@ export const forgotPasswordSchema = z.object({
 export const resetPasswordSchema = z.object({
   token: z.string().min(20),
   newPassword: passwordSchema
+});
+
+export const totpConfirmSchema = z.object({
+  code: z.string().trim().regex(/^\d{6}$/, "TOTP code must be 6 digits")
+});
+
+export const totpDisableSchema = z.object({
+  code: z.string().trim().regex(/^\d{6}$/, "TOTP code must be 6 digits")
 });

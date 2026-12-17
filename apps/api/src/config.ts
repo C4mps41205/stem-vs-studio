@@ -1,4 +1,4 @@
-﻿import "dotenv/config";
+import "dotenv/config";
 import { z } from "zod";
 
 const envSchema = z.object({
@@ -19,6 +19,7 @@ const envSchema = z.object({
     .transform((value) => value === "true"),
   JWT_ACCESS_SECRET: z.string().min(16, "JWT_ACCESS_SECRET must be set"),
   JWT_REFRESH_SECRET: z.string().min(16, "JWT_REFRESH_SECRET must be set"),
+  TOTP_ENCRYPTION_SECRET: z.string().min(32, "TOTP_ENCRYPTION_SECRET must be set"),
   ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().positive().default(15),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
   EMAIL_VERIFICATION_TTL_HOURS: z.coerce.number().int().positive().default(24),

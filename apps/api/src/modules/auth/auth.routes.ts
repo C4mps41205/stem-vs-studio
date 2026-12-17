@@ -2,7 +2,8 @@
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import {
-  registerSchema, loginSchema, refreshSchema, verifyEmailSchema, forgotPasswordSchema, resetPasswordSchema
+  registerSchema, loginSchema, refreshSchema, verifyEmailSchema, forgotPasswordSchema,
+  resetPasswordSchema, totpConfirmSchema, totpDisableSchema
 } from "./auth.schemas.js";
 import * as authService from "./auth.service.js";
 import { AuthError } from "./auth.service.js";
@@ -35,6 +36,7 @@ function setRefreshCookie(res: any, token: string) {
     maxAge: 30 * 24 * 3600 * 1000
   });
 }
+
 function clearRefreshCookie(res: any) {
   res.clearCookie("refresh_token", { path: "/api/auth" });
 }
@@ -49,16 +51,14 @@ function handleError(err: unknown, res: any) {
 authRouter.post("/register", strictLimiter, async (req, res) => {
   try {
     const body = registerSchema.parse(req.body);
-    const result = await authService.register(body, meta(req));
-    res.status(201).json(result);
+    res.status(201).json(await authService.register(body, meta(req)));
   } catch (err) { handleError(err, res); }
 });
 
 authRouter.post("/verify-email", strictLimiter, async (req, res) => {
   try {
     const body = verifyEmailSchema.parse(req.body);
-    const result = await authService.verifyEmail(body.token, meta(req));
-    res.json(result);
+    res.json(await authService.verifyEmail(body.token, meta(req)));
   } catch (err) { handleError(err, res); }
 });
 
@@ -86,8 +86,7 @@ authRouter.post("/refresh", async (req, res) => {
 
 authRouter.post("/logout", async (req, res) => {
   try {
-    const token = getRefreshToken(req);
-    await authService.logout(token, meta(req));
+    await authService.logout(getRefreshToken(req), meta(req));
     clearRefreshCookie(res);
     res.json({ ok: true });
   } catch (err) { handleError(err, res); }
@@ -96,8 +95,7 @@ authRouter.post("/logout", async (req, res) => {
 authRouter.post("/forgot-password", strictLimiter, async (req, res) => {
   try {
     const body = forgotPasswordSchema.parse(req.body);
-    const result = await authService.forgotPassword(body.email, meta(req));
-    res.json(result);
+    res.json(await authService.forgotPassword(body.email, meta(req)));
   } catch (err) { handleError(err, res); }
 });
 
@@ -112,7 +110,26 @@ authRouter.post("/reset-password", strictLimiter, async (req, res) => {
 
 authRouter.get("/me", requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
-    const me = await authService.getMe(req.user!.id);
-    res.json({ user: me });
+    res.json({ user: await authService.getMe(req.user!.id) });
+  } catch (err) { handleError(err, res); }
+});
+
+authRouter.post("/two-factor/totp/setup", requireAuth, strictLimiter, async (req: AuthenticatedRequest, res) => {
+  try {
+    res.json(await authService.setupTotp(req.user!.id, meta(req)));
+  } catch (err) { handleError(err, res); }
+});
+
+authRouter.post("/two-factor/totp/confirm", requireAuth, strictLimiter, async (req: AuthenticatedRequest, res) => {
+  try {
+    const body = totpConfirmSchema.parse(req.body);
+    res.json(await authService.confirmTotp(req.user!.id, body.code, meta(req)));
+  } catch (err) { handleError(err, res); }
+});
+
+authRouter.post("/two-factor/totp/disable", requireAuth, strictLimiter, async (req: AuthenticatedRequest, res) => {
+  try {
+    const body = totpDisableSchema.parse(req.body);
+    res.json(await authService.disableTotp(req.user!.id, body.code, meta(req)));
   } catch (err) { handleError(err, res); }
 });

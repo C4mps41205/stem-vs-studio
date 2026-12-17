@@ -3,7 +3,7 @@
 SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Moises Studio.
 
 ## Status
-- Phase: MVP foundation bootstrap (scaffold + local infra). Application features are being implemented incrementally.
+- Phase: Auth foundation implemented on `feature/auth-foundation`; project upload, separation jobs, timeline editor, and VS export are next.
 - Tracking: GitHub Issues (see repo issues).
 
 ## Product Goal (MVP)
@@ -58,6 +58,31 @@ npm install
 npm run dev
 ```
 Health check: `GET http://localhost:3000/health`
+
+Apply database migrations:
+```bash
+npm run migrate
+```
+
+Run API unit tests:
+```bash
+npm test
+```
+
+Auth endpoints:
+- `POST /api/auth/register`
+- `POST /api/auth/verify-email`
+- `POST /api/auth/login`
+- `POST /api/auth/refresh`
+- `POST /api/auth/logout`
+- `POST /api/auth/forgot-password`
+- `POST /api/auth/reset-password`
+- `GET /api/auth/me`
+- `POST /api/auth/two-factor/totp/setup`
+- `POST /api/auth/two-factor/totp/confirm`
+- `POST /api/auth/two-factor/totp/disable`
+
+Auth QA handoff: [`docs/auth-validation.md`](docs/auth-validation.md)
 
 ### 3) Run Web
 ```bash
