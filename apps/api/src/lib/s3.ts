@@ -14,6 +14,27 @@ const client = new S3Client({
   }
 });
 
+export class ObjectSizeLimitError extends Error {
+  constructor(maxBytes: number) {
+    super(`S3 object exceeds the ${maxBytes} byte read limit`);
+    this.name = "ObjectSizeLimitError";
+  }
+}
+
+function isMissingObjectError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const candidate = error as {
+    name?: unknown;
+    Code?: unknown;
+    $metadata?: { httpStatusCode?: unknown };
+  };
+  const codes = [candidate.name, candidate.Code];
+  return (
+    codes.some((code) => code === "NoSuchKey" || code === "NotFound") ||
+    (candidate.$metadata?.httpStatusCode === 404 && !codes.includes("NoSuchBucket"))
+  );
+}
+
 export async function createUploadUrl(objectKey: string, contentType: string): Promise<string> {
   return getSignedUrl(
     client,
@@ -34,11 +55,41 @@ export async function createDownloadUrl(objectKey: string): Promise<string> {
   );
 }
 
+export async function getObjectBytes(objectKey: string, maxBytes: number): Promise<Uint8Array | null> {
+  const response = await (async () => {
+    try {
+      return await client.send(new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey }));
+    } catch (error) {
+      if (isMissingObjectError(error)) return null;
+      throw error;
+    }
+  })();
+  if (!response) return null;
+  if (response.ContentLength !== undefined && response.ContentLength > maxBytes) {
+    throw new ObjectSizeLimitError(maxBytes);
+  }
+  if (!response.Body) {
+    throw new Error("S3 object response did not contain a body");
+  }
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  for await (const chunk of response.Body as AsyncIterable<Uint8Array>) {
+    totalBytes += chunk.byteLength;
+    if (totalBytes > maxBytes) {
+      throw new ObjectSizeLimitError(maxBytes);
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, totalBytes);
+}
+
 export async function objectExists(objectKey: string): Promise<boolean> {
   try {
     await client.send(new HeadObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey }));
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if (isMissingObjectError(error)) return false;
+    throw error;
   }
 }

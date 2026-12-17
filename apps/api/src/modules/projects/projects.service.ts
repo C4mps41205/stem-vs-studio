@@ -3,15 +3,39 @@ import path from "node:path";
 import { pool } from "../../db/pool.js";
 import { loadEnv } from "../../config.js";
 import { HttpError, fail } from "../../lib/http.js";
-import { createDownloadUrl, createUploadUrl, objectExists } from "../../lib/s3.js";
+import {
+  createDownloadUrl,
+  createUploadUrl,
+  getObjectBytes,
+  ObjectSizeLimitError,
+  objectExists
+} from "../../lib/s3.js";
 import { allowedAudioExtensions } from "./projects.schemas.js";
 
 const env = loadEnv();
+const MAX_WAVEFORM_BYTES = 32 * 1024;
+const MAX_WAVEFORM_PEAKS = 2048;
+const WAVEFORM_MIME_TYPE = "application/json";
+
+type WaveformPeaks = {
+  version: 1;
+  algorithm: "ffmpeg-mono-peak-v1";
+  durationMs: number;
+  normalization: "global_peak";
+  peaks: number[];
+};
 
 type FileObjectRow = {
   id: string;
   object_key: string;
   purpose: string;
+  size_bytes: string;
+  upload_status: string;
+};
+
+type WaveformFileRow = {
+  object_key: string;
+  mime_type: string;
   size_bytes: string;
   upload_status: string;
 };
@@ -259,8 +283,105 @@ export async function getProject(userId: string, projectId: string) {
 export async function getFileDownloadUrl(userId: string, fileId: string) {
   const file = await findOwnedFile(userId, fileId);
   if (!file) fail(404, "file_not_found", "File object not found.");
+  if (file.upload_status !== "uploaded") {
+    fail(409, "file_not_ready", "File object is not ready for download.");
+  }
+  if (!(await objectExists(file.object_key))) {
+    fail(404, "file_not_found", "File object was not found in storage.");
+  }
   const url = await createDownloadUrl(file.object_key);
   return { fileId, objectKey: file.object_key, url, expiresInSeconds: env.FILE_URL_TTL_SECONDS };
+}
+
+function parseWaveformPeaks(value: unknown): WaveformPeaks | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const waveform = value as Record<string, unknown>;
+  if (
+    waveform.version !== 1 ||
+    waveform.algorithm !== "ffmpeg-mono-peak-v1" ||
+    waveform.normalization !== "global_peak" ||
+    typeof waveform.durationMs !== "number" ||
+    !Number.isSafeInteger(waveform.durationMs) ||
+    waveform.durationMs <= 0 ||
+    !Array.isArray(waveform.peaks) ||
+    waveform.peaks.length < 1 ||
+    waveform.peaks.length > MAX_WAVEFORM_PEAKS ||
+    !waveform.peaks.every(
+      (peak) => typeof peak === "number" && Number.isFinite(peak) && peak >= 0 && peak <= 1
+    )
+  ) {
+    return null;
+  }
+  const maximum = Math.max(...waveform.peaks);
+  if (maximum !== 0 && maximum !== 1) return null;
+  return {
+    version: 1,
+    algorithm: "ffmpeg-mono-peak-v1",
+    durationMs: waveform.durationMs,
+    normalization: "global_peak",
+    peaks: waveform.peaks
+  };
+}
+
+export async function getFileWaveform(userId: string, fileId: string) {
+  const audioFile = await findOwnedFile(userId, fileId);
+  if (!audioFile || !["source_audio", "stem"].includes(audioFile.purpose)) {
+    fail(404, "file_not_found", "Audio file object not found.");
+  }
+  if (audioFile.upload_status !== "uploaded") {
+    fail(409, "file_not_ready", "Audio file object is not ready.");
+  }
+
+  const waveformObjectKey = `${audioFile.object_key}.waveform-v1.json`;
+  const artifactResult = await pool.query<WaveformFileRow>(
+    `SELECT object_key,mime_type,size_bytes,upload_status
+     FROM file_objects
+     WHERE owner_user_id=$1 AND bucket=$2 AND object_key=$3
+       AND purpose='waveform_peaks' AND deleted_at IS NULL
+     LIMIT 1`,
+    [userId, env.S3_BUCKET, waveformObjectKey]
+  );
+  const artifact = artifactResult.rows[0];
+  if (
+    !artifact ||
+    artifact.upload_status !== "uploaded" ||
+    artifact.mime_type !== WAVEFORM_MIME_TYPE
+  ) {
+    fail(404, "waveform_not_found", "Waveform data is not available for this audio file.");
+  }
+
+  const artifactSize = Number(artifact.size_bytes);
+  if (!Number.isSafeInteger(artifactSize) || artifactSize <= 0 || artifactSize > MAX_WAVEFORM_BYTES) {
+    fail(502, "waveform_invalid", "Stored waveform artifact has an invalid size.");
+  }
+
+  let bytes: Uint8Array | null;
+  try {
+    bytes = await getObjectBytes(artifact.object_key, MAX_WAVEFORM_BYTES);
+  } catch (error) {
+    if (error instanceof ObjectSizeLimitError) {
+      fail(502, "waveform_invalid", "Stored waveform artifact exceeds the size limit.");
+    }
+    throw error;
+  }
+  if (!bytes) {
+    fail(404, "waveform_not_found", "Waveform data is not available for this audio file.");
+  }
+  if (bytes.byteLength !== artifactSize) {
+    fail(502, "waveform_invalid", "Stored waveform artifact size does not match its file record.");
+  }
+
+  let waveformValue: unknown;
+  try {
+    waveformValue = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    fail(502, "waveform_invalid", "Stored waveform artifact is not valid JSON.");
+  }
+  const waveform = parseWaveformPeaks(waveformValue);
+  if (!waveform) {
+    fail(502, "waveform_invalid", "Stored waveform artifact does not match the supported format.");
+  }
+  return { fileId, waveform };
 }
 
 export async function getSourceObjectKey(userId: string, projectId: string): Promise<string> {

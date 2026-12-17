@@ -13,7 +13,7 @@
 - **audit_logs**: `id`, `user_id` (nullable FK), `action`, `entity_type`, `entity_id`, `metadata_json`, `ip_hash`, `created_at`.
 
 ## Storage
-- **file_objects**: `id`, `owner_user_id` (FK), `bucket`, `object_key`, `purpose` (`source_audio|stem|click_render|guide_render|export_zip|waveform_peaks`), `mime_type`, `size_bytes`, `checksum_sha256`, `duration_ms`, `sample_rate`, `channels`, `deleted_at`.
+- **file_objects**: `id`, `owner_user_id` (FK), `bucket`, `object_key`, `purpose` (`source_audio|stem|click_render|guide_render|export_zip|waveform_peaks`), `mime_type`, `size_bytes`, `checksum_sha256`, `duration_ms`, `sample_rate`, `channels`, `deleted_at`. Waveform peak artifacts use the `waveform_peaks` purpose and are stored beside their source/stem audio object with the versioned suffix `.waveform-v1.json`; access is derived from the owned audio file.
 
 ## Project / Editor
 - **projects**: `id`, `user_id` (FK), `name`, `source_file_id` (FK file_objects), `status` (`draft|processing|ready|failed`), `duration_ms`, `current_timeline_version_id` (FK), timestamps, `deleted_at`.

@@ -1,6 +1,6 @@
 import { Pool, type PoolClient } from "pg";
 import { UnrecoverableError } from "bullmq";
-import type { ProcessedStem, ProcessorOutput, SeparationPayload } from "./processor-client.js";
+import type { ProcessedStem, ProcessedWaveform, ProcessorOutput, SeparationPayload } from "./processor-client.js";
 
 export type QueueRecoveryRow = {
   id: string;
@@ -152,6 +152,48 @@ async function upsertStem(
   return fileId;
 }
 
+async function upsertWaveform(
+  client: PoolClient,
+  payload: SeparationPayload,
+  waveform: ProcessedWaveform,
+): Promise<string> {
+  const audioResult = await client.query(
+    `UPDATE file_objects
+     SET duration_ms=$4,updated_at=NOW()
+     WHERE owner_user_id=$1 AND object_key=$2 AND bucket=$3 AND purpose IN ('source_audio','stem')
+       AND upload_status='uploaded' AND deleted_at IS NULL`,
+    [payload.userId, waveform.audioObjectKey, waveform.bucket, waveform.durationMs],
+  );
+  if (audioResult.rowCount !== 1) {
+    throw new Error(`Audio object for waveform was not found or is not owned by the job user`);
+  }
+
+  const fileResult = await client.query<{ id: string }>(
+    `INSERT INTO file_objects
+       (owner_user_id,bucket,object_key,purpose,mime_type,size_bytes,duration_ms,sample_rate,channels,upload_status)
+     VALUES ($1,$2,$3,'waveform_peaks',$4,$5,$6,1000,1,'uploaded')
+     ON CONFLICT (bucket,object_key) DO UPDATE SET
+       purpose=EXCLUDED.purpose,mime_type=EXCLUDED.mime_type,size_bytes=EXCLUDED.size_bytes,
+       duration_ms=EXCLUDED.duration_ms,sample_rate=EXCLUDED.sample_rate,channels=EXCLUDED.channels,
+       upload_status='uploaded',deleted_at=NULL,updated_at=NOW()
+     WHERE file_objects.owner_user_id=EXCLUDED.owner_user_id
+     RETURNING id`,
+    [
+      payload.userId,
+      waveform.bucket,
+      waveform.objectKey,
+      waveform.mimeType,
+      waveform.sizeBytes,
+      waveform.durationMs,
+    ],
+  );
+  const fileId = fileResult.rows[0]?.id;
+  if (!fileId) {
+    throw new Error(`Waveform object key is already owned by another user: ${waveform.objectKey}`);
+  }
+  return fileId;
+}
+
 export async function markJobSucceeded(
   pool: Pool,
   payload: SeparationPayload,
@@ -175,10 +217,16 @@ export async function markJobSucceeded(
       const fileObjectId = await upsertStem(client, payload, stem);
       stems.push({ ...stem, fileObjectId });
     }
+    const waveforms = [];
+    for (const waveform of output.waveforms) {
+      const fileObjectId = await upsertWaveform(client, payload, waveform);
+      waveforms.push({ ...waveform, fileObjectId });
+    }
     const outputJson = {
       model: output.model,
       sourceObjectKey: output.sourceObjectKey,
       stems,
+      waveforms,
     };
 
     const updatedJob = await client.query(
