@@ -75,8 +75,8 @@ export async function listProjects(): Promise<ProjectSummary[]> {
   return response.items.map(parseProjectSummary);
 }
 
-export async function getProjectDetails(projectId: string): Promise<ProjectDetails> {
-  const response = await authenticatedRequest<unknown>(`/api/projects/${encodeURIComponent(projectId)}`);
+export async function getProjectDetails(projectId: string, signal?: AbortSignal): Promise<ProjectDetails> {
+  const response = await authenticatedRequest<unknown>(`/api/projects/${encodeURIComponent(projectId)}`, { signal });
   if (!isRecord(response) || !Array.isArray(response.tracks)) {
     throw new ApiError(502, "invalid_project_response", "The API returned an invalid project workspace.");
   }

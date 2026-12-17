@@ -6,6 +6,7 @@ import {
   createSeparationJob,
   createUploadTicket,
   findResumableSeparationJob,
+  listProjectSeparationJobs,
   MAX_AUDIO_FILE_BYTES,
   pollSeparationJob,
   transferAudioFile,
@@ -43,7 +44,8 @@ function job(
     type: "separate",
     status,
     model,
-    errorMessage
+    errorMessage,
+    stems: []
   };
 }
 
@@ -51,7 +53,7 @@ function jobResponse(
   status: SeparationJob["status"],
   errorMessage: string | null = null,
   model: SeparationJob["model"] = "4stems"
-) {
+): Record<string, unknown> {
   const parsedJob = job(status, errorMessage, model);
   return {
     id: parsedJob.id,
@@ -59,7 +61,8 @@ function jobResponse(
     type: parsedJob.type,
     status: parsedJob.status,
     errorMessage: parsedJob.errorMessage,
-    input: { model: parsedJob.model }
+    input: { model: parsedJob.model },
+    output: null
   };
 }
 
@@ -190,7 +193,6 @@ describe("audio separation flow", () => {
         jobResponse("queued", null, "4stems")
       ]
     });
-
     await expect(findResumableSeparationJob("project-1", "4stems")).resolves.toMatchObject({
       id: "job-1",
       status: "queued",
@@ -205,6 +207,40 @@ describe("audio separation flow", () => {
     await expect(findResumableSeparationJob("project-1", "2stems")).resolves.toMatchObject({
       status: "succeeded",
       model: "2stems"
+    });
+  });
+
+  it("uses only the API-provided stem file IDs for completed project jobs", async () => {
+    const response = jobResponse("succeeded", null, "2stems");
+    response.output = {
+      stems: [
+        { fileObjectId: "file-vocals", stemKind: "vocals", name: "vocals", sizeBytes: 1200 },
+        { fileObjectId: "file-other", stemKind: "other", name: "other", sizeBytes: 1800 }
+      ]
+    };
+    queueApiResponses({ items: [response] });
+
+    await expect(listProjectSeparationJobs("project-1")).resolves.toMatchObject([
+      {
+        id: "job-1",
+        model: "2stems",
+        stems: [
+          { fileObjectId: "file-vocals", stemKind: "vocals" },
+          { fileObjectId: "file-other", stemKind: "other" }
+        ]
+      }
+    ]);
+  });
+
+  it("rejects malformed completed stem metadata instead of creating broken tracks", async () => {
+    const response = jobResponse("succeeded", null, "2stems");
+    response.output = {
+      stems: [{ stemKind: "vocals", name: "vocals", sizeBytes: 1200 }]
+    };
+    queueApiResponses({ items: [response] });
+
+    await expect(listProjectSeparationJobs("project-1")).rejects.toMatchObject({
+      code: "invalid_job_response"
     });
   });
 

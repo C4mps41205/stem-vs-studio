@@ -1,129 +1,362 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
+import AudioTrackRow from "../components/workspace/AudioTrackRow.vue";
+import PlaybackTransport from "../components/workspace/PlaybackTransport.vue";
 import BaseButton from "../components/ui/BaseButton.vue";
-import BaseCard from "../components/ui/BaseCard.vue";
 import StatusBadge from "../components/ui/StatusBadge.vue";
-import { errorMessage } from "../services/api";
+import { ApiError, errorMessage } from "../services/api";
+import { downloadAudioFile, getFileMediaUrl, getFileWaveform } from "../services/audio-media";
+import { createSynchronizedPlayback, type TrackPlaybackControls } from "../services/audio-playback";
 import { getProjectDetails, type ProjectDetails } from "../services/projects";
-import { getSeparationJob, SEPARATION_MODELS } from "../services/separation";
+import {
+  getSeparationJob,
+  listProjectSeparationJobs,
+  SEPARATION_MODELS,
+  type SeparationJob
+} from "../services/separation";
+import { createWorkspaceTracks, type WorkspaceTrack } from "../services/workspace";
 
 const route = useRoute();
 const project = ref<ProjectDetails | null>(null);
+const workspaceTracks = ref<WorkspaceTrack[]>([]);
+const currentJob = ref<SeparationJob | null>(null);
 const loadState = ref<"loading" | "ready" | "error">("loading");
-const error = ref("");
+const projectError = ref("");
 const modelNotice = ref("");
-const separationModel = ref<string | null>(null);
-const stems = computed(() => project.value?.tracks.filter((track) => track.type === "stem") ?? []);
-const separationModelLabel = computed(
-  () => SEPARATION_MODELS.find((model) => model.value === separationModel.value)?.label ?? null
-);
+const selectedTrackId = ref<string | null>(null);
+const downloadingTrackId = ref<string | null>(null);
+const playback = createSynchronizedPlayback();
 let requestVersion = 0;
+let requestController: AbortController | null = null;
+
+const modelLabel = computed(
+  () => SEPARATION_MODELS.find((model) => model.value === currentJob.value?.model)?.label ?? null
+);
+const isProcessing = computed(
+  () => currentJob.value?.status === "queued" || currentJob.value?.status === "running" || project.value?.status === "processing"
+);
+const workspaceNotice = computed(() => {
+  if (isProcessing.value) return "Spleeter is processing this project. The original mix remains available.";
+  if (currentJob.value?.status === "failed") {
+    return currentJob.value.errorMessage || "The latest separation failed. The original mix is still available.";
+  }
+  if (!workspaceTracks.value.some((track) => track.kind === "stem")) {
+    return "No stems are available yet. They will appear here after a separation succeeds.";
+  }
+  return "";
+});
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
+function findCurrentJob(jobs: SeparationJob[]): { selected: SeparationJob | null; latest: SeparationJob | null } {
+  const separationJobs = jobs.filter((job) => job.type === "separate");
+  const latest = separationJobs[0] ?? null;
+  const active = separationJobs.find((job) => job.status === "queued" || job.status === "running");
+  const latestSuccess = separationJobs.find((job) => job.status === "succeeded");
+  return { selected: active ?? latestSuccess ?? latest, latest };
+}
+
+async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, version: number) {
+  if (!track.fileId) return;
+  track.mediaState = "loading";
+  track.mediaError = null;
+  track.waveformState = "loading";
+  track.waveformError = null;
+  track.downloadError = null;
+  playback.setTrackAvailable(track.id, false);
+
+  const stillCurrent = () => !signal.aborted && version === requestVersion;
+  const mediaTask = getFileMediaUrl(track.fileId, signal).then(
+    (media) => {
+      if (!stillCurrent()) return;
+      track.mediaUrl = media.url;
+      track.mediaState = "ready";
+      playback.setTrackAvailable(track.id, true);
+    },
+    (caught: unknown) => {
+      if (!stillCurrent() || isAbortError(caught)) return;
+      track.mediaState = caught instanceof ApiError && caught.status === 404 ? "unavailable" : "error";
+      track.mediaError = errorMessage(caught, "Audio could not be loaded.");
+      playback.setTrackAvailable(track.id, false);
+    }
+  );
+  const waveformTask = getFileWaveform(track.fileId, signal).then(
+    (waveform) => {
+      if (!stillCurrent()) return;
+      track.waveform = waveform;
+      track.waveformState = "ready";
+    },
+    (caught: unknown) => {
+      if (!stillCurrent() || isAbortError(caught)) return;
+      track.waveformState = caught instanceof ApiError && caught.status === 404 ? "unavailable" : "error";
+      track.waveformError = errorMessage(caught, "Waveform data could not be loaded.");
+    }
+  );
+
+  await Promise.all([mediaTask, waveformTask]);
+}
 
 async function loadProject() {
-  const currentRequest = ++requestVersion;
+  const version = ++requestVersion;
+  requestController?.abort();
+  const controller = new AbortController();
+  requestController = controller;
+  const { signal } = controller;
+
   loadState.value = "loading";
-  error.value = "";
+  projectError.value = "";
   modelNotice.value = "";
-  separationModel.value = null;
+  project.value = null;
+  currentJob.value = null;
+  workspaceTracks.value = [];
+  selectedTrackId.value = null;
+  playback.configure([]);
+
   const projectId = route.params.projectId;
   if (typeof projectId !== "string" || !projectId) {
     loadState.value = "error";
-    error.value = "The project identifier is missing.";
+    projectError.value = "The project identifier is missing.";
     return;
   }
 
   try {
-    const details = await getProjectDetails(projectId);
-    if (currentRequest !== requestVersion) return;
+    const details = await getProjectDetails(projectId, signal);
+    if (signal.aborted || version !== requestVersion) return;
+
+    let selectedJob: SeparationJob | null = null;
+    try {
+      const jobId = route.query.jobId;
+      if (typeof jobId === "string" && jobId) {
+        const requestedJob = await getSeparationJob(jobId, signal);
+        if (requestedJob.projectId !== projectId || requestedJob.type !== "separate") {
+          modelNotice.value = "The selected separation job does not belong to this project.";
+        } else {
+          selectedJob = requestedJob;
+        }
+      } else {
+        const jobs = await listProjectSeparationJobs(projectId, signal);
+        const { selected, latest } = findCurrentJob(jobs);
+        selectedJob = selected;
+        if (latest?.status === "failed" && selected?.status === "succeeded") {
+          modelNotice.value = "The latest attempt failed. Showing the most recent successful separation.";
+        }
+      }
+      if (selectedJob && !selectedJob.model) {
+        modelNotice.value = "The selected separation model could not be verified. Only the original mix is shown.";
+      } else if (selectedJob?.status === "succeeded" && selectedJob.stems.length === 0) {
+        modelNotice.value = "The completed separation returned no stem metadata. Only the original mix is shown.";
+      }
+    } catch (caught) {
+      if (signal.aborted || version !== requestVersion) return;
+      modelNotice.value = `Separation details could not be loaded: ${errorMessage(caught, "the job service is unavailable.")}`;
+    }
+
+    if (signal.aborted || version !== requestVersion) return;
     project.value = details;
+    currentJob.value = selectedJob;
+    workspaceTracks.value = createWorkspaceTracks(details, selectedJob);
+    selectedTrackId.value = workspaceTracks.value[0]?.id ?? null;
+    playback.configure(workspaceTracks.value.map((track) => track.id));
     loadState.value = "ready";
 
-    const jobId = route.query.jobId;
-    if (typeof jobId === "string" && jobId) {
-      try {
-        const job = await getSeparationJob(jobId);
-        if (currentRequest !== requestVersion) return;
-        if (job.projectId !== projectId || job.status !== "succeeded" || !job.model) {
-          modelNotice.value = "The selected separation model could not be verified.";
-        } else {
-          separationModel.value = job.model;
-        }
-      } catch (caught) {
-        if (currentRequest !== requestVersion) return;
-        modelNotice.value = errorMessage(caught, "The selected separation model could not be verified.");
-      }
-    }
+    void Promise.all(
+      workspaceTracks.value.map((track) => loadTrackMedia(track, signal, version))
+    );
   } catch (caught) {
-    if (currentRequest !== requestVersion) return;
+    if (signal.aborted || version !== requestVersion) return;
     loadState.value = "error";
-    error.value = errorMessage(caught, "Unable to load this project.");
+    projectError.value = errorMessage(caught, "Unable to load this project.");
   }
 }
 
-watch(() => route.params.projectId, () => {
-  void loadProject();
-}, { immediate: true });
+function controlsFor(trackId: string): TrackPlaybackControls {
+  return playback.getControl(trackId) ?? {
+    id: trackId,
+    available: false,
+    muted: false,
+    solo: false,
+    volume: 0.8
+  };
+}
+
+function setAudioElement(trackId: string, element: HTMLAudioElement | null) {
+  playback.setAudioElement(trackId, element);
+}
+
+function handleTrackFailure(track: WorkspaceTrack) {
+  track.mediaState = "error";
+  track.mediaError = "Audio playback failed. Reload the signed media URL and try again.";
+  playback.setTrackAvailable(track.id, false);
+}
+
+async function retryTrack(track: WorkspaceTrack) {
+  if (!requestController || !track.fileId) return;
+  track.mediaUrl = null;
+  await nextTick();
+  await loadTrackMedia(track, requestController.signal, requestVersion);
+}
+
+async function downloadTrack(track: WorkspaceTrack) {
+  if (!track.fileId || downloadingTrackId.value) return;
+  downloadingTrackId.value = track.id;
+  track.downloadError = null;
+  try {
+    await downloadAudioFile(track.fileId, `${track.name.toLowerCase().replaceAll(" ", "-")}.wav`);
+  } catch (caught) {
+    track.downloadError = errorMessage(caught, "The stem could not be downloaded.");
+  } finally {
+    downloadingTrackId.value = null;
+  }
+}
+
+function onTrackEnded(trackId: string) {
+  if (playback.controls.value.find((control) => control.available)?.id === trackId) playback.pause();
+}
+
+watch(
+  () => [route.params.projectId, route.query.jobId] as const,
+  () => void loadProject(),
+  { immediate: true }
+);
+
+onBeforeUnmount(() => {
+  requestVersion += 1;
+  requestController?.abort();
+  playback.pause();
+});
 </script>
 
 <template>
-  <main class="min-h-screen bg-canvas px-5 py-8 text-primary sm:px-8 sm:py-12">
-    <div class="mx-auto max-w-5xl">
-      <RouterLink class="text-sm font-medium text-accent underline-offset-4 hover:underline" :to="{ name: 'library' }">
-        Back to library
-      </RouterLink>
+  <div class="min-h-screen bg-canvas text-primary">
+    <header class="border-b border-line bg-panel/70 px-4 py-4 sm:px-8">
+      <div class="mx-auto flex max-w-screen-2xl items-center justify-between gap-4">
+        <div class="flex min-w-0 items-center gap-3">
+          <RouterLink
+            aria-label="Back to project library"
+            class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent font-bold text-canvas no-underline"
+            :to="{ name: 'library' }"
+          >
+            SV
+          </RouterLink>
+          <div class="min-w-0">
+            <p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-accent">Stem VS Studio</p>
+            <p class="truncate text-sm font-medium text-muted">{{ project?.name || "Project workspace" }}</p>
+          </div>
+        </div>
+        <RouterLink
+          class="min-h-11 rounded-lg border border-line px-4 py-3 text-sm font-semibold text-muted no-underline transition-colors hover:border-accent/50 hover:text-primary"
+          :to="{ name: 'library' }"
+        >
+          Back to library
+        </RouterLink>
+      </div>
+    </header>
 
-      <section v-if="loadState === 'loading'" aria-live="polite" class="mt-8">
-        <BaseCard class="p-6">
-          <StatusBadge label="Loading project" status="running" />
-          <p class="mt-4 text-sm text-muted">Project details are loading.</p>
-        </BaseCard>
+    <main class="mx-auto w-full max-w-screen-2xl px-4 pb-32 pt-7 sm:px-8 sm:pt-10">
+      <section v-if="loadState === 'loading'" aria-live="polite" class="rounded-2xl border border-line bg-panel p-6">
+        <StatusBadge label="Loading project" status="running" />
+        <p class="mt-4 text-sm text-muted">Project details and audio tracks are loading.</p>
       </section>
 
-      <section v-else-if="loadState === 'error'" class="mt-8">
-        <BaseCard class="p-6">
-          <p class="text-sm text-rose-200" role="alert">{{ error }}</p>
-          <BaseButton class="mt-5" type="button" variant="secondary" @click="loadProject">Try again</BaseButton>
-        </BaseCard>
+      <section v-else-if="loadState === 'error'" class="rounded-2xl border border-line bg-panel p-6 sm:p-8">
+        <p class="text-sm text-rose-200" role="alert">{{ projectError }}</p>
+        <BaseButton class="mt-5" type="button" variant="secondary" @click="loadProject">Try again</BaseButton>
       </section>
 
       <template v-else-if="project">
-        <header class="mt-8 flex flex-col gap-4 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <header class="flex flex-col gap-5 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
           <div class="min-w-0">
-            <p class="text-xs font-semibold uppercase tracking-widest text-accent">Project workspace</p>
+            <p class="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Spleeter playback workspace</p>
             <h1 class="mt-3 break-words text-3xl font-semibold tracking-tight sm:text-4xl">{{ project.name }}</h1>
-            <p class="mt-3 text-sm text-muted">Created {{ new Date(project.createdAt).toLocaleDateString("en") }}</p>
-            <p v-if="separationModelLabel" class="mt-2 text-sm text-muted">Separated with Spleeter {{ separationModelLabel }}</p>
-            <p v-else-if="modelNotice" class="mt-2 text-sm text-muted" role="status">{{ modelNotice }}</p>
+            <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
+              <span>{{ modelLabel ? `Spleeter ${modelLabel}` : "Original mix" }}</span>
+              <span>Created {{ new Date(project.createdAt).toLocaleDateString("en") }}</span>
+            </div>
           </div>
-          <StatusBadge :status="project.status" />
+          <div class="flex shrink-0 items-center gap-3">
+            <StatusBadge :status="project.status" />
+            <BaseButton :to="'/separate'" variant="primary">Separate another song</BaseButton>
+          </div>
         </header>
 
-        <BaseCard class="mt-8 p-5 sm:p-7">
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <p v-if="modelNotice" class="mt-5 rounded-xl border border-amber-300/20 bg-amber-200/5 px-4 py-3 text-sm text-amber-100" role="status">
+          {{ modelNotice }}
+        </p>
+        <p v-if="workspaceNotice" class="mt-5 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted" role="status">
+          {{ workspaceNotice }}
+        </p>
+
+        <section aria-label="Audio tracks" class="mt-6 overflow-hidden rounded-2xl border border-line bg-panel shadow-xl shadow-black/10">
+          <div class="flex flex-col gap-2 border-b border-line bg-panel-raised/60 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <div>
-              <p class="text-xs font-semibold uppercase tracking-widest text-muted">Available output</p>
-              <h2 class="mt-2 text-xl font-semibold tracking-tight">Stems</h2>
+              <p class="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Multitrack session</p>
+              <h2 class="mt-1 text-base font-semibold">Aligned audio</h2>
             </div>
-            <p class="text-sm text-muted">{{ stems.length }} available</p>
+            <p class="text-xs text-muted">{{ workspaceTracks.length }} {{ workspaceTracks.length === 1 ? "track" : "tracks" }} · source and available stems</p>
           </div>
 
-          <ul v-if="stems.length" class="mt-5 grid gap-3 sm:grid-cols-2">
-            <li v-for="stem in stems" :key="stem.id" class="rounded-xl border border-line bg-canvas px-4 py-3">
-              <p class="font-medium">{{ stem.name }}</p>
-              <p v-if="stem.stemKind" class="mt-1 text-xs capitalize text-muted">{{ stem.stemKind }}</p>
-            </li>
-          </ul>
-          <p v-else class="mt-5 rounded-xl border border-line bg-canvas p-4 text-sm leading-6 text-muted">
-            No stems are available yet. They will appear here after a separation succeeds.
-          </p>
-          <p class="mt-5 text-xs leading-5 text-muted">
-            Synchronized playback and track controls are part of the next workspace milestone.
-          </p>
-        </BaseCard>
+          <div class="overflow-x-auto">
+            <div class="min-w-[54rem]">
+              <div class="grid grid-cols-[15rem_minmax(0,1fr)] bg-panel-raised/30">
+                <p class="sticky left-0 z-10 border-r border-line bg-panel-raised px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-muted">Tracks</p>
+                <div class="relative h-10" aria-label="Time ruler" role="group">
+                  <span
+                    v-for="mark in 5"
+                    :key="mark"
+                    class="absolute top-0 flex h-full -translate-x-1/2 items-center border-l border-line pl-2 text-[10px] tabular-nums text-muted first:translate-x-0"
+                    :style="{ left: `${((mark - 1) / 4) * 100}%` }"
+                  >
+                    {{ Math.floor((playback.duration.value * (mark - 1)) / 4 / 60) }}:{{ String(Math.floor((playback.duration.value * (mark - 1)) / 4) % 60).padStart(2, "0") }}
+                  </span>
+                </div>
+              </div>
 
-        <BaseButton class="mt-6" :to="'/separate'" variant="primary">Separate another song</BaseButton>
+              <AudioTrackRow
+                v-for="track in workspaceTracks"
+                :key="track.id"
+                :current-time="playback.currentTime.value"
+                :download-busy="downloadingTrackId === track.id"
+                :duration="playback.duration.value"
+                :muted="controlsFor(track.id).muted"
+                :selected="selectedTrackId === track.id"
+                :solo="controlsFor(track.id).solo"
+                :track="track"
+                :volume="controlsFor(track.id).volume"
+                @audio-element="setAudioElement(track.id, $event)"
+                @download="downloadTrack(track)"
+                @ended="onTrackEnded(track.id)"
+                @media-error="handleTrackFailure(track)"
+                @metadata="playback.setDuration(track.id, $event)"
+                @mute="playback.toggleMute(track.id)"
+                @retry="retryTrack(track)"
+                @select="selectedTrackId = track.id"
+                @solo="playback.toggleSolo(track.id)"
+                @time-update="playback.updateFromTrack(track.id, $event)"
+                @volume="playback.setVolume(track.id, $event)"
+              />
+            </div>
+          </div>
+        </section>
+
+        <p class="mt-3 text-xs leading-5 text-muted">
+          Play, seek, mute, solo, and adjust each track independently. Missing waveform data does not prevent audio playback.
+        </p>
       </template>
-    </div>
-  </main>
+    </main>
+
+    <PlaybackTransport
+      v-if="loadState === 'ready'"
+      :current-time="playback.currentTime.value"
+      :duration="playback.duration.value"
+      :error="playback.error.value"
+      :is-playing="playback.isPlaying.value"
+      :can-play="playback.controls.value.some((control) => control.available)"
+      @pause="playback.pause()"
+      @play="playback.play()"
+      @seek="playback.seek($event)"
+    />
+  </div>
 </template>
