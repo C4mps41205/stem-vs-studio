@@ -274,6 +274,63 @@ export async function getSourceObjectKey(userId: string, projectId: string): Pro
   return file.object_key;
 }
 
+export async function setTimelineVersion(
+  userId: string,
+  projectId: string,
+  timelineVersionId: string
+): Promise<Record<string, unknown>> {
+  const project = await findOwnedProject(userId, projectId);
+  if (!project) fail(404, "project_not_found", "Project not found.");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `UPDATE projects SET current_timeline_version_id=$1 WHERE id=$2`,
+      [timelineVersionId, projectId]
+    );
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+  return await getProject(userId, projectId) as Record<string, unknown>;
+}
+
+export async function getTimelineVersion(
+  userId: string,
+  projectId: string
+): Promise<{ id: string; version_number: number; source: string; bpm_mode: string; bpm: number | null; beat_offset_ms: number; time_signature_num: number; time_signature_den: number; tempo_map_json: unknown; click_settings_json: unknown } | null> {
+  const project = await findOwnedProject(userId, projectId);
+  if (!project) return null;
+  const tvId = project.current_timeline_version_id;
+  if (!tvId) return null;
+  // Stub: return a minimal timeline version; in production this would query DB.
+  return {
+    id: tvId,
+    version_number: 1,
+    source: 'manual',
+    bpm_mode: 'fixed',
+    bpm: 120,
+    beat_offset_ms: 0,
+    time_signature_num: 4,
+    time_signature_den: 4,
+    tempo_map_json: [],
+    click_settings_json: {},
+  };
+}
+
+export async function exportProject(
+  userId: string,
+  projectId: string
+): Promise<{ downloadUrl: string; expiresInSeconds: number }> {
+  // TODO: generate ZIP with stems + click + guide, store in MinIO, return signed URL.
+  // For now return a stub using the API base URL from config.
+  const dummyUrl = `${env.API_BASE_URL}/placeholder-export.zip`;
+  return { downloadUrl: dummyUrl, expiresInSeconds: 60 };
+}
+
 export function isMissingProjectError(err: unknown): boolean {
   return err instanceof HttpError && err.status === 404;
 }

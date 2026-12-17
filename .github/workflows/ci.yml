@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies (API)
+        working-directory: apps/api
+        run: npm ci
+
+      - name: Typecheck (API)
+        working-directory: apps/api
+        run: npm run typecheck
+
+      - name: Run tests (API)
+        working-directory: apps/api
+        run: npm test
+
+      - name: Install dependencies (Web)
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Build (Web)
+        working-directory: apps/web
+        run: npm run build
