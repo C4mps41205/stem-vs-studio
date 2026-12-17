@@ -24,6 +24,14 @@ Use the corresponding utilities such as `bg-canvas`, `bg-panel`, `border-line`, 
 
 Keep controls keyboard-operable, retain visible focus indicators, and check layouts at narrow viewport widths when adding screens.
 
+## Authentication and sessions
+
+The web router protects project routes and restores sessions through the API refresh endpoint. The access token stays in application memory; the refresh token is sent only in the API's existing HttpOnly cookie. Do not persist tokens in `localStorage` or expose them in URLs.
+
+Auth requests use `VITE_API_BASE_URL` and include credentials so the browser can send the refresh cookie. Set the API's `WEB_ORIGIN` to the web app origin for local development.
+
+The current auth API has no resend-verification endpoint. An expired or missing verification link must be handled through the project maintainer until that API capability is added.
+
 ## Build
 
 From this directory, run:
