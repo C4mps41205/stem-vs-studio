@@ -79,4 +79,9 @@ describe("audio track row", () => {
     await wrapper.get("audio").trigger("error");
     expect(wrapper.emitted("media-error")).toHaveLength(1);
   });
+
+  it("preloads audio before synchronized playback starts", () => {
+    const wrapper = mountTrack();
+    expect(wrapper.get("audio").attributes("preload")).toBe("auto");
+  });
 });
