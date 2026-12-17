@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { decryptSecret, encryptSecret, randomTokenPair, sha256 } from "./crypto.js";
+
+describe("crypto helpers", () => {
+  it("round-trips encrypted secrets", () => {
+    const secret = "JBSWY3DPEHPK3PXP";
+    const encrypted = encryptSecret(secret, "a-development-encryption-secret");
+    expect(encrypted).not.toContain(secret);
+    expect(decryptSecret(encrypted, "a-development-encryption-secret")).toBe(secret);
+  });
+
+  it("rejects tampered encrypted secrets", () => {
+    const encrypted = encryptSecret("JBSWY3DPEHPK3PXP", "a-development-encryption-secret");
+    const [iv, tag, value] = encrypted.split(".");
+    const tampered = [iv, tag, `${value.slice(0, -2)}AA`].join(".");
+    expect(() => decryptSecret(tampered, "a-development-encryption-secret")).toThrow();
+  });
+
+  it("creates token/hash pairs", () => {
+    const pair = randomTokenPair(32);
+    expect(pair.token).not.toBe(pair.tokenHash);
+    expect(sha256(pair.token)).toBe(pair.tokenHash);
+  });
+});
