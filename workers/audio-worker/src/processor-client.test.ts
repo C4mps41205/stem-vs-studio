@@ -35,6 +35,44 @@ const validResponse = {
         mimeType: "audio/wav",
       },
     ],
+    waveforms: [
+      {
+        audioObjectKey: payload.sourceObjectKey,
+        objectKey: `${payload.sourceObjectKey}.waveform-v1.json`,
+        bucket: "stem-vs-studio",
+        sizeBytes: 120,
+        mimeType: "application/json",
+        version: 1,
+        algorithm: "ffmpeg-mono-peak-v1",
+        normalization: "global_peak",
+        durationMs: 180000,
+        peakCount: 2048,
+      },
+      {
+        audioObjectKey: "users/user-id/projects/project-id/stems/job-id/vocals.wav",
+        objectKey: "users/user-id/projects/project-id/stems/job-id/vocals.wav.waveform-v1.json",
+        bucket: "stem-vs-studio",
+        sizeBytes: 120,
+        mimeType: "application/json",
+        version: 1,
+        algorithm: "ffmpeg-mono-peak-v1",
+        normalization: "global_peak",
+        durationMs: 180000,
+        peakCount: 2048,
+      },
+      {
+        audioObjectKey: "users/user-id/projects/project-id/stems/job-id/other.wav",
+        objectKey: "users/user-id/projects/project-id/stems/job-id/other.wav.waveform-v1.json",
+        bucket: "stem-vs-studio",
+        sizeBytes: 120,
+        mimeType: "application/json",
+        version: 1,
+        algorithm: "ffmpeg-mono-peak-v1",
+        normalization: "global_peak",
+        durationMs: 180000,
+        peakCount: 2048,
+      },
+    ],
   },
 };
 
@@ -60,6 +98,7 @@ test("sends a private processor request and accepts valid stem metadata", async 
   assert.equal(request?.url, "http://audio-processor:8000/v1/jobs/separate");
   assert.equal(request?.headers.get("authorization"), "Bearer test-token");
   assert.equal(result.stems.length, 2);
+  assert.equal(result.waveforms.length, 3);
 });
 
 test("rejects incomplete or out-of-scope processor output without retrying", async () => {
@@ -68,6 +107,44 @@ test("rejects incomplete or out-of-scope processor output without retrying", asy
     output: { ...validResponse.output, stems: [validResponse.output.stems[0]] },
   })) as typeof fetch;
 
+  await assert.rejects(
+    requestAudioProcessor(payload, {
+      url: "http://audio-processor:8000",
+      token: "test-token",
+      timeoutMs: 1000,
+      bucket: "stem-vs-studio",
+    }),
+    UnrecoverableError,
+  );
+});
+
+test("rejects incomplete or oversized waveform metadata without retrying", async () => {
+  globalThis.fetch = (async () => Response.json({
+    ...validResponse,
+    output: {
+      ...validResponse.output,
+      waveforms: validResponse.output.waveforms.slice(0, 2),
+    },
+  })) as typeof fetch;
+  await assert.rejects(
+    requestAudioProcessor(payload, {
+      url: "http://audio-processor:8000",
+      token: "test-token",
+      timeoutMs: 1000,
+      bucket: "stem-vs-studio",
+    }),
+    UnrecoverableError,
+  );
+
+  globalThis.fetch = (async () => Response.json({
+    ...validResponse,
+    output: {
+      ...validResponse.output,
+      waveforms: validResponse.output.waveforms.map((waveform, index) =>
+        index === 0 ? { ...waveform, sizeBytes: 32 * 1024 + 1 } : waveform,
+      ),
+    },
+  })) as typeof fetch;
   await assert.rejects(
     requestAudioProcessor(payload, {
       url: "http://audio-processor:8000",

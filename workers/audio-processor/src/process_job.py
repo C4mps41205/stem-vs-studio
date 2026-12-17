@@ -9,8 +9,17 @@ from typing import Any
 from uuid import UUID
 
 from .audio import STEM_KIND_ORDER, run_spleeter
-from .config import load_config
+from .config import Config, load_config
 from .storage import download_to_path, upload_file
+from .waveform import (
+    MAX_WAVEFORM_BYTES,
+    WAVEFORM_ALGORITHM,
+    WAVEFORM_NORMALIZATION,
+    WAVEFORM_VERSION,
+    generate_waveform_peaks,
+    waveform_object_key,
+    write_waveform_peaks,
+)
 
 
 class JobProcessingError(RuntimeError):
@@ -68,6 +77,41 @@ def stem_output_key(*, user_id: str, project_id: str, job_id: str, stem_kind: st
     return f"users/{user_id}/projects/{project_id}/stems/{job_id}/{stem_kind}.wav"
 
 
+def _upload_waveform(
+    *,
+    config: Config,
+    audio_path: Path,
+    audio_object_key: str,
+    destination: Path,
+    timeout_seconds: int,
+) -> dict[str, Any]:
+    try:
+        waveform = generate_waveform_peaks(audio_path, timeout_seconds)
+        encoded_size = write_waveform_peaks(destination, waveform)
+    except TimeoutError:
+        raise
+    except RuntimeError as exc:
+        raise JobProcessingError("waveform_generation_failed", str(exc)) from exc
+    object_key = waveform_object_key(audio_object_key)
+    size_bytes = upload_file(
+        config, source=destination, object_key=object_key, content_type="application/json"
+    )
+    if size_bytes <= 0 or size_bytes > MAX_WAVEFORM_BYTES or size_bytes != encoded_size:
+        raise JobProcessingError("waveform_upload_failed", "Uploaded waveform artifact has an invalid size")
+    return {
+        "audioObjectKey": audio_object_key,
+        "objectKey": object_key,
+        "bucket": config.s3_bucket,
+        "sizeBytes": size_bytes,
+        "mimeType": "application/json",
+        "version": WAVEFORM_VERSION,
+        "algorithm": WAVEFORM_ALGORITHM,
+        "normalization": WAVEFORM_NORMALIZATION,
+        "durationMs": waveform["durationMs"],
+        "peakCount": len(waveform["peaks"]),
+    }
+
+
 def process(payload: dict[str, Any]) -> dict[str, Any]:
     config = load_config()
     job_id = payload["jobId"]
@@ -94,6 +138,15 @@ def process(payload: dict[str, Any]) -> dict[str, Any]:
             timeout_seconds=config.process_timeout_seconds,
         )
 
+        output_waveforms = [
+            _upload_waveform(
+                config=config,
+                audio_path=source_path,
+                audio_object_key=source_object_key,
+                destination=tmp_dir / "waveforms" / "source.json",
+                timeout_seconds=config.process_timeout_seconds,
+            )
+        ]
         output_stems: list[dict[str, Any]] = []
         for stem in stem_outputs:
             object_key = stem_output_key(
@@ -114,11 +167,21 @@ def process(payload: dict[str, Any]) -> dict[str, Any]:
                     "mimeType": "audio/wav",
                 }
             )
+            output_waveforms.append(
+                _upload_waveform(
+                    config=config,
+                    audio_path=stem.file_path,
+                    audio_object_key=object_key,
+                    destination=tmp_dir / "waveforms" / f"{stem.stem_kind}.json",
+                    timeout_seconds=config.process_timeout_seconds,
+                )
+            )
 
     return {
         "model": model,
         "sourceObjectKey": source_object_key,
         "stems": output_stems,
+        "waveforms": output_waveforms,
     }
 
 

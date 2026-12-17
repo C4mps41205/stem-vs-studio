@@ -69,14 +69,33 @@ class ProcessJobTests(unittest.TestCase):
                 patch("src.process_job.load_config", return_value=config),
                 patch("src.process_job.download_to_path", return_value=8),
                 patch("src.process_job.run_spleeter", return_value=outputs) as run_spleeter,
-                patch("src.process_job.upload_file", side_effect=[6, 5]) as upload_file,
+                patch(
+                    "src.process_job.generate_waveform_peaks",
+                    return_value={
+                        "version": 1,
+                        "algorithm": "ffmpeg-mono-peak-v1",
+                        "durationMs": 180000,
+                        "normalization": "global_peak",
+                        "peaks": [0.5, 1.0],
+                    },
+                ),
+                patch(
+                    "src.process_job.upload_file",
+                    side_effect=lambda _config, *, source, object_key, content_type: source.stat().st_size,
+                ) as upload_file,
             ):
                 result = process(PAYLOAD)
 
         self.assertEqual([stem["stemKind"] for stem in result["stems"]], ["vocals", "other"])
         self.assertEqual([stem["sizeBytes"] for stem in result["stems"]], [6, 5])
+        self.assertEqual([waveform["audioObjectKey"] for waveform in result["waveforms"]], [
+            PAYLOAD["sourceObjectKey"],
+            result["stems"][0]["objectKey"],
+            result["stems"][1]["objectKey"],
+        ])
+        self.assertTrue(all(waveform["sizeBytes"] > 0 for waveform in result["waveforms"]))
         self.assertEqual(run_spleeter.call_args.kwargs["timeout_seconds"], 900)
-        self.assertEqual(upload_file.call_count, 2)
+        self.assertEqual(upload_file.call_count, 5)
 
     def test_process_rejects_empty_source(self) -> None:
         config = Config(
@@ -118,7 +137,21 @@ class ProcessJobTests(unittest.TestCase):
                 patch("src.process_job.load_config", return_value=config),
                 patch("src.process_job.download_to_path", return_value=8),
                 patch("src.process_job.run_spleeter", return_value=outputs),
-                patch("src.process_job.upload_file", side_effect=[6, 0]),
+                patch(
+                    "src.process_job.generate_waveform_peaks",
+                    return_value={
+                        "version": 1,
+                        "algorithm": "ffmpeg-mono-peak-v1",
+                        "durationMs": 180000,
+                        "normalization": "global_peak",
+                        "peaks": [1.0],
+                    },
+                ),
+                patch(
+                    "src.process_job.upload_file",
+                    side_effect=lambda _config, *, source, object_key, content_type:
+                        source.stat().st_size if object_key.endswith(".waveform-v1.json") else 0,
+                ),
             ):
                 with self.assertRaisesRegex(JobProcessingError, "Uploaded stem is empty"):
                     process(PAYLOAD)

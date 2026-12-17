@@ -90,3 +90,9 @@ projectsRouter.get("/files/:fileId/url", async (req: AuthenticatedRequest, res) 
     res.json(await projectService.getFileDownloadUrl(req.user!.id, req.params.fileId));
   } catch (err) { handleRouteError(err, res); }
 });
+
+projectsRouter.get("/files/:fileId/waveform", async (req: AuthenticatedRequest, res) => {
+  try {
+    res.json(await projectService.getFileWaveform(req.user!.id, req.params.fileId));
+  } catch (err) { handleRouteError(err, res); }
+});

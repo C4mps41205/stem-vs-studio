@@ -35,6 +35,7 @@ class ProcessorServerTests(unittest.TestCase):
                 "model": "2stems",
                 "sourceObjectKey": "source.wav",
                 "stems": [],
+                "waveforms": [],
             },
         )
         self.process_mock = self.process_patch.start()

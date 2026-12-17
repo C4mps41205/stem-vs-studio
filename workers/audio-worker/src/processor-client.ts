@@ -1,5 +1,8 @@
 import { UnrecoverableError } from "bullmq";
 
+const MAX_WAVEFORM_BYTES = 32 * 1024;
+const MAX_WAVEFORM_PEAKS = 2048;
+
 export type SeparationPayload = {
   jobId: string;
   projectId: string;
@@ -17,10 +20,24 @@ export type ProcessedStem = {
   mimeType: "audio/wav";
 };
 
+export type ProcessedWaveform = {
+  audioObjectKey: string;
+  objectKey: string;
+  bucket: string;
+  sizeBytes: number;
+  mimeType: "application/json";
+  version: 1;
+  algorithm: "ffmpeg-mono-peak-v1";
+  normalization: "global_peak";
+  durationMs: number;
+  peakCount: number;
+};
+
 export type ProcessorOutput = {
   model: SeparationPayload["model"];
   sourceObjectKey: string;
   stems: ProcessedStem[];
+  waveforms: ProcessedWaveform[];
 };
 
 const expectedStems: Record<SeparationPayload["model"], ProcessedStem["stemKind"][]> = {
@@ -46,7 +63,8 @@ function validateOutput(value: unknown, payload: SeparationPayload, bucket: stri
   if (
     output.model !== payload.model ||
     output.sourceObjectKey !== payload.sourceObjectKey ||
-    !Array.isArray(output.stems)
+    !Array.isArray(output.stems) ||
+    !Array.isArray(output.waveforms)
   ) {
     throw new UnrecoverableError("Audio processor response does not match the requested job");
   }
@@ -98,10 +116,69 @@ function validateOutput(value: unknown, payload: SeparationPayload, bucket: stri
     throw new UnrecoverableError(`Audio processor did not return all ${payload.model} stems`);
   }
 
+  const expectedAudioKeys = [payload.sourceObjectKey, ...stems.map((stem) => stem.objectKey)];
+  const waveforms: ProcessedWaveform[] = [];
+  for (const candidate of output.waveforms) {
+    if (!isRecord(candidate)) {
+      throw new UnrecoverableError("Audio processor returned invalid waveform metadata");
+    }
+
+    const sizeBytes = candidate.sizeBytes;
+    const durationMs = candidate.durationMs;
+    const peakCount = candidate.peakCount;
+    if (
+      typeof candidate.audioObjectKey !== "string" ||
+      !expectedAudioKeys.includes(candidate.audioObjectKey) ||
+      candidate.objectKey !== `${candidate.audioObjectKey}.waveform-v1.json` ||
+      candidate.bucket !== bucket ||
+      typeof sizeBytes !== "number" ||
+      !Number.isSafeInteger(sizeBytes) ||
+      sizeBytes <= 0 ||
+      sizeBytes > MAX_WAVEFORM_BYTES ||
+      candidate.mimeType !== "application/json" ||
+      candidate.version !== 1 ||
+      candidate.algorithm !== "ffmpeg-mono-peak-v1" ||
+      candidate.normalization !== "global_peak" ||
+      typeof durationMs !== "number" ||
+      !Number.isSafeInteger(durationMs) ||
+      durationMs <= 0 ||
+      typeof peakCount !== "number" ||
+      !Number.isSafeInteger(peakCount) ||
+      peakCount <= 0 ||
+      peakCount > MAX_WAVEFORM_PEAKS
+    ) {
+      throw new UnrecoverableError("Audio processor returned invalid waveform metadata");
+    }
+
+    waveforms.push({
+      audioObjectKey: candidate.audioObjectKey,
+      objectKey: candidate.objectKey,
+      bucket,
+      sizeBytes,
+      mimeType: "application/json",
+      version: 1,
+      algorithm: "ffmpeg-mono-peak-v1",
+      normalization: "global_peak",
+      durationMs,
+      peakCount,
+    });
+  }
+
+  if (
+    waveforms.length !== expectedAudioKeys.length ||
+    new Set(waveforms.map((waveform) => waveform.audioObjectKey)).size !== expectedAudioKeys.length ||
+    !expectedAudioKeys.every((audioObjectKey) =>
+      waveforms.some((waveform) => waveform.audioObjectKey === audioObjectKey),
+    )
+  ) {
+    throw new UnrecoverableError("Audio processor did not return waveform data for every audio file");
+  }
+
   return {
     model: payload.model,
     sourceObjectKey: payload.sourceObjectKey,
     stems,
+    waveforms,
   };
 }
 
