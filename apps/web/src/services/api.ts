@@ -21,6 +21,7 @@ export type ApiRequestOptions = {
   method?: string;
   body?: unknown;
   accessToken?: string;
+  signal?: AbortSignal;
 };
 
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
@@ -34,6 +35,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       method: options.method ?? "GET",
       headers,
       credentials: "include",
+      signal: options.signal,
       body: options.body === undefined ? undefined : JSON.stringify(options.body)
     });
   } catch {

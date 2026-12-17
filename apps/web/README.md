@@ -36,6 +36,12 @@ The current auth API has no resend-verification endpoint. An expired or missing 
 
 The authenticated library reads `GET /api/projects` and uses the API's per-user ownership checks. Search and status filters operate on the returned project list; the list response does not include track counts, so the project workspace reads `GET /api/projects/:projectId` for available stems. No sample projects are inserted into the UI.
 
+## Upload and separation
+
+The separation screen accepts one WAV, MP3, FLAC, M4A, AAC, or OGG file up to 100 MB. It requests a signed source upload, sends the file directly to storage, waits for `POST /api/uploads/:fileId/complete`, then creates the project and starts `POST /api/projects/:projectId/separation-jobs`. Job status is read from `GET /api/jobs/:jobId`; the UI does not simulate percentage progress or successful completion.
+
+Upload, project creation, queue errors, and status polling can be retried from the last confirmed step. A failed separation can be resubmitted without uploading the source again. The API and storage services must be reachable from the browser, and the storage CORS origin must include the configured web app origin.
+
 ## Build
 
 From this directory, run:
