@@ -1,0 +1,179 @@
+import { reactive } from "vue";
+import { ApiError, apiRequest, errorMessage, type ApiRequestOptions } from "./api";
+
+export type AuthUser = {
+  id: string;
+  email: string;
+};
+
+export type AuthStatus = "loading" | "anonymous" | "authenticated" | "unavailable";
+
+type SessionResponse = {
+  accessToken: string;
+  user: AuthUser;
+};
+
+type LoginResponse = SessionResponse | { requiresTwoFactor: true };
+
+export type LoginInput = {
+  email: string;
+  password: string;
+  totpCode?: string;
+  recoveryCode?: string;
+};
+
+export const authState = reactive<{
+  user: AuthUser | null;
+  status: AuthStatus;
+  initialized: boolean;
+  sessionError: string | null;
+}>({
+  user: null,
+  status: "loading",
+  initialized: false,
+  sessionError: null
+});
+
+let accessToken: string | null = null;
+let initialization: Promise<void> | null = null;
+
+function setSession(response: SessionResponse) {
+  if (!response.accessToken || !response.user?.id || !response.user.email) {
+    throw new ApiError(502, "invalid_session", "The API returned an incomplete session.");
+  }
+  accessToken = response.accessToken;
+  authState.user = response.user;
+  authState.status = "authenticated";
+  authState.initialized = true;
+  authState.sessionError = null;
+}
+
+function clearSession(status: AuthStatus) {
+  accessToken = null;
+  authState.user = null;
+  authState.status = status;
+  authState.initialized = true;
+}
+
+async function refreshSession(): Promise<void> {
+  const response = await apiRequest<SessionResponse>("/api/auth/refresh", {
+    method: "POST",
+    body: {}
+  });
+  setSession(response);
+}
+
+export function initializeSession(force = false): Promise<void> {
+  if (authState.initialized && !force) return Promise.resolve();
+  if (initialization) return initialization;
+
+  authState.status = "loading";
+  authState.sessionError = null;
+  initialization = (async () => {
+    try {
+      await refreshSession();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        clearSession("anonymous");
+      } else {
+        clearSession("unavailable");
+        authState.sessionError = errorMessage(error, "Unable to restore the session.");
+      }
+    } finally {
+      authState.initialized = true;
+      initialization = null;
+    }
+  })();
+  return initialization;
+}
+
+export async function login(input: LoginInput): Promise<{ requiresTwoFactor: boolean }> {
+  const response = await apiRequest<LoginResponse>("/api/auth/login", {
+    method: "POST",
+    body: input
+  });
+  if ("accessToken" in response) {
+    setSession(response);
+    return { requiresTwoFactor: false };
+  }
+  return { requiresTwoFactor: true };
+}
+
+export async function register(email: string, password: string): Promise<{ message: string }> {
+  return apiRequest("/api/auth/register", {
+    method: "POST",
+    body: { email, password }
+  });
+}
+
+export async function verifyEmail(token: string): Promise<void> {
+  await apiRequest("/api/auth/verify-email", {
+    method: "POST",
+    body: { token }
+  });
+}
+
+export async function requestPasswordReset(email: string): Promise<{ message: string }> {
+  return apiRequest("/api/auth/forgot-password", {
+    method: "POST",
+    body: { email }
+  });
+}
+
+export async function resetPassword(token: string, newPassword: string): Promise<void> {
+  await apiRequest("/api/auth/reset-password", {
+    method: "POST",
+    body: { token, newPassword }
+  });
+  clearSession("anonymous");
+}
+
+export async function logout(): Promise<void> {
+  let failure: unknown;
+  try {
+    await apiRequest("/api/auth/logout", {
+      method: "POST",
+      body: {}
+    });
+  } catch (error) {
+    failure = error;
+    throw error;
+  } finally {
+    clearSession("anonymous");
+    authState.sessionError = failure ? errorMessage(failure, "The server could not confirm logout.") : null;
+  }
+}
+
+export async function authenticatedRequest<T>(
+  path: string,
+  options: Omit<ApiRequestOptions, "accessToken"> = {}
+): Promise<T> {
+  if (!accessToken) {
+    throw new ApiError(401, "unauthorized", "Sign in to continue.");
+  }
+
+  try {
+    return await apiRequest<T>(path, { ...options, accessToken });
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 401) throw error;
+  }
+
+  try {
+    await refreshSession();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      clearSession("anonymous");
+    } else {
+      clearSession("unavailable");
+      authState.sessionError = errorMessage(error, "Unable to refresh the session.");
+    }
+    throw error;
+  }
+
+  try {
+    return await apiRequest<T>(path, { ...options, accessToken });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) clearSession("anonymous");
+    throw error;
+  }
+}

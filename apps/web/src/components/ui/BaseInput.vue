@@ -9,6 +9,10 @@ const props = withDefaults(
     autocomplete?: string;
     describedBy?: string;
     disabled?: boolean;
+    name?: string;
+    required?: boolean;
+    minLength?: number;
+    maxLength?: number;
   }>(),
   {
     modelValue: "",
@@ -16,7 +20,11 @@ const props = withDefaults(
     placeholder: "",
     autocomplete: undefined,
     describedBy: undefined,
-    disabled: false
+    disabled: false,
+    name: undefined,
+    required: false,
+    minLength: undefined,
+    maxLength: undefined
   }
 );
 
@@ -37,7 +45,11 @@ function updateValue(event: Event) {
       :autocomplete="props.autocomplete"
       :aria-describedby="props.describedBy"
       :disabled="props.disabled"
+      :maxlength="props.maxLength"
+      :minlength="props.minLength"
+      :name="props.name"
       :placeholder="props.placeholder"
+      :required="props.required"
       :type="props.type"
       :value="props.modelValue"
       class="min-h-11 w-full rounded-lg border border-line bg-canvas px-3 text-sm text-primary placeholder:text-muted focus:border-accent disabled:cursor-not-allowed disabled:opacity-60"

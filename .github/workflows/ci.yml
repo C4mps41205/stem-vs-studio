@@ -32,6 +32,10 @@ jobs:
         working-directory: apps/web
         run: npm ci
 
+      - name: Run tests (Web)
+        working-directory: apps/web
+        run: npm test
+
       - name: Build (Web)
         working-directory: apps/web
         run: npm run build
