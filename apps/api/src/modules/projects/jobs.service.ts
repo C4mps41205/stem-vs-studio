@@ -1,0 +1,150 @@
+import { randomUUID } from "node:crypto";
+import { pool } from "../../db/pool.js";
+import { fail, HttpError } from "../../lib/http.js";
+import { enqueueSeparation, type SeparateJobPayload } from "../../lib/queue.js";
+import { getProject, getSourceObjectKey } from "../projects/projects.service.js";
+
+type JobRow = {
+  id: string;
+  user_id: string;
+  project_id: string;
+  timeline_version_id: string | null;
+  type: string;
+  status: string;
+  idempotency_key: string;
+  input_json: unknown;
+  output_json: unknown;
+  error_code: string | null;
+  error_message: string | null;
+  attempts: number;
+  started_at: Date | null;
+  finished_at: Date | null;
+  created_at: Date;
+  updated_at: Date;
+};
+
+type SeparationModel = "2stems" | "4stems" | "5stems";
+
+function mapJob(row: JobRow) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    projectId: row.project_id,
+    timelineVersionId: row.timeline_version_id,
+    type: row.type,
+    status: row.status,
+    idempotencyKey: row.idempotency_key,
+    input: row.input_json,
+    output: row.output_json,
+    errorCode: row.error_code,
+    errorMessage: row.error_message,
+    attempts: row.attempts,
+    startedAt: row.started_at,
+    finishedAt: row.finished_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+async function findJob(userId: string, jobId: string): Promise<JobRow | null> {
+  const result = await pool.query<JobRow>(
+    `SELECT id,user_id,project_id,timeline_version_id,type,status,idempotency_key,
+            input_json,output_json,error_code,error_message,attempts,started_at,
+            finished_at,created_at,updated_at
+     FROM jobs
+     WHERE id=$1 AND user_id=$2
+     LIMIT 1`,
+    [jobId, userId]
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function getJob(userId: string, jobId: string) {
+  const job = await findJob(userId, jobId);
+  if (!job) fail(404, "job_not_found", "Job not found.");
+  return mapJob(job);
+}
+
+export async function getProjectJobs(userId: string, projectId: string) {
+  await getProject(userId, projectId);
+  const result = await pool.query<JobRow>(
+    `SELECT id,user_id,project_id,timeline_version_id,type,status,idempotency_key,
+            input_json,output_json,error_code,error_message,attempts,started_at,
+            finished_at,created_at,updated_at
+     FROM jobs
+     WHERE user_id=$1 AND project_id=$2
+     ORDER BY created_at DESC`,
+    [userId, projectId]
+  );
+  return result.rows.map(mapJob);
+}
+
+export async function createSeparationJob(userId: string, projectId: string, model: SeparationModel) {
+  await getProject(userId, projectId);
+  const sourceObjectKey = await getSourceObjectKey(userId, projectId);
+
+  const active = await pool.query<{ id: string }>(
+    `SELECT id FROM jobs WHERE user_id=$1 AND status IN ('queued','running') LIMIT 1`,
+    [userId]
+  );
+  if (active.rows[0]) fail(409, "active_job_exists", "User already has a queued or running job.");
+
+  const idempotencyKey = `separate:${projectId}:${model}`;
+  const existing = await pool.query<JobRow>(
+    `SELECT id,user_id,project_id,timeline_version_id,type,status,idempotency_key,
+            input_json,output_json,error_code,error_message,attempts,started_at,
+            finished_at,created_at,updated_at
+     FROM jobs
+     WHERE user_id=$1 AND type='separate' AND idempotency_key=$2
+     LIMIT 1`,
+    [userId, idempotencyKey]
+  );
+  const inputJson = { model, sourceObjectKey };
+  let jobId: string;
+
+  if (existing.rows[0]) {
+    if (existing.rows[0].status === "succeeded") return mapJob(existing.rows[0]);
+    if (existing.rows[0].status === "queued" || existing.rows[0].status === "running") {
+      fail(409, "active_job_exists", "User already has a queued or running job.");
+    }
+    jobId = existing.rows[0].id;
+    await pool.query(
+      `UPDATE jobs
+       SET status='queued', input_json=$2::jsonb, error_code=NULL, error_message=NULL,
+           attempts=0, started_at=NULL, finished_at=NULL, updated_at=NOW()
+       WHERE id=$1`,
+      [jobId, JSON.stringify(inputJson)]
+    );
+  } else {
+    jobId = randomUUID();
+    try {
+      await pool.query(
+        `INSERT INTO jobs (id,user_id,project_id,type,status,idempotency_key,input_json)
+         VALUES ($1,$2,$3,'separate','queued',$4,$5::jsonb)`,
+        [jobId, userId, projectId, idempotencyKey, JSON.stringify(inputJson)]
+      );
+    } catch (err) {
+      if ((err as { code?: string }).code === "23505") {
+        fail(409, "active_job_exists", "User already has a queued or running job.");
+      }
+      throw err;
+    }
+  }
+
+  const payload: SeparateJobPayload = { jobId, projectId, userId, sourceObjectKey, model };
+  try {
+    await enqueueSeparation(payload);
+  } catch (err) {
+    await pool.query(
+      `UPDATE jobs
+       SET status='failed', error_code='queue_unavailable', error_message=$2, finished_at=NOW(), updated_at=NOW()
+       WHERE id=$1`,
+      [jobId, err instanceof Error ? err.message : "Unable to enqueue separation job."]
+    );
+    fail(503, "queue_unavailable", "Unable to enqueue separation job.");
+  }
+
+  const job = await findJob(userId, jobId);
+  if (!job) throw new HttpError(500, "internal_error", "Job could not be read after enqueue.");
+  return mapJob(job);
+}
