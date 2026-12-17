@@ -1,0 +1,35 @@
+﻿# Data Model (Draft)
+
+> All identifiers are `uuid`. Timestamps are `timestamptz` (`created_at`, `updated_at`).
+> Soft delete uses `deleted_at` where applicable. Tenant isolation: every domain row carries `user_id` or derives from `project.user_id`.
+
+## Auth / Security
+- **users**: `id`, `email` (unique, citext), `password_hash` (Argon2id), `email_verified_at`, `is_active`, timestamps.
+- **email_verification_tokens**: `id`, `user_id` (FK), `token_hash` (unique), `expires_at`, `used_at`.
+- **password_reset_tokens**: `id`, `user_id` (FK), `token_hash` (unique), `expires_at`, `used_at`.
+- **refresh_tokens**: `id`, `user_id` (FK), `token_family_id`, `token_hash` (unique), `expires_at`, `revoked_at`, `user_agent`, `ip_hash`.
+- **user_two_factor_methods**: `id`, `user_id` (FK), `type` (`totp`), `secret_encrypted`, `is_enabled`, `confirmed_at`.
+- **two_factor_recovery_codes**: `id`, `user_id` (FK), `code_hash`, `used_at`.
+- **audit_logs**: `id`, `user_id` (nullable FK), `action`, `entity_type`, `entity_id`, `metadata_json`, `ip_hash`, `created_at`.
+
+## Storage
+- **file_objects**: `id`, `owner_user_id` (FK), `bucket`, `object_key`, `purpose` (`source_audio|stem|click_render|guide_render|export_zip|waveform_peaks`), `mime_type`, `size_bytes`, `checksum_sha256`, `duration_ms`, `sample_rate`, `channels`, `deleted_at`.
+
+## Project / Editor
+- **projects**: `id`, `user_id` (FK), `name`, `source_file_id` (FK file_objects), `status` (`draft|processing|ready|failed`), `duration_ms`, `current_timeline_version_id` (FK), timestamps, `deleted_at`.
+- **timeline_versions**: `id`, `project_id` (FK), `version_number`, `source` (`manual|auto|hybrid`), `bpm_mode` (`fixed|auto_map`), `bpm`, `beat_offset_ms`, `time_signature_num`, `time_signature_den`, `tempo_map_json`, `click_settings_json`, `created_by_user_id` (FK), `created_at`.
+- **timeline_markers**: `id`, `timeline_version_id` (FK), `project_id` (FK), `label`, `position_ms`, `bar`, `beat`, `color`, `sort_order`.
+- **tracks**: `id`, `project_id` (FK), `type` (`stem|click|guide`), `stem_kind` (`vocals|drums|bass|other|piano|null`), `name`, `display_order`, `volume_db`, `pan`, `is_muted`, `is_solo`, `source_file_id` (FK, nullable), timestamps.
+- **cue_assets**: `id`, `slug` (unique), `language` (`en|pt|es|fr|none`), `category` (`song_section|dynamic_cue|click`), `name`, `file_object_id`/`storage_key`, `duration_ms`, `is_active`.
+- **guide_cues**: `id`, `project_id` (FK), `timeline_version_id` (FK), `track_id` (FK), `cue_asset_id` (FK), `start_ms` (or bar/beat), `gain_db`, timestamps.
+
+## Jobs / Exports
+- **jobs**: `id`, `user_id` (FK), `project_id` (FK), `timeline_version_id` (nullable FK), `type` (`separate|analyze_tempo|render_export`), `status` (`queued|running|succeeded|failed|canceled`), `idempotency_key` (unique per user+type+target), `input_json`, `output_json`, `error_code`, `error_message`, `attempts`, `started_at`, `finished_at`, timestamps.
+- **exports**: `id`, `project_id` (FK), `timeline_version_id` (FK), `job_id` (FK), `file_object_id` (FK), `format` (`wav48_24_zip`), `expires_at`, `created_at`.
+
+## Key Constraints
+- `users.email` unique (citext).
+- Tokens stored as hashes only (never plaintext).
+- 1 active job per user: unique partial index on `jobs(user_id)` where `status in ('queued','running')`.
+- Ownership enforced at service layer on every read/write; S3 keys namespaced by `user_id/project_id/`.
+- `timeline_versions` are immutable snapshots; edits create a new version.
