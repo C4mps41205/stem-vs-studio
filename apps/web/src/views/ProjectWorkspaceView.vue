@@ -26,9 +26,12 @@ const projectError = ref("");
 const modelNotice = ref("");
 const selectedTrackId = ref<string | null>(null);
 const downloadingTrackId = ref<string | null>(null);
+const timelineViewport = ref<HTMLElement | null>(null);
+const timelineScroll = ref({ canScrollLeft: false, canScrollRight: false });
 const playback = createSynchronizedPlayback();
 let requestVersion = 0;
 let requestController: AbortController | null = null;
+let timelineResizeObserver: ResizeObserver | null = null;
 
 const modelLabel = computed(
   () => SEPARATION_MODELS.find((model) => model.value === currentJob.value?.model)?.label ?? null
@@ -57,6 +60,42 @@ function findCurrentJob(jobs: SeparationJob[]): { selected: SeparationJob | null
   const active = separationJobs.find((job) => job.status === "queued" || job.status === "running");
   const latestSuccess = separationJobs.find((job) => job.status === "succeeded");
   return { selected: active ?? latestSuccess ?? latest, latest };
+}
+
+function updateTimelineScroll() {
+  const viewport = timelineViewport.value;
+  if (!viewport) {
+    timelineScroll.value = { canScrollLeft: false, canScrollRight: false };
+    return;
+  }
+  timelineScroll.value = {
+    canScrollLeft: viewport.scrollLeft > 1,
+    canScrollRight: viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - 1
+  };
+}
+
+function observeTimelineViewport() {
+  timelineResizeObserver?.disconnect();
+  const viewport = timelineViewport.value;
+  if (!viewport) return;
+
+  if (typeof ResizeObserver !== "undefined") {
+    timelineResizeObserver = new ResizeObserver(updateTimelineScroll);
+    timelineResizeObserver.observe(viewport);
+    if (viewport.firstElementChild instanceof HTMLElement) {
+      timelineResizeObserver.observe(viewport.firstElementChild);
+    }
+  }
+  updateTimelineScroll();
+}
+
+function scrollTimeline(direction: -1 | 1) {
+  const viewport = timelineViewport.value;
+  if (!viewport) return;
+  viewport.scrollBy({
+    left: direction * Math.max(viewport.clientWidth * 0.75, 240),
+    behavior: "smooth"
+  });
 }
 
 async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, version: number) {
@@ -162,6 +201,8 @@ async function loadProject() {
     playback.configure(workspaceTracks.value.map((track) => track.id));
     loadState.value = "ready";
 
+    await nextTick();
+    observeTimelineViewport();
     void Promise.all(
       workspaceTracks.value.map((track) => loadTrackMedia(track, signal, version))
     );
@@ -225,6 +266,7 @@ watch(
 onBeforeUnmount(() => {
   requestVersion += 1;
   requestController?.abort();
+  timelineResizeObserver?.disconnect();
   playback.pause();
 });
 </script>
@@ -290,15 +332,50 @@ onBeforeUnmount(() => {
         </p>
 
         <section aria-label="Audio tracks" class="mt-6 overflow-hidden rounded-2xl border border-line bg-panel shadow-xl shadow-black/10">
-          <div class="flex flex-col gap-2 border-b border-line bg-panel-raised/60 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div class="flex flex-col gap-3 border-b border-line bg-panel-raised/60 px-4 py-4 sm:px-5">
             <div>
               <p class="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Multitrack session</p>
               <h2 class="mt-1 text-base font-semibold">Aligned audio</h2>
             </div>
-            <p class="text-xs text-muted">{{ workspaceTracks.length }} {{ workspaceTracks.length === 1 ? "track" : "tracks" }} · source and available stems</p>
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p class="text-xs text-muted">{{ workspaceTracks.length }} {{ workspaceTracks.length === 1 ? "track" : "tracks" }} · source and available stems</p>
+              <div v-if="timelineScroll.canScrollLeft || timelineScroll.canScrollRight" class="flex items-center gap-2 self-end sm:self-auto">
+                <span class="mr-1 text-xs text-muted">Move timeline</span>
+                <button
+                  aria-label="Scroll timeline left"
+                  class="flex size-10 items-center justify-center rounded-lg border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40"
+                  :disabled="!timelineScroll.canScrollLeft"
+                  type="button"
+                  @click="scrollTimeline(-1)"
+                >
+                  <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
+                    <path d="m14 6-6 6 6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
+                  </svg>
+                </button>
+                <button
+                  aria-label="Scroll timeline right"
+                  class="flex size-10 items-center justify-center rounded-lg border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40"
+                  :disabled="!timelineScroll.canScrollRight"
+                  type="button"
+                  @click="scrollTimeline(1)"
+                >
+                  <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
+                    <path d="m10 6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
+                  </svg>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div class="overflow-x-auto">
+          <div
+            ref="timelineViewport"
+            aria-describedby="timeline-scroll-help"
+            aria-label="Scrollable audio timeline"
+            class="touch-pan-x overflow-x-auto overscroll-x-contain focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+            role="region"
+            tabindex="0"
+            @scroll="updateTimelineScroll"
+          >
             <div class="min-w-[54rem]">
               <div class="grid grid-cols-[15rem_minmax(0,1fr)] bg-panel-raised/30">
                 <p class="sticky left-0 z-10 border-r border-line bg-panel-raised px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-muted">Tracks</p>
@@ -341,6 +418,9 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
+        <p id="timeline-scroll-help" class="mt-2 text-xs text-muted">
+          On smaller screens, swipe the timeline or use its arrow controls to move between tracks.
+        </p>
         <p class="mt-3 text-xs leading-5 text-muted">
           Play, seek, mute, solo, and adjust each track independently. Missing waveform data does not prevent audio playback.
         </p>
