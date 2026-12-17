@@ -32,6 +32,10 @@ Auth requests use `VITE_API_BASE_URL` and include credentials so the browser can
 
 The current auth API has no resend-verification endpoint. An expired or missing verification link must be handled through the project maintainer until that API capability is added.
 
+## Project library
+
+The authenticated library reads `GET /api/projects` and uses the API's per-user ownership checks. Search and status filters operate on the returned project list; the list response does not include track counts, so the project workspace reads `GET /api/projects/:projectId` for available stems. No sample projects are inserted into the UI.
+
 ## Build
 
 From this directory, run:
