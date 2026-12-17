@@ -34,13 +34,19 @@ The current auth API has no resend-verification endpoint. An expired or missing 
 
 ## Project library
 
-The authenticated library reads `GET /api/projects` and uses the API's per-user ownership checks. Search and status filters operate on the returned project list; the list response does not include track counts, so the project workspace reads `GET /api/projects/:projectId` for available stems. No sample projects are inserted into the UI.
+The authenticated library reads `GET /api/projects` and uses the API's per-user ownership checks. Search and status filters operate on the returned project list. The workspace reads `GET /api/projects/:projectId` for project and source-file details, then uses `GET /api/projects/:projectId/jobs` to select the latest active or successful separation and its API-provided stem file IDs. It does not infer stems from stale project tracks or create placeholder audio URLs.
 
 ## Upload and separation
 
 The separation screen accepts one WAV, MP3, FLAC, M4A, AAC, or OGG file up to 100 MB. It requests a signed source upload, sends the file directly to storage, waits for `POST /api/uploads/:fileId/complete`, then creates the project and starts `POST /api/projects/:projectId/separation-jobs`. Job status is read from `GET /api/jobs/:jobId`; the UI does not simulate percentage progress or successful completion.
 
 Upload, project creation, queue errors, and status polling can be retried from the last confirmed step. A failed separation can be resubmitted without uploading the source again. The API and storage services must be reachable from the browser, and the storage CORS origin must include the configured web app origin.
+
+## Audio playback workspace
+
+The project workspace uses the authenticated `GET /api/files/:fileId/url` endpoint for short-lived playback URLs and `GET /api/files/:fileId/waveform` for bounded waveform peaks. Missing waveform data is non-fatal: the track remains playable and shows a waveform-unavailable state. Source and generated stems are loaded as aligned audio elements with shared play/pause and seeking, plus per-track mute, solo, and volume controls.
+
+Each stem download requests a fresh signed URL and transfers that file only after the user activates its download action. Storage requests omit API credentials; the storage bucket must allow browser `GET` requests from the configured web origin. Loading, processing, missing-media, waveform, and playback failures remain visible in the workspace.
 
 ## Build
 

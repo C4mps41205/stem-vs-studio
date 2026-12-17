@@ -1,0 +1,128 @@
+import { describe, expect, it, vi } from "vitest";
+import { createSynchronizedPlayback, type PlaybackAudioElement } from "./audio-playback";
+
+function audioElement(): PlaybackAudioElement {
+  return {
+    currentTime: 0,
+    duration: 120,
+    volume: 1,
+    muted: false,
+    play: vi.fn(async () => undefined),
+    pause: vi.fn()
+  };
+}
+
+describe("synchronized audio playback", () => {
+  it("starts, pauses, and seeks every available track together", async () => {
+    const player = createSynchronizedPlayback();
+    const source = audioElement();
+    const vocals = audioElement();
+    player.configure(["source", "vocals"]);
+    player.setAudioElement("source", source);
+    player.setAudioElement("vocals", vocals);
+    player.setTrackAvailable("source", true);
+    player.setTrackAvailable("vocals", true);
+    player.setDuration("source", 120);
+
+    await expect(player.play()).resolves.toBe(true);
+    expect(source.play).toHaveBeenCalledOnce();
+    expect(vocals.play).toHaveBeenCalledOnce();
+    expect(player.isPlaying.value).toBe(true);
+
+    player.seek(35.5);
+    expect(player.currentTime.value).toBe(35.5);
+    expect(source.currentTime).toBe(35.5);
+    expect(vocals.currentTime).toBe(35.5);
+
+    player.pause();
+    expect(source.pause).toHaveBeenCalled();
+    expect(vocals.pause).toHaveBeenCalled();
+    expect(player.isPlaying.value).toBe(false);
+  });
+
+  it("keeps per-track mute, solo, and volume controls in sync with media elements", () => {
+    const player = createSynchronizedPlayback();
+    const vocals = audioElement();
+    const drums = audioElement();
+    player.configure(["vocals", "drums"]);
+    player.setAudioElement("vocals", vocals);
+    player.setAudioElement("drums", drums);
+    player.setTrackAvailable("vocals", true);
+    player.setTrackAvailable("drums", true);
+
+    player.setVolume("vocals", 0.35);
+    player.toggleMute("drums");
+    player.toggleSolo("vocals");
+    expect(vocals.volume).toBe(0.35);
+    expect(vocals.muted).toBe(false);
+    expect(drums.muted).toBe(true);
+
+    player.toggleMute("drums");
+    expect(drums.muted).toBe(true);
+    player.toggleSolo("vocals");
+    expect(drums.muted).toBe(false);
+    player.setVolume("drums", 2);
+    expect(drums.volume).toBe(1);
+  });
+
+  it("corrects meaningful track drift without repeatedly seeking already-aligned audio", async () => {
+    const player = createSynchronizedPlayback();
+    const source = audioElement();
+    const vocals = audioElement();
+    player.configure(["source", "vocals"]);
+    player.setAudioElement("source", source);
+    player.setAudioElement("vocals", vocals);
+    player.setTrackAvailable("source", true);
+    player.setTrackAvailable("vocals", true);
+    player.setDuration("source", 120);
+    await player.play();
+
+    source.currentTime = 3.2;
+    vocals.currentTime = 3.1;
+    player.updateFromTrack("source", source.currentTime);
+    expect(vocals.currentTime).toBe(3.1);
+
+    source.currentTime = 4;
+    vocals.currentTime = 3.4;
+    player.updateFromTrack("source", source.currentTime);
+    expect(vocals.currentTime).toBe(4);
+  });
+
+  it("pauses all tracks and exposes a playback error when one track cannot start", async () => {
+    const player = createSynchronizedPlayback();
+    const source = audioElement();
+    const other = audioElement();
+    other.play = vi.fn(async () => {
+      throw new Error("media decode failed");
+    });
+    player.configure(["source", "other"]);
+    player.setAudioElement("source", source);
+    player.setAudioElement("other", other);
+    player.setTrackAvailable("source", true);
+    player.setTrackAvailable("other", true);
+
+    await expect(player.play()).resolves.toBe(false);
+    expect(source.pause).toHaveBeenCalled();
+    expect(other.pause).toHaveBeenCalled();
+    expect(player.isPlaying.value).toBe(false);
+    expect(player.error.value).toMatch(/could not start/i);
+  });
+
+  it("stops synchronized playback if a track becomes unavailable", async () => {
+    const player = createSynchronizedPlayback();
+    const source = audioElement();
+    const bass = audioElement();
+    player.configure(["source", "bass"]);
+    player.setAudioElement("source", source);
+    player.setAudioElement("bass", bass);
+    player.setTrackAvailable("source", true);
+    player.setTrackAvailable("bass", true);
+    await player.play();
+
+    player.setTrackAvailable("bass", false);
+
+    expect(player.isPlaying.value).toBe(false);
+    expect(source.pause).toHaveBeenCalled();
+    expect(player.error.value).toMatch(/keep the stems aligned/i);
+  });
+});

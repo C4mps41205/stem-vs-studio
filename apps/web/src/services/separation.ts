@@ -11,6 +11,7 @@ export const SEPARATION_MODELS = [
 
 export type SeparationModel = (typeof SEPARATION_MODELS)[number]["value"];
 export type SeparationJobStatus = "queued" | "running" | "succeeded" | "failed";
+export type StemKind = "vocals" | "drums" | "bass" | "piano" | "other";
 
 export type UploadTicket = {
   fileId: string;
@@ -26,6 +27,14 @@ export type SeparationJob = {
   status: SeparationJobStatus;
   model: SeparationModel | null;
   errorMessage: string | null;
+  stems: SeparationStem[];
+};
+
+export type SeparationStem = {
+  fileObjectId: string;
+  stemKind: StemKind;
+  name: string;
+  sizeBytes: number;
 };
 
 const jobStatuses: SeparationJobStatus[] = ["queued", "running", "succeeded", "failed"];
@@ -45,6 +54,10 @@ function isJobStatus(value: unknown): value is SeparationJobStatus {
 
 function isSeparationModel(value: unknown): value is SeparationModel {
   return typeof value === "string" && SEPARATION_MODELS.some((model) => model.value === value);
+}
+
+function isStemKind(value: unknown): value is StemKind {
+  return value === "vocals" || value === "drums" || value === "bass" || value === "piano" || value === "other";
 }
 
 function parseUploadTicket(value: unknown): UploadTicket {
@@ -89,13 +102,48 @@ function parseJob(value: unknown): SeparationJob {
   }
 
   const model = isRecord(value.input) && isSeparationModel(value.input.model) ? value.input.model : null;
+  if (
+    value.output !== null &&
+    value.output !== undefined &&
+    (!isRecord(value.output) ||
+      ("stems" in value.output && !Array.isArray(value.output.stems)))
+  ) {
+    throw new ApiError(502, "invalid_job_response", "The API returned invalid separation output metadata.");
+  }
+  const outputStems = isRecord(value.output) && Array.isArray(value.output.stems) ? value.output.stems : [];
+  const stemKinds = new Set<StemKind>();
+  const stems = outputStems.map((candidate): SeparationStem => {
+    if (
+      !isRecord(candidate) ||
+      typeof candidate.fileObjectId !== "string" ||
+      !candidate.fileObjectId ||
+      !isStemKind(candidate.stemKind) ||
+      stemKinds.has(candidate.stemKind) ||
+      typeof candidate.name !== "string" ||
+      typeof candidate.sizeBytes !== "number" ||
+      !Number.isSafeInteger(candidate.sizeBytes) ||
+      candidate.sizeBytes <= 0
+    ) {
+      throw new ApiError(502, "invalid_job_response", "The API returned invalid separation stem metadata.");
+    }
+
+    stemKinds.add(candidate.stemKind);
+    return {
+      fileObjectId: candidate.fileObjectId,
+      stemKind: candidate.stemKind,
+      name: candidate.name,
+      sizeBytes: candidate.sizeBytes
+    };
+  });
+
   return {
     id: value.id,
     projectId: value.projectId,
     type: value.type,
     status: value.status,
     model,
-    errorMessage: value.errorMessage
+    errorMessage: value.errorMessage,
+    stems
   };
 }
 
@@ -208,11 +256,10 @@ export async function getSeparationJob(jobId: string, signal?: AbortSignal): Pro
   return parseJob(response);
 }
 
-export async function findResumableSeparationJob(
+export async function listProjectSeparationJobs(
   projectId: string,
-  model: SeparationModel,
   signal?: AbortSignal
-): Promise<SeparationJob | null> {
+): Promise<SeparationJob[]> {
   const response = await authenticatedRequest<unknown>(
     `/api/projects/${encodeURIComponent(projectId)}/jobs`,
     { signal }
@@ -222,6 +269,18 @@ export async function findResumableSeparationJob(
   }
 
   const jobs = response.items.map(parseJob);
+  if (jobs.some((job) => job.projectId !== projectId)) {
+    throw new ApiError(502, "invalid_job_response", "The API returned a job for a different project.");
+  }
+  return jobs;
+}
+
+export async function findResumableSeparationJob(
+  projectId: string,
+  model: SeparationModel,
+  signal?: AbortSignal
+): Promise<SeparationJob | null> {
+  const jobs = await listProjectSeparationJobs(projectId, signal);
   return (
     jobs.find(
       (candidate) =>
