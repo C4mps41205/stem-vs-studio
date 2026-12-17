@@ -1,0 +1,279 @@
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { pool } from "../../db/pool.js";
+import { loadEnv } from "../../config.js";
+import { HttpError, fail } from "../../lib/http.js";
+import { createDownloadUrl, createUploadUrl, objectExists } from "../../lib/s3.js";
+import { allowedAudioExtensions } from "./projects.schemas.js";
+
+const env = loadEnv();
+
+type FileObjectRow = {
+  id: string;
+  object_key: string;
+  purpose: string;
+  size_bytes: string;
+  upload_status: string;
+};
+
+type ProjectRow = {
+  id: string;
+  name: string;
+  status: string;
+  duration_ms: number | null;
+  source_file_id: string | null;
+  current_timeline_version_id: string | null;
+  created_at: Date;
+  updated_at: Date;
+};
+
+type TimelineRow = {
+  id: string;
+  version_number: number;
+  source: string;
+  bpm_mode: string;
+  bpm: string | null;
+  beat_offset_ms: number;
+  time_signature_num: number;
+  time_signature_den: number;
+  tempo_map_json: unknown;
+  click_settings_json: unknown;
+};
+
+type TrackRow = {
+  id: string;
+  type: string;
+  stem_kind: string | null;
+  name: string;
+  display_order: number;
+  volume_db: string;
+  pan: string;
+  is_muted: boolean;
+  is_solo: boolean;
+  source_file_id: string | null;
+  object_key: string | null;
+};
+
+function sanitizeFileName(fileName: string): string {
+  const base = path.basename(fileName).replace(/[^a-zA-Z0-9._-]+/g, "_");
+  return base.slice(0, 180) || "source.wav";
+}
+
+function mapTimeline(row: TimelineRow | undefined) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    versionNumber: row.version_number,
+    source: row.source,
+    bpmMode: row.bpm_mode,
+    bpm: row.bpm === null ? null : Number(row.bpm),
+    beatOffsetMs: row.beat_offset_ms,
+    timeSignatureNum: row.time_signature_num,
+    timeSignatureDen: row.time_signature_den,
+    tempoMap: row.tempo_map_json,
+    clickSettings: row.click_settings_json
+  };
+}
+
+function mapTrack(row: TrackRow) {
+  return {
+    id: row.id,
+    type: row.type,
+    stemKind: row.stem_kind,
+    name: row.name,
+    displayOrder: row.display_order,
+    volumeDb: Number(row.volume_db),
+    pan: Number(row.pan),
+    isMuted: row.is_muted,
+    isSolo: row.is_solo,
+    sourceFileId: row.source_file_id,
+    objectKey: row.object_key
+  };
+}
+
+async function findOwnedFile(userId: string, fileId: string): Promise<FileObjectRow | null> {
+  const result = await pool.query<FileObjectRow>(
+    `SELECT id, object_key, purpose, size_bytes, upload_status
+     FROM file_objects
+     WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL
+     LIMIT 1`,
+    [fileId, userId]
+  );
+  return result.rows[0] ?? null;
+}
+
+async function findOwnedProject(userId: string, projectId: string): Promise<ProjectRow | null> {
+  const result = await pool.query<ProjectRow>(
+    `SELECT id,name,status,duration_ms,source_file_id,current_timeline_version_id,created_at,updated_at
+     FROM projects
+     WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL
+     LIMIT 1`,
+    [projectId, userId]
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function createUpload(
+  userId: string,
+  input: { fileName: string; contentType: string; sizeBytes: number }
+) {
+  const extension = path.extname(input.fileName).toLowerCase();
+  if (!allowedAudioExtensions.includes(extension as (typeof allowedAudioExtensions)[number])) {
+    fail(400, "unsupported_audio_type", "Unsupported audio file extension.");
+  }
+  if (!input.contentType.startsWith("audio/") && input.contentType !== "application/octet-stream") {
+    fail(400, "unsupported_audio_type", "Unsupported audio content type.");
+  }
+  if (input.sizeBytes > env.MAX_UPLOAD_BYTES) {
+    fail(413, "upload_too_large", `Upload exceeds the ${env.MAX_UPLOAD_BYTES} byte limit.`);
+  }
+
+  const fileId = randomUUID();
+  const objectKey = `users/${userId}/uploads/${randomUUID()}-${sanitizeFileName(input.fileName)}`;
+  await pool.query(
+    `INSERT INTO file_objects
+       (id, owner_user_id, bucket, object_key, purpose, mime_type, size_bytes, upload_status)
+     VALUES ($1,$2,$3,$4,'source_audio',$5,$6,'pending')`,
+    [fileId, userId, env.S3_BUCKET, objectKey, input.contentType, input.sizeBytes]
+  );
+  const uploadUrl = await createUploadUrl(objectKey, input.contentType);
+  return {
+    fileId,
+    objectKey,
+    uploadUrl,
+    method: "PUT",
+    headers: { "Content-Type": input.contentType },
+    expiresInSeconds: env.UPLOAD_URL_TTL_SECONDS
+  };
+}
+
+export async function completeUpload(userId: string, fileId: string, checksumSha256?: string) {
+  const file = await findOwnedFile(userId, fileId);
+  if (!file || file.purpose !== "source_audio") fail(404, "file_not_found", "File object not found.");
+  if (file.upload_status !== "uploaded") {
+    const exists = await objectExists(file.object_key);
+    if (!exists) fail(409, "upload_not_found", "Uploaded object was not found in storage.");
+    await pool.query(
+      `UPDATE file_objects
+       SET upload_status='uploaded', checksum_sha256=COALESCE($2, checksum_sha256), updated_at=NOW()
+       WHERE id=$1`,
+      [fileId, checksumSha256 ?? null]
+    );
+  }
+  return { id: file.id, objectKey: file.object_key, status: "uploaded" };
+}
+
+export async function createProject(
+  userId: string,
+  input: { name: string; fileId: string }
+): Promise<Record<string, unknown>> {
+  const file = await findOwnedFile(userId, input.fileId);
+  if (!file || file.upload_status !== "uploaded") {
+    fail(400, "invalid_source_file", "Source file is missing or was not uploaded.");
+  }
+
+  const projectId = randomUUID();
+  const timelineId = randomUUID();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO projects (id, user_id, name, source_file_id, status)
+       VALUES ($1,$2,$3,$4,'draft')`,
+      [projectId, userId, input.name, input.fileId]
+    );
+    await client.query(
+      `INSERT INTO timeline_versions
+         (id, project_id, version_number, source, bpm_mode, bpm, beat_offset_ms, created_by_user_id)
+       VALUES ($1,$2,1,'manual','fixed',120,0,$3)`,
+      [timelineId, projectId, userId]
+    );
+    await client.query(
+      `UPDATE projects SET current_timeline_version_id=$1 WHERE id=$2`,
+      [timelineId, projectId]
+    );
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+  const project = await getProject(userId, projectId);
+  return project as Record<string, unknown>;
+}
+
+export async function listProjects(userId: string) {
+  const result = await pool.query<ProjectRow>(
+    `SELECT id,name,status,duration_ms,source_file_id,current_timeline_version_id,created_at,updated_at
+     FROM projects
+     WHERE user_id=$1 AND deleted_at IS NULL
+     ORDER BY updated_at DESC`,
+    [userId]
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    status: row.status,
+    durationMs: row.duration_ms,
+    sourceFileId: row.source_file_id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  }));
+}
+
+export async function getProject(userId: string, projectId: string) {
+  const project = await findOwnedProject(userId, projectId);
+  if (!project) fail(404, "project_not_found", "Project not found.");
+
+  const timelineResult = await pool.query<TimelineRow>(
+    `SELECT id,version_number,source,bpm_mode,bpm,beat_offset_ms,time_signature_num,
+            time_signature_den,tempo_map_json,click_settings_json
+     FROM timeline_versions
+     WHERE id=$1 AND project_id=$2
+     LIMIT 1`,
+    [project.current_timeline_version_id ?? "", projectId]
+  );
+  const tracksResult = await pool.query<TrackRow>(
+    `SELECT t.id,t.type,t.stem_kind,t.name,t.display_order,t.volume_db,t.pan,t.is_muted,t.is_solo,
+            t.source_file_id,f.object_key
+     FROM tracks t
+     LEFT JOIN file_objects f ON f.id=t.source_file_id
+     WHERE t.project_id=$1
+     ORDER BY t.display_order, t.created_at`,
+    [projectId]
+  );
+  return {
+    id: project.id,
+    name: project.name,
+    status: project.status,
+    durationMs: project.duration_ms,
+    sourceFileId: project.source_file_id,
+    createdAt: project.created_at,
+    updatedAt: project.updated_at,
+    timeline: mapTimeline(timelineResult.rows[0]),
+    tracks: tracksResult.rows.map(mapTrack)
+  };
+}
+
+export async function getFileDownloadUrl(userId: string, fileId: string) {
+  const file = await findOwnedFile(userId, fileId);
+  if (!file) fail(404, "file_not_found", "File object not found.");
+  const url = await createDownloadUrl(file.object_key);
+  return { fileId, objectKey: file.object_key, url, expiresInSeconds: env.FILE_URL_TTL_SECONDS };
+}
+
+export async function getSourceObjectKey(userId: string, projectId: string): Promise<string> {
+  const project = await findOwnedProject(userId, projectId);
+  if (!project) fail(404, "project_not_found", "Project not found.");
+  if (!project.source_file_id) fail(400, "source_file_missing", "Project has no source file.");
+  const file = await findOwnedFile(userId, project.source_file_id);
+  if (!file || file.upload_status !== "uploaded") {
+    fail(400, "source_file_missing", "Project source file is not available.");
+  }
+  return file.object_key;
+}
+
+export function isMissingProjectError(err: unknown): boolean {
+  return err instanceof HttpError && err.status === 404;
+}
