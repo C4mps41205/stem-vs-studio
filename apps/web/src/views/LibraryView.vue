@@ -24,6 +24,12 @@ onMounted(() => {
   void load();
 });
 
+function formatDuration(durationMs: number | null): string {
+  if (!durationMs || durationMs <= 0) return "Duration unavailable";
+  const totalSeconds = Math.floor(durationMs / 1000);
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
+}
+
 async function signOut() {
   if (signingOut.value) return;
   signingOut.value = true;
@@ -137,23 +143,56 @@ async function signOut() {
           </div>
         </header>
 
-        <main id="library" class="mx-auto w-full max-w-6xl flex-1 px-5 py-10 sm:px-8 sm:py-12">
-          <section aria-labelledby="page-title" class="flex flex-col gap-7 lg:flex-row lg:items-end lg:justify-between">
-            <div class="max-w-3xl">
-              <p class="text-xs font-semibold uppercase tracking-widest text-accent">Your library</p>
-              <h1 id="page-title" class="mt-4 text-3xl font-semibold leading-tight tracking-tight sm:text-4xl xl:text-5xl">
-                Make space for every part of your sound.
-              </h1>
-              <p class="mt-4 max-w-2xl text-base leading-7 text-muted sm:text-lg">
-                Find your projects and open a workspace for the source and its available stems.
+        <main id="library" class="mx-auto w-full max-w-7xl flex-1 px-5 py-8 sm:px-8 sm:py-10">
+          <section aria-labelledby="page-title" class="rounded-3xl border border-line bg-panel p-5 shadow-xl shadow-black/10 sm:p-8">
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <p class="text-xs font-semibold uppercase tracking-widest text-accent">Create new</p>
+                <h1 id="page-title" class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
+                  Your next mix starts here.
+                </h1>
+              </div>
+              <p class="max-w-xl text-sm leading-6 text-muted">
+                Separate a song into stems, then open a project to listen and fine-tune each track.
               </p>
             </div>
-            <BaseButton :to="'/separate'" variant="primary">
-              Separate a song
-              <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
-                <path d="M12 5v14m-7-7h14" stroke="currentColor" stroke-linecap="round" stroke-width="1.75" />
-              </svg>
-            </BaseButton>
+            <div class="mt-6 grid gap-3 sm:grid-cols-2">
+              <RouterLink
+                class="group flex min-h-28 items-center gap-4 rounded-2xl border border-accent/30 bg-accent/[0.08] p-4 text-primary no-underline transition-colors hover:border-accent/70 hover:bg-accent/[0.12] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:p-5"
+                :to="{ name: 'separation' }"
+              >
+                <span aria-hidden="true" class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-accent text-canvas">
+                  <svg class="size-6" fill="none" viewBox="0 0 24 24">
+                    <path d="M12 4v16M4 12h16M6.34 6.34l11.32 11.32m0-11.32L6.34 17.66" stroke="currentColor" stroke-linecap="round" stroke-width="1.5" />
+                  </svg>
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block font-semibold">Separate a song</span>
+                  <span class="mt-1 block text-sm leading-5 text-muted">Upload audio and create a new stem project.</span>
+                </span>
+                <svg aria-hidden="true" class="size-5 shrink-0 text-muted transition-transform group-hover:translate-x-1 group-hover:text-accent" fill="none" viewBox="0 0 24 24">
+                  <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" />
+                </svg>
+              </RouterLink>
+              <a
+                class="group flex min-h-28 items-center gap-4 rounded-2xl border border-line bg-canvas/70 p-4 text-primary no-underline transition-colors hover:border-accent/50 hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:p-5"
+                href="#all-projects"
+              >
+                <span aria-hidden="true" class="flex size-12 shrink-0 items-center justify-center rounded-xl border border-line bg-panel-raised text-accent">
+                  <svg class="size-6" fill="none" viewBox="0 0 24 24">
+                    <path d="M4.75 5.75A1.75 1.75 0 0 1 6.5 4h11a1.75 1.75 0 0 1 1.75 1.75v12.5A1.75 1.75 0 0 1 17.5 20h-11a1.75 1.75 0 0 1-1.75-1.75V5.75Z" stroke="currentColor" stroke-width="1.5" />
+                    <path d="M8 9h8M8 12.5h8M8 16h5" stroke="currentColor" stroke-linecap="round" stroke-width="1.5" />
+                  </svg>
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block font-semibold">Browse your projects</span>
+                  <span class="mt-1 block text-sm leading-5 text-muted">Find a previous mix and continue where you left off.</span>
+                </span>
+                <svg aria-hidden="true" class="size-5 shrink-0 text-muted transition-transform group-hover:translate-x-1 group-hover:text-accent" fill="none" viewBox="0 0 24 24">
+                  <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" />
+                </svg>
+              </a>
+            </div>
           </section>
 
           <section v-if="status === 'idle' || status === 'loading'" aria-live="polite" class="mt-10">
@@ -191,7 +230,7 @@ async function signOut() {
               <div class="mb-4 flex items-end justify-between gap-4">
                 <div>
                   <p class="text-xs font-semibold uppercase tracking-widest text-muted">Pick up where you left off</p>
-                  <h2 id="recent-title" class="mt-2 text-xl font-semibold tracking-tight">Recent projects</h2>
+                  <h2 id="recent-title" class="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">Recent projects</h2>
                 </div>
               </div>
               <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -199,11 +238,11 @@ async function signOut() {
               </div>
             </section>
 
-            <section aria-labelledby="all-projects-title" class="mt-12">
+            <section id="all-projects" aria-labelledby="all-projects-title" class="mt-12 scroll-mt-6">
               <div class="flex flex-col gap-4 border-b border-line pb-5 lg:flex-row lg:items-end lg:justify-between">
                 <div>
                   <p class="text-xs font-semibold uppercase tracking-widest text-muted">Your work</p>
-                  <h2 id="all-projects-title" class="mt-2 text-xl font-semibold tracking-tight">All projects</h2>
+                  <h2 id="all-projects-title" class="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">All projects</h2>
                 </div>
                 <div class="grid gap-3 sm:grid-cols-[minmax(14rem,1fr)_12rem] lg:w-[32rem]">
                   <BaseInput
@@ -233,8 +272,35 @@ async function signOut() {
               <p v-if="visibleProjects.length === 0" class="mt-6 text-sm text-muted" role="status">
                 No projects match your search and status filters.
               </p>
-              <div v-else class="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                <ProjectCard v-for="project in visibleProjects" :key="project.id" :project="project" />
+              <div v-else class="mt-5 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">
+                <RouterLink
+                  v-for="project in visibleProjects"
+                  :key="project.id"
+                  class="group grid min-w-0 gap-3 p-4 text-primary no-underline transition-colors hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto] sm:items-center sm:gap-5 sm:px-5"
+                  :to="{ name: 'project', params: { projectId: project.id } }"
+                >
+                  <span class="flex min-w-0 items-center gap-3">
+                    <span aria-hidden="true" class="flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-panel-raised text-accent">
+                      <svg class="size-5" fill="none" viewBox="0 0 24 24">
+                        <path d="M5 12h2l2-5 3 10 3-8 2 3h2" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" />
+                      </svg>
+                    </span>
+                    <span class="min-w-0">
+                      <span class="block truncate text-sm font-semibold">{{ project.name }}</span>
+                      <span class="mt-1 block text-xs text-muted">{{ formatDuration(project.durationMs) }}</span>
+                    </span>
+                  </span>
+                  <span class="text-xs text-muted sm:block">
+                    <span class="block font-medium text-primary">Updated</span>
+                    <span>{{ new Date(project.updatedAt).toLocaleDateString("en") }}</span>
+                  </span>
+                  <span class="sm:justify-self-start">
+                    <StatusBadge :status="project.status" />
+                  </span>
+                  <svg aria-hidden="true" class="hidden size-4 text-muted transition-transform group-hover:translate-x-1 group-hover:text-accent sm:block" fill="none" viewBox="0 0 24 24">
+                    <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" />
+                  </svg>
+                </RouterLink>
               </div>
             </section>
           </template>
