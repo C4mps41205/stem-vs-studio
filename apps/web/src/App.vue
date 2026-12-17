@@ -38,7 +38,3 @@ import Timeline from './components/Timeline.vue';
 import CueEditor from './components/CueEditor.vue';
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000";
 </script>
-
-<script setup lang="ts">
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000";
-</script>

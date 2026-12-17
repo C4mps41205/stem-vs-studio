@@ -5,7 +5,8 @@
 - Backend: Node.js + TypeScript (`apps/api`)
 - Database: PostgreSQL
 - Queue: Redis + BullMQ
-- Worker: Python (Docker) — Spleeter, librosa, FFmpeg (`workers/audio-worker`)
+- Audio worker: Node.js/TypeScript + BullMQ (`workers/audio-worker`)
+- Audio processor: Python 3.10 in Docker — Spleeter, TensorFlow, FFmpeg (`workers/audio-processor`), called over internal HTTP
 - Storage: S3-compatible (MinIO dev / S3 prod), signed URLs
 
 ## Product Decisions (confirmed)

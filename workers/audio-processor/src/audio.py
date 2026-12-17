@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -38,7 +39,9 @@ def model_name(model: str) -> str:
     return f"spleeter:{model}"
 
 
-def run_spleeter(*, input_path: Path, output_dir: Path, model: str) -> list[StemOutput]:
+def run_spleeter(
+    *, job_id: str, input_path: Path, output_dir: Path, model: str, timeout_seconds: int
+) -> list[StemOutput]:
     output_dir.mkdir(parents=True, exist_ok=True)
     cmd = [
         sys.executable,
@@ -51,11 +54,60 @@ def run_spleeter(*, input_path: Path, output_dir: Path, model: str) -> list[Stem
         str(output_dir),
         str(input_path),
     ]
-    completed = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    print(
+        json.dumps(
+            {
+                "service": "audio-processor",
+                "event": "spleeter_started",
+                "jobId": job_id,
+                "model": model,
+                "timeoutSeconds": timeout_seconds,
+            },
+            separators=(",", ":"),
+        ),
+        flush=True,
+    )
+    try:
+        completed = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout_seconds,
+        )
+    except subprocess.TimeoutExpired as exc:
+        print(
+            json.dumps(
+                {
+                    "service": "audio-processor",
+                    "event": "spleeter_failed",
+                    "jobId": job_id,
+                    "model": model,
+                    "error": "processing_timeout",
+                },
+                separators=(",", ":"),
+            ),
+            flush=True,
+        )
+        raise RuntimeError(f"Spleeter exceeded the {timeout_seconds}-second processing limit") from exc
     if completed.returncode != 0:
         stderr = (completed.stderr or "").strip()
         stdout = (completed.stdout or "").strip()
         detail = stderr or stdout or f"spleeter exited with code {completed.returncode}"
+        print(
+            json.dumps(
+                {
+                    "service": "audio-processor",
+                    "event": "spleeter_failed",
+                    "jobId": job_id,
+                    "model": model,
+                    "returnCode": completed.returncode,
+                    "error": detail[-1000:],
+                },
+                separators=(",", ":"),
+            ),
+            flush=True,
+        )
         raise RuntimeError(detail[-4000:])
 
     # Spleeter writes to <output_dir>/<input_stem>/*.wav
@@ -69,6 +121,8 @@ def run_spleeter(*, input_path: Path, output_dir: Path, model: str) -> list[Stem
 
     outputs: list[StemOutput] = []
     for wav_path in sorted(stem_dir.glob("*.wav")):
+        if not wav_path.is_file() or wav_path.stat().st_size == 0:
+            raise RuntimeError(f"Spleeter produced an empty stem file: {wav_path.name}")
         raw_name = wav_path.stem.lower()
         if raw_name == "accompaniment":
             stem_kind = "other"
@@ -85,6 +139,31 @@ def run_spleeter(*, input_path: Path, output_dir: Path, model: str) -> list[Stem
     if not outputs:
         raise RuntimeError("Spleeter produced no WAV stem files")
 
+    expected = {
+        "2stems": {"vocals", "other"},
+        "4stems": {"vocals", "drums", "bass", "other"},
+        "5stems": {"vocals", "drums", "bass", "piano", "other"},
+    }[model]
+    actual = {stem.stem_kind for stem in outputs}
+    if actual != expected:
+        raise RuntimeError(f"Spleeter produced unexpected stems: {sorted(actual)}")
+
     # Deterministic order: known kinds first by configured order, then others.
     outputs.sort(key=lambda s: (STEM_KIND_ORDER.get(s.stem_kind, 99), s.display_name.lower()))
+    print(
+        json.dumps(
+            {
+                "service": "audio-processor",
+                "event": "spleeter_completed",
+                "jobId": job_id,
+                "model": model,
+                "stems": [
+                    {"stemKind": stem.stem_kind, "sizeBytes": stem.file_path.stat().st_size}
+                    for stem in outputs
+                ],
+            },
+            separators=(",", ":"),
+        ),
+        flush=True,
+    )
     return outputs

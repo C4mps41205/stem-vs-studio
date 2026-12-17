@@ -7,7 +7,6 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
 const addCue = () => {
   // TODO: implement cue addition logic
   alert('Add cue clicked');

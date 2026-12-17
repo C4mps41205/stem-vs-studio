@@ -36,3 +36,24 @@ jobs:
       - name: Build (Web)
         working-directory: apps/web
         run: npm run build
+
+      - name: Install audio worker dependencies
+        working-directory: workers/audio-worker
+        run: npm ci
+
+      - name: Typecheck (Audio Worker)
+        working-directory: workers/audio-worker
+        run: npm run typecheck
+
+      - name: Test (Audio Worker)
+        working-directory: workers/audio-worker
+        run: npm test
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Test (Audio Processor)
+        working-directory: workers/audio-processor
+        run: python -m unittest discover -s tests

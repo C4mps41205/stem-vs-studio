@@ -14,14 +14,25 @@ export type SeparateJobPayload = {
 export const audioQueue = new Queue<SeparateJobPayload>(env.AUDIO_QUEUE_NAME, {
   connection: { url: env.REDIS_URL },
   defaultJobOptions: {
-    attempts: 1,
+    attempts: 3,
+    backoff: { type: "exponential", delay: 1000 },
     removeOnComplete: 200,
     removeOnFail: 200
   }
 });
 
 export async function enqueueSeparation(payload: SeparateJobPayload): Promise<string> {
-  const job = await audioQueue.add("separate", payload);
+  const existing = await audioQueue.getJob(payload.jobId);
+  if (existing) {
+    const state = await existing.getState();
+    if (state === "completed" || state === "failed") {
+      await existing.remove();
+    } else {
+      return existing.id ?? payload.jobId;
+    }
+  }
+
+  const job = await audioQueue.add("separate", payload, { jobId: payload.jobId });
   if (!job.id) throw new Error("BullMQ did not return a job id");
   return job.id;
 }

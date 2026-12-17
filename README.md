@@ -3,7 +3,7 @@
 SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Moises Studio.
 
 ## Status
-- Phase: Auth foundation implemented on `feature/auth-foundation`; project upload, separation jobs, timeline editor, and VS export are next.
+- Phase: Auth, project upload, separation jobs, and timeline editor foundation implemented; processing pipeline is being validated.
 - Tracking: GitHub Issues (see repo issues).
 
 ## Product Goal (MVP)
@@ -18,7 +18,7 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 - Backend: Node.js (TypeScript).
 - Database: PostgreSQL.
 - Queue: Redis + BullMQ.
-- Audio worker: Python in Docker (Spleeter + librosa + FFmpeg).
+- Audio worker: Node.js/TypeScript + BullMQ; Python 3.10 processor in Docker (Spleeter + TensorFlow + FFmpeg).
 - Storage: S3-compatible (MinIO local / S3 prod) with signed URLs.
 - Auth: multi-user (email/password, email verification, strong password, password reset, optional TOTP 2FA + recovery codes).
 - Limits (MVP): 100 MB upload, 1 active job per user (extra jobs queued).
@@ -27,13 +27,15 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 ## Architecture (high level)
 - `apps/web` (Vue/TS): library + editor UI (mixer, timeline, inspector).
 - `apps/api` (Node/TS): auth, projects, timeline, jobs, exports, signed URLs.
-- `workers/audio-worker` (Python): separation, tempo analysis, render/export.
+- `workers/audio-worker` (Node/TypeScript): BullMQ queue consumer and PostgreSQL state transitions.
+- `workers/audio-processor` (Python): Spleeter processing and S3-compatible file transfer over a private HTTP API.
 - `PostgreSQL`: source of truth. `Redis/BullMQ`: job orchestration. `S3`: artifacts.
 
 ## Repository Layout
 - `apps/web` - Vue 3 + TypeScript web app (Vite)
 - `apps/api` - Node.js + TypeScript API (Express)
-- `workers/audio-worker` - Python worker (Docker, Spleeter/librosa/FFmpeg)
+- `workers/audio-worker` - Node.js/TypeScript BullMQ worker
+- `workers/audio-processor` - Python Spleeter HTTP processor
 - `docs/` - product/engineering docs
 - `.ai-team/` - AI team protocol, context, and agent roles
 
@@ -41,14 +43,14 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 ### Prerequisites
 - Node.js >= 20, npm
 - Docker + Docker Compose
-- Python 3.11+ (for local worker dev; Docker recommended)
 
 ### 1) Start infrastructure
 ```bash
 cp .env.example .env
 docker compose up -d
 ```
-Services: Postgres (`5432`), Redis (`6379`), MinIO (`9000`, console `9001`).
+Services: Postgres (`5432`), Redis (`6379`), S3-compatible storage (`9000`, console `9001`), Audio Worker, and private Audio Processor.
+Replace `PROCESSOR_API_TOKEN` in `.env` with a random value before starting the services.
 
 ### 2) Run API
 ```bash
@@ -94,9 +96,10 @@ npm run dev
 
 ### 4) Worker (Docker)
 ```bash
-docker build -t stem-vs-audio-worker ./workers/audio-worker
+docker compose up --build -d audio-processor audio-worker
 ```
-(The queue consumer is a bootstrap placeholder; job processing will be implemented next.)
+
+The worker communicates with the processor over the Compose network; the Docker daemon socket is not mounted into the worker. Processor requests have a bounded runtime and BullMQ retries transient failures three times.
 
 ## Core Job Pipeline
 `uploaded -> separating -> analyzing -> ready -> rendering -> done | failed`

@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "node_modules/.bin/tsc -p tsconfig.json",
+    "test": "node --import tsx --test src/processor-client.test.ts",
     "start": "node dist/worker.js",
     "dev": "tsx src/worker.ts",
     "typecheck": "tsc --noEmit"

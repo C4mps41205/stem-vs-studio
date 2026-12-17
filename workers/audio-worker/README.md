@@ -1,6 +1,6 @@
 ﻿# Audio Worker
 
-BullMQ-based audio separation worker for Stem VS Studio. The Node.js worker consumes separation jobs from Redis, updates job state in Postgres, and invokes the audio-processor Docker service for Python/Spleeter processing.
+BullMQ-based audio separation worker for Stem VS Studio. The Node.js worker consumes separation jobs from Redis, owns job and track state in Postgres, and calls the internal audio-processor HTTP service for Python/Spleeter processing.
 
 ## Contract
 
@@ -18,21 +18,18 @@ BullMQ-based audio separation worker for Stem VS Studio. The Node.js worker cons
 }
 ```
 
-- Python processor entrypoint (via Docker):
-
-```bash
-docker exec svs-audio-processor python -m src.process_job --payload "<json string>"
-```
+- Processor endpoint: `POST http://audio-processor:8000/v1/jobs/separate`
+- The endpoint is not published to the host and requires the shared `PROCESSOR_API_TOKEN`.
 
 ## Processing Flow
 
 1. Node worker consumes a BullMQ `audio`/`separate` job.
-2. Node marks the job as `running` in Postgres (idempotent) and invokes the `audio-processor` Docker service via `docker exec` with the job payload.
-3. The `audio-processor` downloads the source audio from S3-compatible storage, validates the payload/job, and runs Spleeter (`spleeter:2stems|4stems|5stems`).
-4. The `audio-processor` uploads generated WAV stems to `users/{userId}/projects/{projectId}/stems/{jobId}/{stem}.wav`.
-5. The `audio-processor` upserts `file_objects` and `tracks` (`type='stem'`) rows, then marks job `succeeded` and project `ready` in Postgres.
-6. The Node worker receives the exit code and marks the job `succeeded` or `failed` accordingly.
-7. On failure, the `audio-processor` marks job `failed` with `error_code`/`error_message` and `finished_at`, and marks the project `failed`.
+2. Node validates the job/project/source relationship and marks the job `running` and project `processing` in Postgres.
+3. Node posts the validated payload to the private processor endpoint; no Docker CLI or daemon socket is mounted in the worker.
+4. The processor downloads the source from S3-compatible storage, runs Spleeter (`spleeter:2stems|4stems|5stems`) with a configured timeout, uploads each non-empty WAV, and returns object metadata.
+5. Node validates the returned stems and atomically upserts `file_objects` and `tracks`, then marks the job `succeeded` and project `ready`.
+6. BullMQ retries transient failures three times with exponential backoff. The Node worker marks the job and project `failed` after a permanent error or exhausted retries.
+7. Stem keys are deterministic per job, so a retry safely overwrites the same objects instead of creating duplicates.
 
 ## Environment Variables
 
@@ -47,22 +44,27 @@ Copy `.env.example` and set real values:
 - `S3_SECRET_ACCESS_KEY` (required)
 - `S3_FORCE_PATH_STYLE` (`true` for MinIO/local S3-compatible storage)
 - `WORKER_CONCURRENCY` (integer >= 1)
+- `PROCESSOR_URL` (internal service URL)
+- `PROCESSOR_API_TOKEN` (shared secret; set a unique random value)
+- `PROCESSOR_TIMEOUT_SECONDS` (positive integer; bounds Spleeter processing)
 
-## Local Run (Node worker + Docker audio-processor)
+## Local Run
 
 Prerequisites:
 - Node.js 20+
-- Docker Desktop (or Docker engine) to run the `audio-processor` service
-- FFmpeg available on PATH (required by Spleeter/audio tooling) — only needed on the host if running the audio-processor outside Docker
-- Access to Postgres, Redis, and S3-compatible storage (docker-compose provides these)
+- Docker Desktop (or Docker engine)
+- A random `PROCESSOR_API_TOKEN` in the root `.env` file (copy `.env.example` and replace the placeholder)
+- Access to Postgres, Redis, and S3-compatible storage (Docker Compose provides these)
 
-Install Node dependencies:
+Build and start the services:
 
 ```bash
-npm install
+docker compose up --build -d
 ```
 
-Run the worker (development):
+The processor is reachable only over the Compose network. Its HTTP port is not exposed on the host.
+
+Run the worker locally for development, if needed:
 
 ```bash
 npm run dev
@@ -75,14 +77,15 @@ npm run build
 npm run start
 ```
 
-## Manual Processor Invocation (via Docker)
+## Processor Health Check
 
 ```bash
-docker exec svs-audio-processor python -m src.process_job --payload "{\"jobId\":\"...\",\"projectId\":\"...\",\"userId\":\"...\",\"sourceObjectKey\":\"users/.../source/file.wav\",\"model\":\"2stems\"}"
+docker compose ps
+docker compose exec audio-worker node -e "fetch('http://audio-processor:8000/health').then(async r => { console.log(r.status, await r.text()); process.exit(r.ok ? 0 : 1) })"
 ```
 
 ## Notes
 
 - The worker does not create database schemas; migrations are managed by the API.
-- The processor assumes `file_objects.upload_status` exists (`pending`/`uploaded`) as described by the project contract.
-- Docker daemon is required to run the `audio-processor` service for audio separation.
+- Database updates are committed in one transaction after every stem upload succeeds.
+- Processor requests require a bearer token; never commit the local `.env` file.
