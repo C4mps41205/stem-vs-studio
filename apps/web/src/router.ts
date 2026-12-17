@@ -6,7 +6,7 @@ import LoginView from "./views/LoginView.vue";
 import ProjectWorkspaceView from "./views/ProjectWorkspaceView.vue";
 import RegisterView from "./views/RegisterView.vue";
 import ResetPasswordView from "./views/ResetPasswordView.vue";
-import SeparationPlaceholderView from "./views/SeparationPlaceholderView.vue";
+import SeparationView from "./views/SeparationView.vue";
 import VerifyEmailView from "./views/VerifyEmailView.vue";
 
 declare module "vue-router" {
@@ -25,7 +25,7 @@ const router = createRouter({
     { path: "/verify-email", name: "verify-email", component: VerifyEmailView },
     { path: "/forgot-password", name: "forgot-password", component: ForgotPasswordView, meta: { guestOnly: true } },
     { path: "/reset-password", name: "reset-password", component: ResetPasswordView },
-    { path: "/separate", name: "separation", component: SeparationPlaceholderView, meta: { requiresAuth: true } },
+    { path: "/separate", name: "separation", component: SeparationView, meta: { requiresAuth: true } },
     { path: "/library", name: "library", component: LibraryView, meta: { requiresAuth: true } },
     { path: "/projects/:projectId", name: "project", component: ProjectWorkspaceView, meta: { requiresAuth: true } },
     { path: "/:pathMatch(.*)*", redirect: { name: "library" } }

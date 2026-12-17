@@ -6,18 +6,26 @@ import BaseCard from "../components/ui/BaseCard.vue";
 import StatusBadge from "../components/ui/StatusBadge.vue";
 import { errorMessage } from "../services/api";
 import { getProjectDetails, type ProjectDetails } from "../services/projects";
+import { getSeparationJob, SEPARATION_MODELS } from "../services/separation";
 
 const route = useRoute();
 const project = ref<ProjectDetails | null>(null);
 const loadState = ref<"loading" | "ready" | "error">("loading");
 const error = ref("");
+const modelNotice = ref("");
+const separationModel = ref<string | null>(null);
 const stems = computed(() => project.value?.tracks.filter((track) => track.type === "stem") ?? []);
+const separationModelLabel = computed(
+  () => SEPARATION_MODELS.find((model) => model.value === separationModel.value)?.label ?? null
+);
 let requestVersion = 0;
 
 async function loadProject() {
   const currentRequest = ++requestVersion;
   loadState.value = "loading";
   error.value = "";
+  modelNotice.value = "";
+  separationModel.value = null;
   const projectId = route.params.projectId;
   if (typeof projectId !== "string" || !projectId) {
     loadState.value = "error";
@@ -30,6 +38,22 @@ async function loadProject() {
     if (currentRequest !== requestVersion) return;
     project.value = details;
     loadState.value = "ready";
+
+    const jobId = route.query.jobId;
+    if (typeof jobId === "string" && jobId) {
+      try {
+        const job = await getSeparationJob(jobId);
+        if (currentRequest !== requestVersion) return;
+        if (job.projectId !== projectId || job.status !== "succeeded" || !job.model) {
+          modelNotice.value = "The selected separation model could not be verified.";
+        } else {
+          separationModel.value = job.model;
+        }
+      } catch (caught) {
+        if (currentRequest !== requestVersion) return;
+        modelNotice.value = errorMessage(caught, "The selected separation model could not be verified.");
+      }
+    }
   } catch (caught) {
     if (currentRequest !== requestVersion) return;
     loadState.value = "error";
@@ -69,6 +93,8 @@ watch(() => route.params.projectId, () => {
             <p class="text-xs font-semibold uppercase tracking-widest text-accent">Project workspace</p>
             <h1 class="mt-3 break-words text-3xl font-semibold tracking-tight sm:text-4xl">{{ project.name }}</h1>
             <p class="mt-3 text-sm text-muted">Created {{ new Date(project.createdAt).toLocaleDateString("en") }}</p>
+            <p v-if="separationModelLabel" class="mt-2 text-sm text-muted">Separated with Spleeter {{ separationModelLabel }}</p>
+            <p v-else-if="modelNotice" class="mt-2 text-sm text-muted" role="status">{{ modelNotice }}</p>
           </div>
           <StatusBadge :status="project.status" />
         </header>
