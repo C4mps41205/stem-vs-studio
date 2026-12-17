@@ -6,8 +6,9 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
-from .audio import STEM_DISPLAY_NAMES, STEM_KIND_ORDER, run_spleeter
+from .audio import STEM_KIND_ORDER, run_spleeter
 from .config import load_config
 from .storage import download_to_path, upload_file
 
@@ -25,7 +26,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _parse_payload(raw: str) -> dict[str, Any]:
+def parse_payload(raw: str) -> dict[str, Any]:
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -34,7 +35,11 @@ def _parse_payload(raw: str) -> dict[str, Any]:
         raise JobProcessingError("invalid_payload", "Payload must be a JSON object")
 
     required = ["jobId", "projectId", "userId", "sourceObjectKey", "model"]
-    missing = [key for key in required if not str(payload.get(key, "")).strip()]
+    missing = [
+        key
+        for key in required
+        if not isinstance(payload.get(key), str) or not payload[key].strip()
+    ]
     if missing:
         raise JobProcessingError("invalid_payload", f"Missing required payload fields: {', '.join(missing)}")
 
@@ -42,18 +47,25 @@ def _parse_payload(raw: str) -> dict[str, Any]:
     if model not in {"2stems", "4stems", "5stems"}:
         raise JobProcessingError("invalid_payload", "model must be one of: 2stems, 4stems, 5stems")
 
+    for key in ("jobId", "projectId", "userId"):
+        try:
+            UUID(payload[key])
+        except ValueError as exc:
+            raise JobProcessingError("invalid_payload", f"{key} must be a UUID") from exc
+
     return {
-        "jobId": str(payload["jobId"]),
-        "projectId": str(payload["projectId"]),
-        "userId": str(payload["userId"]),
-        "sourceObjectKey": str(payload["sourceObjectKey"]),
+        "jobId": payload["jobId"],
+        "projectId": payload["projectId"],
+        "userId": payload["userId"],
+        "sourceObjectKey": payload["sourceObjectKey"],
         "model": model,
     }
 
 
-def _stem_output_key(*, user_id: str, project_id: str, job_id: str, stem_kind: str) -> str:
-    safe_stem = stem_kind.lower().replace(" ", "_")
-    return f"users/{user_id}/projects/{project_id}/stems/{job_id}/{safe_stem}.wav"
+def stem_output_key(*, user_id: str, project_id: str, job_id: str, stem_kind: str) -> str:
+    if stem_kind not in STEM_KIND_ORDER:
+        raise JobProcessingError("invalid_stem", f"Unsupported stem kind: {stem_kind}")
+    return f"users/{user_id}/projects/{project_id}/stems/{job_id}/{stem_kind}.wav"
 
 
 def process(payload: dict[str, Any]) -> dict[str, Any]:
@@ -74,16 +86,24 @@ def process(payload: dict[str, Any]) -> dict[str, Any]:
         if downloaded_bytes <= 0:
             raise JobProcessingError("source_download_failed", "Downloaded source file is empty")
 
-        stem_outputs = run_spleeter(input_path=source_path, output_dir=stems_dir, model=model)
+        stem_outputs = run_spleeter(
+            job_id=job_id,
+            input_path=source_path,
+            output_dir=stems_dir,
+            model=model,
+            timeout_seconds=config.process_timeout_seconds,
+        )
 
         output_stems: list[dict[str, Any]] = []
-        for index, stem in enumerate(stem_outputs):
-            object_key = _stem_output_key(
+        for stem in stem_outputs:
+            object_key = stem_output_key(
                 user_id=user_id, project_id=project_id, job_id=job_id, stem_kind=stem.stem_kind
             )
             size_bytes = upload_file(
                 config, source=stem.file_path, object_key=object_key, content_type="audio/wav"
             )
+            if size_bytes <= 0:
+                raise JobProcessingError("stem_upload_failed", f"Uploaded stem is empty: {stem.stem_kind}")
             output_stems.append(
                 {
                     "stemKind": stem.stem_kind,
@@ -95,18 +115,17 @@ def process(payload: dict[str, Any]) -> dict[str, Any]:
                 }
             )
 
-    output_json = {
+    return {
         "model": model,
         "sourceObjectKey": source_object_key,
         "stems": output_stems,
     }
-    return output_json
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv or sys.argv[1:])
     try:
-        payload = _parse_payload(args.payload)
+        payload = parse_payload(args.payload)
         result = process(payload)
         print(json.dumps({"ok": True, "jobId": payload["jobId"], "output": result}, ensure_ascii=True))
         return 0

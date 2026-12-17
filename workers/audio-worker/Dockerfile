@@ -1,20 +1,17 @@
-﻿# syntax=docker/dockerfile:1
-
-FROM node:20-alpine
+FROM node:20-alpine AS build
 
 WORKDIR /app
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    NODE_ENV=production
-
-# Install Node.js dependencies
-COPY package.json tsconfig.json ./
-RUN npm install
-
-# Copy source and copy pre-compiled worker
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY tsconfig.json ./
 COPY src ./src
-COPY dist ./dist
+RUN npm run build && npm prune --omit=dev
 
-# Start the BullMQ worker
+FROM node:20-alpine AS runtime
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
 CMD ["node", "dist/worker.js"]

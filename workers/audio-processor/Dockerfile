@@ -18,6 +18,12 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
 
 # Copy the processor source.
 COPY src ./src
+COPY tests ./tests
+RUN python -m unittest discover -s tests
 
-# Run the audio separation job CLI (keeps container running; invoke via `docker exec`).
-CMD ["sleep", "infinity"]
+EXPOSE 8000
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=5 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+
+CMD ["python", "-m", "src.server"]

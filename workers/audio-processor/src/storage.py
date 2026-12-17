@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import boto3
-from botocore.config import Config as BotoConfig
-
 from .config import Config
 
 
 def build_s3_client(config: Config):
+    import boto3
+    from botocore.config import Config as BotoConfig
+
     return boto3.client(
         "s3",
         endpoint_url=config.s3_endpoint,
