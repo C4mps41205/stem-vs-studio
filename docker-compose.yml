@@ -1,6 +1,4 @@
-﻿version: "3.9"
-
-services:
+﻿services:
   postgres:
     image: postgres:16-alpine
     container_name: svs-postgres
@@ -66,3 +64,4 @@ volumes:
   postgres_data:
   redis_data:
   minio_data:
+
