@@ -51,6 +51,7 @@ docker compose up -d
 ```
 Services: Postgres (`5432`), Redis (`6379`), S3-compatible storage (`9000`, console `9001`), Audio Worker, and private Audio Processor.
 Replace `PROCESSOR_API_TOKEN` in `.env` with a random value before starting the services.
+The root `.env` uses Compose service names for the worker's PostgreSQL and Redis connections. The host-run API uses `apps/api/.env`, whose example uses `localhost`.
 
 ### 2) Run API
 ```bash
