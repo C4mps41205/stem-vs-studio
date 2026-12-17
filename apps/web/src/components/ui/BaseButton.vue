@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RouterLink } from "vue-router";
+
 type ButtonVariant = "primary" | "secondary" | "ghost";
 
 const props = withDefaults(
@@ -6,11 +8,13 @@ const props = withDefaults(
     type?: "button" | "submit" | "reset";
     variant?: ButtonVariant;
     disabled?: boolean;
+    to?: string;
   }>(),
   {
     type: "button",
     variant: "secondary",
-    disabled: false
+    disabled: false,
+    to: undefined
   }
 );
 
@@ -25,11 +29,10 @@ const variantClasses: Record<ButtonVariant, string> = {
 </script>
 
 <template>
-  <button
-    :class="[baseClasses, variantClasses[props.variant]]"
-    :disabled="props.disabled"
-    :type="props.type"
-  >
+  <RouterLink v-if="props.to" :class="[baseClasses, variantClasses[props.variant]]" :to="props.to">
+    <slot />
+  </RouterLink>
+  <button v-else :class="[baseClasses, variantClasses[props.variant]]" :disabled="props.disabled" :type="props.type">
     <slot />
   </button>
 </template>

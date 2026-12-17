@@ -1,9 +1,9 @@
 <script setup lang="ts">
-type JobStatus = "idle" | "queued" | "running" | "succeeded" | "failed";
+type Status = "idle" | "queued" | "running" | "succeeded" | "failed" | "draft" | "processing" | "ready";
 
 const props = withDefaults(
   defineProps<{
-    status: JobStatus;
+    status: Status;
     label?: string;
   }>(),
   {
@@ -11,20 +11,26 @@ const props = withDefaults(
   }
 );
 
-const statusLabels: Record<JobStatus, string> = {
+const statusLabels: Record<Status, string> = {
   idle: "Not started",
   queued: "Queued",
   running: "Processing",
   succeeded: "Ready",
-  failed: "Failed"
+  failed: "Failed",
+  draft: "Draft",
+  processing: "Processing",
+  ready: "Ready"
 };
 
-const statusClasses: Record<JobStatus, string> = {
+const statusClasses: Record<Status, string> = {
   idle: "border-line bg-panel-raised text-muted",
   queued: "border-accent/30 bg-accent/10 text-accent",
   running: "border-sky-300/30 bg-sky-300/10 text-sky-200",
   succeeded: "border-emerald-300/30 bg-emerald-300/10 text-emerald-200",
-  failed: "border-rose-300/30 bg-rose-300/10 text-rose-200"
+  failed: "border-rose-300/30 bg-rose-300/10 text-rose-200",
+  draft: "border-line bg-panel-raised text-muted",
+  processing: "border-sky-300/30 bg-sky-300/10 text-sky-200",
+  ready: "border-emerald-300/30 bg-emerald-300/10 text-emerald-200"
 };
 </script>
 
