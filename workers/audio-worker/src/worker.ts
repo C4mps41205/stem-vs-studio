@@ -100,9 +100,8 @@ async function markJobFailed(
 
 function runPythonProcessor(payload: SeparationPayload): Promise<void> {
   return new Promise((resolve, reject) => {
-    const pythonBin = process.env.PYTHON_BIN?.trim() || "python";
     const args = ["-m", "src.process_job", "--payload", JSON.stringify(payload)];
-    const child = spawn(pythonBin, args, {
+    const child = spawn("docker", ["exec", "svs-audio-processor", ...args], {
       cwd: process.cwd(),
       env: process.env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -120,7 +119,7 @@ function runPythonProcessor(payload: SeparationPayload): Promise<void> {
     });
 
     child.on("error", (err) => {
-      reject(new Error(`Failed to start Python processor: ${err.message}`));
+      reject(new Error(`Failed to start docker exec audio processor: ${err.message}`));
     });
 
     child.on("close", (code) => {
@@ -131,7 +130,7 @@ function runPythonProcessor(payload: SeparationPayload): Promise<void> {
         resolve();
         return;
       }
-      const detail = (stderr || stdout || `Python processor exited with code ${code ?? "unknown"}`).trim();
+      const detail = (stderr || stdout || `Docker audio processor exited with code ${code ?? "unknown"}`).trim();
       reject(new Error(detail.slice(-4000)));
     });
   });

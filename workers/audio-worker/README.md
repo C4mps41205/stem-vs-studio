@@ -1,6 +1,6 @@
 ﻿# Audio Worker
 
-BullMQ-based audio separation worker for Stem VS Studio. The Node.js worker consumes separation jobs from Redis, updates job state in Postgres, and invokes the Python/Spleeter processor.
+BullMQ-based audio separation worker for Stem VS Studio. The Node.js worker consumes separation jobs from Redis, updates job state in Postgres, and invokes the audio-processor Docker service for Python/Spleeter processing.
 
 ## Contract
 
@@ -18,22 +18,21 @@ BullMQ-based audio separation worker for Stem VS Studio. The Node.js worker cons
 }
 ```
 
-- Python processor entrypoint:
+- Python processor entrypoint (via Docker):
 
 ```bash
-python -m src.process_job --payload "<json string>"
+docker exec svs-audio-processor python -m src.process_job --payload "<json string>"
 ```
 
 ## Processing Flow
 
 1. Node worker consumes a BullMQ `audio`/`separate` job.
-2. Node marks the job as `running` in Postgres (idempotent) and calls the Python processor.
-3. Python loads config from environment variables, validates payload/job, and downloads the source audio from S3-compatible storage.
-4. Python marks the source `file_objects.upload_status` as `uploaded` after successful download verification.
-5. Python runs Spleeter (`spleeter:2stems|4stems|5stems`) and uploads generated WAV stems to:
-   `users/{userId}/projects/{projectId}/stems/{jobId}/{stem}.wav`
-6. Python upserts `file_objects` and `tracks` (`type='stem'`) rows, then marks job `succeeded` and project `ready`.
-7. On failure, Python marks job `failed` with `error_code`/`error_message` and `finished_at`, and marks the project `failed`.
+2. Node marks the job as `running` in Postgres (idempotent) and invokes the `audio-processor` Docker service via `docker exec` with the job payload.
+3. The `audio-processor` downloads the source audio from S3-compatible storage, validates the payload/job, and runs Spleeter (`spleeter:2stems|4stems|5stems`).
+4. The `audio-processor` uploads generated WAV stems to `users/{userId}/projects/{projectId}/stems/{jobId}/{stem}.wav`.
+5. The `audio-processor` upserts `file_objects` and `tracks` (`type='stem'`) rows, then marks job `succeeded` and project `ready` in Postgres.
+6. The Node worker receives the exit code and marks the job `succeeded` or `failed` accordingly.
+7. On failure, the `audio-processor` marks job `failed` with `error_code`/`error_message` and `finished_at`, and marks the project `failed`.
 
 ## Environment Variables
 
@@ -48,26 +47,19 @@ Copy `.env.example` and set real values:
 - `S3_SECRET_ACCESS_KEY` (required)
 - `S3_FORCE_PATH_STYLE` (`true` for MinIO/local S3-compatible storage)
 - `WORKER_CONCURRENCY` (integer >= 1)
-- `PYTHON_BIN` (optional, defaults to `python`)
 
-## Local Run (Node + Python)
+## Local Run (Node worker + Docker audio-processor)
 
 Prerequisites:
 - Node.js 20+
-- Python 3.11+
-- FFmpeg available on PATH (required by Spleeter/audio tooling)
-- Access to Postgres, Redis, and S3-compatible storage
+- Docker Desktop (or Docker engine) to run the `audio-processor` service
+- FFmpeg available on PATH (required by Spleeter/audio tooling) — only needed on the host if running the audio-processor outside Docker
+- Access to Postgres, Redis, and S3-compatible storage (docker-compose provides these)
 
 Install Node dependencies:
 
 ```bash
 npm install
-```
-
-Install Python dependencies:
-
-```bash
-python -m pip install -r requirements.txt
 ```
 
 Run the worker (development):
@@ -83,14 +75,14 @@ npm run build
 npm run start
 ```
 
-## Manual Python Processor Invocation
+## Manual Processor Invocation (via Docker)
 
 ```bash
-python -m src.process_job --payload "{\"jobId\":\"...\",\"projectId\":\"...\",\"userId\":\"...\",\"sourceObjectKey\":\"users/.../source/file.wav\",\"model\":\"2stems\"}"
+docker exec svs-audio-processor python -m src.process_job --payload "{\"jobId\":\"...\",\"projectId\":\"...\",\"userId\":\"...\",\"sourceObjectKey\":\"users/.../source/file.wav\",\"model\":\"2stems\"}"
 ```
 
 ## Notes
 
 - The worker does not create database schemas; migrations are managed by the API.
 - The processor assumes `file_objects.upload_status` exists (`pending`/`uploaded`) as described by the project contract.
-- Docker daemon is not required for local syntax checks; container runtime validation should be performed when Docker is available.
+- Docker daemon is required to run the `audio-processor` service for audio separation.
