@@ -1,0 +1,15 @@
+﻿{
+    "name":  "@stem-vs-studio/web",
+    "private":  true,
+    "version":  "0.0.0",
+    "type":  "module",
+    "scripts":  {
+                    "dev":  "vite",
+                    "build":  "tsc \u0026\u0026 vite build",
+                    "preview":  "vite preview"
+                },
+    "devDependencies":  {
+                            "typescript":  "~7.0.2",
+                            "vite":  "^8.4.3"
+                        }
+}
