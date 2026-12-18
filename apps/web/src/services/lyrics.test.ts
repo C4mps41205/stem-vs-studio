@@ -137,6 +137,39 @@ describe("lyrics service", () => {
     expect(pause).toHaveBeenCalledTimes(2);
   });
 
+  it("rejects a non-positive polling interval instead of looping forever", async () => {
+    const readJob = vi.fn(async () => job("queued"));
+
+    await expect(pollLyricsJob("job-1", { intervalMs: 0, readJob })).rejects.toMatchObject({
+      code: "invalid_poll_interval"
+    });
+    expect(readJob).not.toHaveBeenCalled();
+  });
+
+  it("stops at the wall-clock deadline even when attempts remain", async () => {
+    const nowSpy = vi.spyOn(Date, "now");
+    let now = 0;
+    nowSpy.mockImplementation(() => now);
+
+    try {
+      const readJob = vi.fn(async () => {
+        now += 40;
+        return job("running");
+      });
+      const pause = vi.fn(async () => {
+        now += 40;
+      });
+
+      await expect(
+        pollLyricsJob("job-1", { intervalMs: 10, readJob, pause, timeoutMs: 100 })
+      ).rejects.toMatchObject({ code: "lyrics_job_timeout" });
+      expect(readJob).toHaveBeenCalledTimes(2);
+      expect(pause).toHaveBeenCalledTimes(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it("does not poll an aborted request", async () => {
     const controller = new AbortController();
     controller.abort();

@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   verifyAccessToken: vi.fn(),
-  enqueueTranscription: vi.fn()
+  enqueueTranscription: vi.fn(),
+  enqueueSeparation: vi.fn()
 }));
 
 vi.mock("../../db/pool.js", () => ({
@@ -30,7 +31,7 @@ vi.mock("../../lib/s3.js", () => ({
 }));
 
 vi.mock("../../lib/queue.js", () => ({
-  enqueueSeparation: vi.fn(),
+  enqueueSeparation: mocks.enqueueSeparation,
   enqueueTranscription: mocks.enqueueTranscription
 }));
 
@@ -192,6 +193,16 @@ describe("lyrics transcription route", () => {
     };
   }
 
+  function mockOwnedProjectWithVocals(vocalsKey: string | null) {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [{ id: projectId, source_file_id: "file-1" }] })
+      .mockResolvedValueOnce({
+        rows: [{ id: "file-1", object_key: sourceObjectKey, upload_status: "uploaded" }]
+      })
+      .mockResolvedValueOnce({ rows: [{ id: projectId }] })
+      .mockResolvedValueOnce({ rows: vocalsKey ? [{ object_key: vocalsKey }] : [] });
+  }
+
   it("requires a bearer token and a valid project id", async () => {
     const unauthorized = await request(app).post(transcribePath);
     expect(unauthorized.status).toBe(401);
@@ -265,5 +276,164 @@ describe("lyrics transcription route", () => {
       message: "User already has a queued or running job."
     });
     expect(mocks.enqueueTranscription).not.toHaveBeenCalled();
+  });
+
+  it.each(["succeeded", "failed"] as const)(
+    "creates and enqueues a new job after the previous transcription %s",
+    async (status) => {
+      const previous = jobRow({ id: "previous-job", status });
+      const next = jobRow({
+        id: "new-job",
+        idempotency_key: `transcribe_lyrics:${projectId}:2`
+      });
+
+      mockOwnedProjectWithVocals(vocalsObjectKey);
+      mocks.query
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [previous] })
+        .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [next] });
+
+      const response = await request(app)
+        .post(transcribePath)
+        .set("Authorization", "Bearer access-token");
+
+      expect(response.status).toBe(202);
+      expect(response.body.id).toBe("new-job");
+      expect(response.body.status).toBe("queued");
+      expect(mocks.enqueueTranscription).toHaveBeenCalledTimes(1);
+      const insert = mocks.query.mock.calls.find(([sql]) =>
+        String(sql).includes("INSERT INTO jobs")
+      );
+      expect(insert?.[1]).toEqual(
+        expect.arrayContaining([
+          userId,
+          projectId,
+          "transcribe_lyrics",
+          `transcribe_lyrics:${projectId}:2`
+        ])
+      );
+    }
+  );
+
+  it.each(["queued", "running"] as const)(
+    "returns 409 while the transcription job is %s",
+    async (status) => {
+      mockOwnedProjectWithVocals(vocalsObjectKey);
+      mocks.query
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [jobRow({ status })] });
+
+      const response = await request(app)
+        .post(transcribePath)
+        .set("Authorization", "Bearer access-token");
+
+      expect(response.status).toBe(409);
+      expect(response.body).toEqual({
+        error: "active_job_exists",
+        message: "User already has a queued or running job."
+      });
+      expect(mocks.enqueueTranscription).not.toHaveBeenCalled();
+      expect(
+        mocks.query.mock.calls.some(([sql]) => String(sql).includes("INSERT INTO jobs"))
+      ).toBe(false);
+    }
+  );
+
+  it("creates a new job with a new vocals stem after the previous transcription succeeded", async () => {
+    const newVocalsObjectKey = `users/${userId}/projects/${projectId}/stems/new-job/vocals.wav`;
+    const previous = jobRow({ id: "previous-job", status: "succeeded" });
+    const next = jobRow({
+      id: "new-job",
+      idempotency_key: `transcribe_lyrics:${projectId}:2`,
+      input_json: { sourceObjectKey, vocalsObjectKey: newVocalsObjectKey }
+    });
+
+    mockOwnedProjectWithVocals(newVocalsObjectKey);
+    mocks.query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [previous] })
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [next] });
+
+    const response = await request(app)
+      .post(transcribePath)
+      .set("Authorization", "Bearer access-token");
+
+    expect(response.status).toBe(202);
+    expect(response.body.id).toBe("new-job");
+    expect(mocks.enqueueTranscription).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId,
+        userId,
+        sourceObjectKey,
+        vocalsObjectKey: newVocalsObjectKey
+      })
+    );
+  });
+});
+
+describe("separation job route", () => {
+  const separationPath = `/api/projects/${projectId}/separation-jobs`;
+  const sourceObjectKey = `users/${userId}/uploads/source.wav`;
+
+  it("reuses a succeeded separation job without enqueueing another", async () => {
+    const existingJob = {
+      id: "00000000-0000-0000-0000-000000000020",
+      user_id: userId,
+      project_id: projectId,
+      timeline_version_id: null,
+      type: "separate",
+      status: "succeeded",
+      idempotency_key: `separate:${projectId}:2stems`,
+      input_json: { model: "2stems", sourceObjectKey },
+      output_json: {},
+      error_code: null,
+      error_message: null,
+      attempts: 1,
+      started_at: new Date("2026-01-01T00:00:00Z"),
+      finished_at: new Date("2026-01-01T00:01:00Z"),
+      created_at: new Date("2026-01-01T00:00:00Z"),
+      updated_at: new Date("2026-01-01T00:01:00Z")
+    };
+
+    mocks.query
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: projectId,
+            name: "Song",
+            status: "ready",
+            duration_ms: 1000,
+            source_file_id: "file-1",
+            current_timeline_version_id: null,
+            created_at: new Date("2026-01-01T00:00:00Z"),
+            updated_at: new Date("2026-01-01T00:00:00Z")
+          }
+        ]
+      })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: projectId, source_file_id: "file-1" }] })
+      .mockResolvedValueOnce({
+        rows: [{ id: "file-1", object_key: sourceObjectKey, upload_status: "uploaded" }]
+      })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [existingJob] });
+
+    const response = await request(app)
+      .post(separationPath)
+      .set("Authorization", "Bearer access-token")
+      .send({ model: "2stems" });
+
+    expect(response.status).toBe(201);
+    expect(response.body.id).toBe(existingJob.id);
+    expect(response.body.status).toBe("succeeded");
+    expect(mocks.enqueueSeparation).not.toHaveBeenCalled();
+    expect(
+      mocks.query.mock.calls.some(([sql]) => String(sql).includes("INSERT INTO jobs"))
+    ).toBe(false);
   });
 });

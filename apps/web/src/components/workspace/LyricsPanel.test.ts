@@ -56,6 +56,7 @@ afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
   document.body.innerHTML = "";
+  vi.restoreAllMocks();
 });
 
 describe("lyrics panel", () => {
@@ -123,15 +124,139 @@ describe("lyrics panel", () => {
     await panel.get("form").trigger("submit");
     await flushPromises();
 
-    expect(mocks.saveProjectLyrics).toHaveBeenCalledWith("project-1", {
-      content: "Edited words",
-      language: "en"
-    });
+    expect(mocks.saveProjectLyrics).toHaveBeenCalledWith(
+      "project-1",
+      {
+        content: "Edited words",
+        language: "en",
+        segments: [{ startMs: 1000, endMs: 2000, text: "Hello" }]
+      },
+      expect.any(AbortSignal)
+    );
     expect(panel.text()).toContain("Lyrics saved.");
     expect(panel.text()).toContain("Manual");
   });
 
+  it("preserves the timed segments when saving edited lyrics", async () => {
+    const segments = [{ startMs: 1000, endMs: 2000, text: "Hello" }];
+    mocks.saveProjectLyrics.mockResolvedValue(
+      lyricsDocument({ content: "Edited words", source: "manual", segments })
+    );
+
+    const panel = mountPanel();
+    await flushPromises();
+    await panel.get("textarea").setValue("Edited words");
+    await panel.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(mocks.saveProjectLyrics).toHaveBeenCalledWith(
+      "project-1",
+      expect.objectContaining({ segments }),
+      expect.any(AbortSignal)
+    );
+    expect(panel.text()).toContain("Timed segments");
+    expect(panel.text()).toContain("0:01");
+    expect(panel.text()).toContain("Lyrics saved. Timed segments were kept.");
+  });
+
+  it("ignores a stale save response after the project changes", async () => {
+    let resolveSave: (value: LyricsDocument) => void = () => {};
+    mocks.saveProjectLyrics.mockImplementation(
+      () =>
+        new Promise<LyricsDocument>((resolve) => {
+          resolveSave = resolve;
+        })
+    );
+    mocks.getProjectLyrics
+      .mockResolvedValueOnce(lyricsDocument({ content: "Project one lyrics" }))
+      .mockResolvedValueOnce(
+        lyricsDocument({ content: "Project two lyrics", source: "ai", segments: [] })
+      );
+
+    const panel = mountPanel();
+    await flushPromises();
+    await panel.get("textarea").setValue("Edited project one");
+    await panel.get("form").trigger("submit");
+
+    const saveSignal = mocks.saveProjectLyrics.mock.calls[0]?.[2] as AbortSignal;
+    await panel.setProps({ projectId: "project-2" });
+    await flushPromises();
+    expect(saveSignal.aborted).toBe(true);
+
+    resolveSave(lyricsDocument({ content: "Edited project one", source: "manual", segments: [] }));
+    await flushPromises();
+
+    expect((panel.get("#project-lyrics-content").element as HTMLTextAreaElement).value).toBe(
+      "Project two lyrics"
+    );
+    expect(panel.text()).not.toContain("Lyrics saved.");
+  });
+
+  it("aborts an in-flight poll when the panel closes", async () => {
+    let pollSignal: AbortSignal | undefined;
+    mocks.transcribeProjectLyrics.mockResolvedValue(lyricsJob("queued"));
+    mocks.pollLyricsJob.mockImplementation(
+      (_jobId: string, options: { signal?: AbortSignal }) =>
+        new Promise<LyricsJob>((_resolve, reject) => {
+          pollSignal = options.signal;
+          options.signal?.addEventListener("abort", () =>
+            reject(new DOMException("The operation was aborted.", "AbortError"))
+          );
+        })
+    );
+
+    const panel = mountPanel();
+    await flushPromises();
+    await findButton(panel, "Transcribe with AI").trigger("click");
+    await flushPromises();
+    expect(pollSignal?.aborted).toBe(false);
+
+    await panel.setProps({ open: false });
+    await flushPromises();
+    expect(pollSignal?.aborted).toBe(true);
+  });
+
+  it("keeps unsaved edits when a finished transcription would overwrite them and the user declines", async () => {
+    const confirmSpy = vi
+      .spyOn(window, "confirm")
+      .mockReturnValueOnce(true)
+      .mockReturnValueOnce(false);
+    mocks.getProjectLyrics
+      .mockResolvedValueOnce(lyricsDocument({ content: "Before", source: "ai", segments: [] }))
+      .mockResolvedValueOnce(lyricsDocument({ content: "After AI", source: "ai", segments: [] }));
+    mocks.transcribeProjectLyrics.mockResolvedValue(lyricsJob("queued"));
+    mocks.pollLyricsJob.mockResolvedValue(lyricsJob("succeeded"));
+
+    const panel = mountPanel();
+    await flushPromises();
+    await panel.get("textarea").setValue("My unsaved edit");
+    await findButton(panel, "Transcribe with AI").trigger("click");
+    await flushPromises();
+
+    expect(confirmSpy).toHaveBeenCalledTimes(2);
+    expect((panel.get("#project-lyrics-content").element as HTMLTextAreaElement).value).toBe(
+      "My unsaved edit"
+    );
+    expect(mocks.getProjectLyrics).toHaveBeenCalledTimes(1);
+    expect(panel.text()).toContain("New lyrics were not loaded");
+  });
+
+  it("asks before starting a transcription that would replace manual lyrics", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    mocks.getProjectLyrics.mockResolvedValueOnce(
+      lyricsDocument({ content: "Manual words", source: "manual", segments: [] })
+    );
+
+    const panel = mountPanel();
+    await flushPromises();
+    await findButton(panel, "Transcribe with AI").trigger("click");
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(mocks.transcribeProjectLyrics).not.toHaveBeenCalled();
+  });
+
   it("transcribes with AI, reports progress, and refreshes the lyrics", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     mocks.getProjectLyrics
       .mockResolvedValueOnce(lyricsDocument({ content: "Before", source: "manual", segments: [] }))
       .mockResolvedValueOnce(lyricsDocument({ content: "After AI", source: "ai", segments: [] }));

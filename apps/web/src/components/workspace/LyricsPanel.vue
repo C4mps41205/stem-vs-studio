@@ -47,11 +47,12 @@ const jobNotice = ref("");
 
 let loadController: AbortController | null = null;
 let pollController: AbortController | null = null;
+let saveController: AbortController | null = null;
+let stateGeneration = 0;
 let previouslyFocused: HTMLElement | null = null;
 
-const canSave = computed(
-  () => lyrics.value !== null && !saving.value && draft.value !== lyrics.value.content
-);
+const isDirty = computed(() => lyrics.value !== null && draft.value !== lyrics.value.content);
+const canSave = computed(() => lyrics.value !== null && !saving.value && isDirty.value);
 const lyricsEmpty = computed(
   () => lyrics.value !== null && !lyrics.value.content.trim() && lyrics.value.segments.length === 0
 );
@@ -115,6 +116,35 @@ function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
+function hasReplaceableLyrics(): boolean {
+  const current = lyrics.value;
+  return (
+    current !== null &&
+    current.source === "manual" &&
+    (current.content.trim().length > 0 || current.segments.length > 0)
+  );
+}
+
+function confirmDiscardEdits(): boolean {
+  return window.confirm(
+    "You have unsaved lyrics edits. Loading the transcription result will discard them. Continue?"
+  );
+}
+
+function confirmStartTranscription(): boolean {
+  if (isDirty.value) {
+    return window.confirm(
+      "You have unsaved lyrics edits. Transcribing with AI will replace the lyrics and discard your edits. Continue?"
+    );
+  }
+  if (hasReplaceableLyrics()) {
+    return window.confirm(
+      "Transcribing with AI will replace the existing lyrics and timed segments. Continue?"
+    );
+  }
+  return true;
+}
+
 async function loadLyrics() {
   loadController?.abort();
   const controller = new AbortController();
@@ -123,10 +153,10 @@ async function loadLyrics() {
   loadError.value = "";
 
   try {
-    const document = await getProjectLyrics(props.projectId, controller.signal);
+    const lyricsDocument = await getProjectLyrics(props.projectId, controller.signal);
     if (controller.signal.aborted) return;
-    lyrics.value = document;
-    draft.value = document.content;
+    lyrics.value = lyricsDocument;
+    draft.value = lyricsDocument.content;
     loadState.value = "ready";
   } catch (caught) {
     if (isAbortError(caught) || controller.signal.aborted) return;
@@ -139,21 +169,40 @@ async function loadLyrics() {
 
 async function save() {
   if (!canSave.value || !lyrics.value) return;
+  const generation = stateGeneration;
+  const controller = new AbortController();
+  saveController?.abort();
+  saveController = controller;
   saving.value = true;
   saveError.value = "";
   saveNotice.value = "";
   try {
-    const saved = await saveProjectLyrics(props.projectId, {
-      content: draft.value,
-      ...(lyrics.value.language ? { language: lyrics.value.language } : {})
-    });
+    const current = lyrics.value;
+    // PUT /lyrics replaces the whole document: send the loaded timed segments back so
+    // editing the text does not silently wipe the AI transcription segments.
+    const saved = await saveProjectLyrics(
+      props.projectId,
+      {
+        content: draft.value,
+        ...(current.language ? { language: current.language } : {}),
+        ...(current.segments.length ? { segments: current.segments } : {})
+      },
+      controller.signal
+    );
+    if (generation !== stateGeneration || controller.signal.aborted) return;
     lyrics.value = saved;
     draft.value = saved.content;
-    saveNotice.value = "Lyrics saved.";
+    saveNotice.value = saved.segments.length
+      ? "Lyrics saved. Timed segments were kept."
+      : "Lyrics saved.";
   } catch (caught) {
+    if (isAbortError(caught) || controller.signal.aborted || generation !== stateGeneration) return;
     saveError.value = errorMessage(caught, "The lyrics could not be saved.");
   } finally {
-    saving.value = false;
+    if (saveController === controller) {
+      saveController = null;
+      saving.value = false;
+    }
   }
 }
 
@@ -168,16 +217,22 @@ function handleJobError(caught: unknown) {
 }
 
 async function followJob(id: string, controller: AbortController) {
+  const generation = stateGeneration;
   const finished = await pollLyricsJob(id, {
     signal: controller.signal,
     onUpdate: (job) => {
       jobStatus.value = job.status;
     }
   });
+  if (generation !== stateGeneration) return;
 
   if (finished.status === "succeeded") {
     jobId.value = null;
     jobStatus.value = "succeeded";
+    if (isDirty.value && !confirmDiscardEdits()) {
+      jobNotice.value = "Transcription complete. New lyrics were not loaded to keep your unsaved edits.";
+      return;
+    }
     jobNotice.value = "Transcription complete. Refreshing lyrics…";
     await loadLyrics();
     jobNotice.value =
@@ -194,6 +249,7 @@ async function followJob(id: string, controller: AbortController) {
 
 async function startTranscription() {
   if (jobBusy.value) return;
+  if (!confirmStartTranscription()) return;
   jobBusy.value = true;
   jobError.value = "";
   jobNotice.value = "";
@@ -283,6 +339,9 @@ watch(
 watch(
   () => props.projectId,
   () => {
+    stateGeneration += 1;
+    saveController?.abort();
+    saveController = null;
     cancelActiveWork();
     lyrics.value = null;
     loadState.value = "idle";
@@ -300,6 +359,8 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  saveController?.abort();
+  saveController = null;
   cancelActiveWork();
   document.removeEventListener("keydown", onDocumentKeydown);
   finishResize();

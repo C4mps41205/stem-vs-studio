@@ -170,19 +170,28 @@ export async function pollLyricsJob(jobId: string, options: PollLyricsJobOptions
   const pause = options.pause ?? wait;
   const intervalMs = options.intervalMs ?? 2_500;
   const timeoutMs = options.timeoutMs ?? 120_000;
+
+  if (!Number.isFinite(intervalMs) || intervalMs <= 0) {
+    throw new ApiError(400, "invalid_poll_interval", "The polling interval must be greater than zero.");
+  }
+
   const maxAttempts = Math.max(1, Math.ceil(timeoutMs / intervalMs));
+  const deadline = Date.now() + Math.max(0, timeoutMs);
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     if (options.signal?.aborted) {
       throw new DOMException("The operation was aborted.", "AbortError");
     }
+    if (attempt > 0 && Date.now() >= deadline) break;
 
     const job = await readJob(jobId, options.signal);
     options.onUpdate?.(job);
     if (job.status === "succeeded" || job.status === "failed") return job;
 
     if (attempt < maxAttempts - 1) {
-      await pause(intervalMs, options.signal);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      await pause(Math.min(intervalMs, remaining), options.signal);
     }
   }
 

@@ -85,6 +85,20 @@ export async function getProjectJobs(userId: string, projectId: string) {
 
 type QueueableJobType = "separate" | "transcribe_lyrics";
 
+async function nextAttemptIdempotencyKey(
+  userId: string,
+  type: QueueableJobType,
+  baseKey: string
+): Promise<string> {
+  const result = await pool.query<{ count: number }>(
+    `SELECT COUNT(*)::int AS count
+     FROM jobs
+     WHERE user_id=$1 AND type=$2 AND (idempotency_key=$3 OR idempotency_key LIKE $3 || ':%')`,
+    [userId, type, baseKey]
+  );
+  return `${baseKey}:${(result.rows[0]?.count ?? 0) + 1}`;
+}
+
 async function createQueuedJob(params: {
   userId: string;
   projectId: string;
@@ -93,8 +107,21 @@ async function createQueuedJob(params: {
   inputJson: Record<string, unknown>;
   enqueue: (jobId: string) => Promise<string>;
   enqueueErrorMessage: string;
+  // When true, a terminal (succeeded/failed) job with the same idempotency key
+  // does not short-circuit the request: a new attempt is created under a
+  // versioned key. Queued/running jobs still return 409.
+  allowNewAttemptAfterTerminal?: boolean;
 }) {
-  const { userId, projectId, type, idempotencyKey, inputJson, enqueue, enqueueErrorMessage } = params;
+  const {
+    userId,
+    projectId,
+    type,
+    idempotencyKey,
+    inputJson,
+    enqueue,
+    enqueueErrorMessage,
+    allowNewAttemptAfterTerminal = false
+  } = params;
 
   const active = await pool.query<{ id: string }>(
     `SELECT id FROM jobs WHERE user_id=$1 AND status IN ('queued','running') LIMIT 1`,
@@ -112,13 +139,26 @@ async function createQueuedJob(params: {
     [userId, type, idempotencyKey]
   );
   let jobId: string;
+  let jobIdempotencyKey = idempotencyKey;
+  let jobToReuse: JobRow | null = null;
+  const existingJob = existing.rows[0];
 
-  if (existing.rows[0]) {
-    if (existing.rows[0].status === "succeeded") return mapJob(existing.rows[0]);
-    if (existing.rows[0].status === "queued" || existing.rows[0].status === "running") {
+  if (existingJob) {
+    if (existingJob.status === "queued" || existingJob.status === "running") {
       fail(409, "active_job_exists", "User already has a queued or running job.");
     }
-    jobId = existing.rows[0].id;
+    const isTerminal = existingJob.status === "succeeded" || existingJob.status === "failed";
+    if (isTerminal && allowNewAttemptAfterTerminal) {
+      jobIdempotencyKey = await nextAttemptIdempotencyKey(userId, type, idempotencyKey);
+    } else if (existingJob.status === "succeeded") {
+      return mapJob(existingJob);
+    } else {
+      jobToReuse = existingJob;
+    }
+  }
+
+  if (jobToReuse) {
+    jobId = jobToReuse.id;
     await pool.query(
       `UPDATE jobs
        SET status='queued', input_json=$2::jsonb, error_code=NULL, error_message=NULL,
@@ -132,7 +172,7 @@ async function createQueuedJob(params: {
       await pool.query(
         `INSERT INTO jobs (id,user_id,project_id,type,status,idempotency_key,input_json)
          VALUES ($1,$2,$3,$4,'queued',$5,$6::jsonb)`,
-        [jobId, userId, projectId, type, idempotencyKey, JSON.stringify(inputJson)]
+        [jobId, userId, projectId, type, jobIdempotencyKey, JSON.stringify(inputJson)]
       );
     } catch (err) {
       if ((err as { code?: string }).code === "23505") {
@@ -186,6 +226,7 @@ export async function createTranscriptionJob(userId: string, projectId: string) 
     inputJson: { sourceObjectKey, vocalsObjectKey },
     enqueue: (jobId) =>
       enqueueTranscription({ jobId, projectId, userId, sourceObjectKey, vocalsObjectKey }),
-    enqueueErrorMessage: "Unable to enqueue lyrics transcription job."
+    enqueueErrorMessage: "Unable to enqueue lyrics transcription job.",
+    allowNewAttemptAfterTerminal: true
   });
 }
