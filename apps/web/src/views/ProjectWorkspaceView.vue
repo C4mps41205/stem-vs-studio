@@ -654,9 +654,7 @@ onBeforeUnmount(() => {
               variant="secondary"
               @click="loadProject"
             >
-              <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
-                <path d="M20 11a8 8 0 1 0-2.34 5.66M20 5v6h-6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" />
-              </svg>
+              <i aria-hidden="true" class="fa-solid fa-rotate-right text-base" />
             </BaseButton>
             <p class="ml-1 hidden min-w-0 items-center gap-2 text-xs text-muted sm:flex">
               <span class="truncate font-medium text-primary">{{ project?.name || "Project" }}</span>
@@ -685,10 +683,7 @@ onBeforeUnmount(() => {
                 aria-label="Timeline settings"
                 class="flex size-8 cursor-pointer list-none items-center justify-center rounded-md border border-line text-muted hover:text-primary [&::-webkit-details-marker]:hidden"
               >
-                <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
-                  <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" stroke="currentColor" stroke-width="1.5" />
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" />
-                </svg>
+                <i aria-hidden="true" class="fa-solid fa-gear text-base" />
               </summary>
               <div class="absolute right-0 top-full z-20 mt-1 w-56 rounded-lg border border-line bg-panel p-1 text-xs">
                 <p class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Grid units</p>
@@ -790,9 +785,7 @@ onBeforeUnmount(() => {
               type="button"
               @click="scrollTimeline(-1)"
             >
-              <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
-                <path d="m14 6-6 6 6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
-              </svg>
+              <i aria-hidden="true" class="fa-solid fa-chevron-left text-base" />
             </button>
             <button
               aria-label="Scroll timeline right"
@@ -801,9 +794,7 @@ onBeforeUnmount(() => {
               type="button"
               @click="scrollTimeline(1)"
             >
-              <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
-                <path d="m10 6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
-              </svg>
+              <i aria-hidden="true" class="fa-solid fa-chevron-right text-base" />
             </button>
           </div>
         </div>

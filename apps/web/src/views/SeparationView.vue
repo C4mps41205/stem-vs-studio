@@ -371,9 +371,7 @@ onBeforeUnmount(() => {
             />
             <label for="audio-file" class="block cursor-pointer rounded-xl focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-accent">
               <span class="mx-auto flex size-14 items-center justify-center rounded-2xl bg-panel-raised text-accent">
-                <svg aria-hidden="true" class="size-7" fill="none" viewBox="0 0 24 24">
-                  <path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" />
-                </svg>
+                <i aria-hidden="true" class="fa-solid fa-upload text-3xl" />
               </span>
               <span class="mt-4 block font-semibold">{{ selectedFile ? "Choose a different file" : "Drop a song here or browse" }}</span>
               <span class="mt-2 block text-sm text-muted">{{ acceptedExtensions.toUpperCase() }} audio · up to {{ maxFileSizeLabel }}</span>
@@ -453,9 +451,7 @@ onBeforeUnmount(() => {
         variant="primary"
       >
         {{ busy ? "Working..." : projectId ? "Retry separation" : stage === "error" ? "Retry this step" : "Upload and separate" }}
-        <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
-          <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
-        </svg>
+        <i aria-hidden="true" class="fa-solid fa-arrow-right text-base" />
       </BaseButton>
     </template>
   </AppShell>

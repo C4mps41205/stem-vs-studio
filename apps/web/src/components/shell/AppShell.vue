@@ -33,15 +33,11 @@ const initials = computed(() => {
   return email ? email.slice(0, 2).toUpperCase() : "SV";
 });
 
-const icons: Record<string, string[]> = {
-  library: [
-    "M4 5.75A1.75 1.75 0 0 1 5.75 4h12.5A1.75 1.75 0 0 1 20 5.75v12.5A1.75 1.75 0 0 1 18.25 20H5.75A1.75 1.75 0 0 1 4 18.25V5.75Z",
-    "M8 8h8M8 12h8M8 16h4"
-  ],
-  separation: ["M12 4v16M4 12h16M6.34 6.34l11.32 11.32m0-11.32L6.34 17.66"],
-  projects: ["M4 6h16M4 12h16M4 18h10"],
-  recent: ["M12 8v4l3 2", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z"],
-  upload: ["M12 16V4m0 0L7 9m5-5 5 5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"]
+const icons: Record<string, string> = {
+  library: "fa-book-open",
+  separation: "fa-scissors",
+  projects: "fa-list",
+  recent: "fa-clock-rotate-left"
 };
 
 const navGroups: NavGroup[] = [
@@ -108,9 +104,11 @@ async function signOut() {
           type="button"
           @click="collapsed = !collapsed"
         >
-          <svg aria-hidden="true" class="size-4 transition-transform" :class="collapsed ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24">
-            <path d="m14 6-6 6 6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
-          </svg>
+          <i
+            aria-hidden="true"
+            class="fa-solid fa-chevron-left text-base transition-transform"
+            :class="collapsed ? 'rotate-180' : ''"
+          />
         </button>
       </div>
 
@@ -129,17 +127,11 @@ async function signOut() {
                 :title="collapsed ? item.label : undefined"
                 :to="item.to"
               >
-                <svg aria-hidden="true" class="size-4 shrink-0" :class="isActive(item) ? 'text-accent' : ''" fill="none" viewBox="0 0 24 24">
-                  <path
-                    v-for="(d, index) in icons[item.icon]"
-                    :key="index"
-                    :d="d"
-                    stroke="currentColor"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="1.5"
-                  />
-                </svg>
+                <i
+                  aria-hidden="true"
+                  class="fa-solid text-base shrink-0"
+                  :class="[icons[item.icon], isActive(item) ? 'text-accent' : '']"
+                />
                 <span v-if="!collapsed" class="hidden truncate md:inline">{{ item.label }}</span>
               </RouterLink>
             </li>
@@ -176,15 +168,11 @@ async function signOut() {
                 <span class="block truncate text-sm font-medium text-primary">{{ userEmail }}</span>
                 <span class="block text-[11px] uppercase tracking-wider text-muted">Account</span>
               </span>
-              <svg
+              <i
                 v-if="!collapsed"
                 aria-hidden="true"
-                class="hidden size-4 shrink-0 text-muted transition-transform group-open:rotate-180 md:block"
-                fill="none"
-                viewBox="0 0 24 24"
-              >
-                <path d="m6 9 6 6 6-6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
-              </svg>
+                class="fa-solid fa-chevron-down hidden text-base shrink-0 text-muted transition-transform group-open:rotate-180 md:block"
+              />
             </summary>
             <div
               class="absolute bottom-full z-20 mb-2 w-56 rounded-xl border border-line bg-panel p-1 shadow-xl shadow-black/30"
