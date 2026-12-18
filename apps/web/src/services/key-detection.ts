@@ -1,4 +1,10 @@
-const PITCH_CLASS_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] as const;
+/**
+ * Conventional key spellings, chosen by the key signature with the fewest
+ * accidentals (e.g. Eb major over D# major, F#m over Gbm). Pitch classes are
+ * indexed from C.
+ */
+const MAJOR_KEY_NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"] as const;
+const MINOR_KEY_NAMES = ["Cm", "C#m", "Dm", "Ebm", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm"] as const;
 
 /** Krumhansl-Kessler probe-tone profile for a major key, starting on the tonic. */
 export const KRUMHANSL_MAJOR_PROFILE = [
@@ -18,6 +24,10 @@ export const MAX_KEY_FREQUENCY = 2093.0;
 const ANALYSIS_FFT_SIZE = 8192;
 const ANALYSIS_MAX_SECONDS = 90;
 const DEFAULT_SAMPLE_RATE = 44100;
+/** Upper bound for the audio handed to decodeAudioData (whole blob would be unbounded). */
+export const MAX_KEY_DETECTION_BYTES = 16 * 1024 * 1024;
+/** Yield to the event loop every N analysed frames so the UI stays responsive. */
+const YIELD_EVERY_FRAMES = 32;
 
 export type DetectedKey = {
   key: string;
@@ -100,7 +110,8 @@ export function computeMagnitudeSpectrum(samples: ArrayLike<number>, fftSize: nu
   const imaginary = new Float32Array(fftSize);
   const length = Math.min(samples.length, fftSize);
   for (let index = 0; index < length; index += 1) {
-    const window = length > 1 ? 0.5 * (1 - Math.cos((2 * Math.PI * index) / (length - 1))) : 1;
+    // The Hann window always spans the FFT size, even when fewer samples are supplied.
+    const window = fftSize > 1 ? 0.5 * (1 - Math.cos((2 * Math.PI * index) / (fftSize - 1))) : 1;
     real[index] = samples[index] * window;
   }
   fftInPlace(real, imaginary);
@@ -161,10 +172,19 @@ export function correlateProfiles(chroma: ArrayLike<number>, profile: ArrayLike<
   return covariance / Math.sqrt(chromaVariance * profileVariance);
 }
 
-/** Builds a pitch-class name such as "C" or "F#m". */
+/** Builds a pitch-class name such as "C", "Bb" or "F#m" using conventional spelling. */
 export function keyName(pitchClass: number, mode: KeyMode): string {
   const normalized = ((Math.round(pitchClass) % 12) + 12) % 12;
-  return `${PITCH_CLASS_NAMES[normalized]}${mode === "minor" ? "m" : ""}`;
+  return mode === "minor" ? MINOR_KEY_NAMES[normalized] : MAJOR_KEY_NAMES[normalized];
+}
+
+/** Rotates a key profile so index 0 is the candidate tonic. */
+function rotatedProfile(profile: ArrayLike<number>, tonic: number): number[] {
+  const rotated = new Array<number>(12);
+  for (let index = 0; index < 12; index += 1) {
+    rotated[index] = profile[(index - tonic + 12) % 12];
+  }
+  return rotated;
 }
 
 /**
@@ -179,16 +199,9 @@ export function detectKeyFromChroma(chroma: ArrayLike<number>): DetectedKey | nu
 
   let best: { key: string; score: number } | null = null;
   for (let tonic = 0; tonic < 12; tonic += 1) {
-    const rotatedProfile = (profile: ArrayLike<number>) => {
-      const rotated = new Array<number>(12);
-      for (let index = 0; index < 12; index += 1) {
-        rotated[index] = profile[(index - tonic + 12) % 12];
-      }
-      return rotated;
-    };
-    const majorScore = correlateProfiles(chroma, rotatedProfile(KRUMHANSL_MAJOR_PROFILE));
+    const majorScore = correlateProfiles(chroma, rotatedProfile(KRUMHANSL_MAJOR_PROFILE, tonic));
     if (!best || majorScore > best.score) best = { key: keyName(tonic, "major"), score: majorScore };
-    const minorScore = correlateProfiles(chroma, rotatedProfile(KRUMHANSL_MINOR_PROFILE));
+    const minorScore = correlateProfiles(chroma, rotatedProfile(KRUMHANSL_MINOR_PROFILE, tonic));
     if (!best || minorScore > best.score) best = { key: keyName(tonic, "minor"), score: minorScore };
   }
 
@@ -220,13 +233,27 @@ export function transposeKey(key: string, semitones: number): string {
 
 /**
  * Formats the transport key label: the sounding key plus the applied transpose,
- * e.g. "D" at offset 0 or "E (+2)" after transposing D up two semitones.
+ * e.g. "D" at offset 0 or "E (+2)" after transposing D up two semitones. An
+ * unknown key falls back to C (the detection fallback) without inventing flats.
  */
-export function formatKeyLabel(originalKey: string, semitones: number): string {
+export function formatKeyLabel(originalKey: string | null | undefined, semitones: number): string {
   const offset = Number.isFinite(semitones) ? Math.round(semitones) : 0;
-  const soundingKey = transposeKey(originalKey, offset);
+  const key = (originalKey ?? "").trim();
+  if (!key) return offset === 0 ? "C" : `C (${offset > 0 ? "+" : ""}${offset})`;
+  const soundingKey = transposeKey(key, offset);
   if (offset === 0) return soundingKey;
   return `${soundingKey} (${offset > 0 ? "+" : ""}${offset})`;
+}
+
+/** Caps the buffer handed to the decoder so a huge upload cannot exhaust memory. */
+export function capKeyDetectionInput(audioData: ArrayBuffer): ArrayBuffer {
+  return audioData.byteLength > MAX_KEY_DETECTION_BYTES
+    ? audioData.slice(0, MAX_KEY_DETECTION_BYTES)
+    : audioData;
+}
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 /**
@@ -241,7 +268,7 @@ export async function detectKey(audioData: ArrayBuffer): Promise<DetectedKey> {
   try {
     const context = new OfflineAudioContext(1, 1, DEFAULT_SAMPLE_RATE);
     // decodeAudioData consumes (detaches) the buffer, which is expected for a one-shot analysis.
-    const buffer = await context.decodeAudioData(audioData);
+    const buffer = await context.decodeAudioData(capKeyDetectionInput(audioData));
     const channelCount = Math.max(1, Math.min(buffer.numberOfChannels, 2));
     const frameCount = Math.min(
       buffer.length,
@@ -257,9 +284,12 @@ export async function detectKey(audioData: ArrayBuffer): Promise<DetectedKey> {
     }
 
     const chroma = new Array<number>(12).fill(0);
+    let analysedFrames = 0;
     for (let start = 0; start + fftSize <= frameCount; start += fftSize) {
       const magnitudes = computeMagnitudeSpectrum(mono.subarray(start, start + fftSize), fftSize);
       accumulateChroma(magnitudes, buffer.sampleRate, fftSize, chroma);
+      analysedFrames += 1;
+      if (analysedFrames % YIELD_EVERY_FRAMES === 0) await yieldToEventLoop();
     }
     return detectKeyFromChroma(chroma) ?? fallback;
   } catch {

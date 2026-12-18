@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   accumulateChroma,
+  capKeyDetectionInput,
   computeMagnitudeSpectrum,
   correlateProfiles,
   detectKey,
@@ -9,6 +10,7 @@ import {
   frequencyToPitchClass,
   keyName,
   KRUMHANSL_MAJOR_PROFILE,
+  MAX_KEY_DETECTION_BYTES,
   parseKeyName,
   transposeKey
 } from "./key-detection";
@@ -94,20 +96,41 @@ describe("key detection math", () => {
   it("names keys and parses them back", () => {
     expect(keyName(0, "major")).toBe("C");
     expect(keyName(6, "minor")).toBe("F#m");
-    expect(keyName(13, "major")).toBe("C#");
+    expect(keyName(13, "major")).toBe("Db");
     expect(parseKeyName("F#m")).toEqual({ pitchClass: 6, mode: "minor" });
     expect(parseKeyName("Bb")).toEqual({ pitchClass: 10, mode: "major" });
     expect(parseKeyName("H")).toBeNull();
+  });
+
+  it("uses conventional flat spellings where the key signature is simpler", () => {
+    expect(keyName(1, "major")).toBe("Db");
+    expect(keyName(3, "major")).toBe("Eb");
+    expect(keyName(8, "major")).toBe("Ab");
+    expect(keyName(10, "major")).toBe("Bb");
+    expect(keyName(1, "minor")).toBe("C#m");
+    expect(keyName(3, "minor")).toBe("Ebm");
+    expect(keyName(8, "minor")).toBe("G#m");
+    expect(keyName(10, "minor")).toBe("Bbm");
   });
 
   it("transposes key labels and formats the transport label", () => {
     expect(transposeKey("D", 2)).toBe("E");
     expect(transposeKey("Am", 3)).toBe("Cm");
     expect(transposeKey("C", -1)).toBe("B");
+    expect(transposeKey("Bb", 2)).toBe("C");
     expect(transposeKey("unknown", 2)).toBe("unknown");
     expect(formatKeyLabel("D", 0)).toBe("D");
     expect(formatKeyLabel("C", 2)).toBe("D (+2)");
-    expect(formatKeyLabel("D", -1)).toBe("C# (-1)");
+    expect(formatKeyLabel("D", -1)).toBe("Db (-1)");
+    expect(formatKeyLabel(null, 0)).toBe("C");
+    expect(formatKeyLabel("", 2)).toBe("C (+2)");
+  });
+
+  it("caps the audio buffer handed to the decoder", () => {
+    const small = new ArrayBuffer(16);
+    expect(capKeyDetectionInput(small)).toBe(small);
+    const large = new ArrayBuffer(MAX_KEY_DETECTION_BYTES + 1024);
+    expect(capKeyDetectionInput(large).byteLength).toBe(MAX_KEY_DETECTION_BYTES);
   });
 
   it("falls back to C when Web Audio is unavailable", async () => {

@@ -9,10 +9,19 @@ import StatusBadge from "../components/ui/StatusBadge.vue";
 import { ApiError, errorMessage } from "../services/api";
 import { downloadAudioFile, getFileMediaUrl, getFileWaveform } from "../services/audio-media";
 import { createSynchronizedPlayback, type TrackPlaybackControls } from "../services/audio-playback";
-import { detectKey, formatKeyLabel } from "../services/key-detection";
+import { detectKey, formatKeyLabel, MAX_KEY_DETECTION_BYTES } from "../services/key-detection";
 import { createMetronome } from "../services/metronome";
-import { createPitchShift } from "../services/pitch-shift";
-import { getProjectDetails, type ProjectDetails } from "../services/projects";
+import {
+  compensateAudibleTime,
+  createPitchShift,
+  MAX_SEMITONES,
+  MIN_SEMITONES
+} from "../services/pitch-shift";
+import {
+  getProjectDetails,
+  updatePlaybackPreferences,
+  type ProjectDetails
+} from "../services/projects";
 import {
   getSeparationJob,
   listProjectSeparationJobs,
@@ -33,14 +42,33 @@ const selectedTrackId = ref<string | null>(null);
 const downloadingTrackId = ref<string | null>(null);
 const timelineViewport = ref<HTMLElement | null>(null);
 const timelineScroll = ref({ canScrollLeft: false, canScrollRight: false });
+const pitchNotice = ref("");
+const pitchUnavailable = ref(false);
+const pitchLatency = ref(0);
+const playbackSaveNotice = ref("");
 const playback = createSynchronizedPlayback();
 const metronome = createMetronome();
-const pitchShift = createPitchShift();
+const pitchShift = createPitchShift({
+  onWorkletError: () => {
+    pitchUnavailable.value = true;
+    pitchNotice.value =
+      "Pitch shifting is unavailable in this browser. Playback continues at the original key.";
+  },
+  onWorkletReady: () => {
+    pitchUnavailable.value = false;
+    pitchNotice.value = "";
+  }
+});
 const objectUrls = new Map<string, string>();
 let metronomeTrackId: string | null = null;
 let requestVersion = 0;
 let requestController: AbortController | null = null;
 let timelineResizeObserver: ResizeObserver | null = null;
+let persistenceTimer: ReturnType<typeof setTimeout> | null = null;
+let lastSavedPreferences: { originalKey: string | null; pitchOffset: number } = {
+  originalKey: null,
+  pitchOffset: 0
+};
 
 const zoom = ref(1);
 const loopEnabled = ref(false);
@@ -53,7 +81,7 @@ let playheadFrame = 0;
 const bpm = ref(120);
 const timeSignature = ref("4/4");
 const pitchOffset = ref(0);
-const originalKey = ref("C");
+const originalKey = ref<string | null>(null);
 
 type GridUnit = "beats" | "seconds";
 type GridMark = { fraction: number; major: boolean; label: string | null };
@@ -114,7 +142,12 @@ const selectedTrack = computed(
   () => workspaceTracks.value.find((track) => track.id === selectedTrackId.value) ?? null
 );
 const timelineWidthPx = computed(() => Math.round(864 * zoom.value));
-const keyLabel = computed(() => formatKeyLabel(originalKey.value, pitchOffset.value));
+const keyLabel = computed(() => {
+  const key = originalKey.value;
+  if (!key) return "C";
+  // Without a working shifter the audio stays in the original key: do not claim a transpose.
+  return pitchUnavailable.value ? key : formatKeyLabel(key, pitchOffset.value);
+});
 const loopSelection = computed(() => {
   const total = playback.duration.value;
   if (!loopEnabled.value || total <= 0 || loopEnd.value <= loopStart.value) return null;
@@ -268,6 +301,58 @@ function releaseAllObjectUrls() {
   objectUrls.clear();
 }
 
+function clearPendingPersistence() {
+  if (persistenceTimer != null) {
+    clearTimeout(persistenceTimer);
+    persistenceTimer = null;
+  }
+}
+
+async function savePlaybackPreferences() {
+  const currentProject = project.value;
+  if (!currentProject) return;
+  const snapshot = { originalKey: originalKey.value, pitchOffset: pitchOffset.value };
+  if (
+    snapshot.originalKey === lastSavedPreferences.originalKey &&
+    snapshot.pitchOffset === lastSavedPreferences.pitchOffset
+  ) {
+    return;
+  }
+
+  try {
+    const saved = await updatePlaybackPreferences(currentProject.id, {
+      originalKey: snapshot.originalKey,
+      pitchOffset: snapshot.pitchOffset
+    });
+    lastSavedPreferences = saved;
+    playbackSaveNotice.value = "";
+    // The user changed the values while the request was in flight: persist again.
+    if (originalKey.value !== saved.originalKey || pitchOffset.value !== saved.pitchOffset) {
+      schedulePlaybackPreferencesSave();
+    }
+  } catch (caught) {
+    playbackSaveNotice.value = `Playback preferences could not be saved: ${errorMessage(
+      caught,
+      "the API is unavailable."
+    )}`;
+  }
+}
+
+function schedulePlaybackPreferencesSave() {
+  if (!project.value) return;
+  if (
+    originalKey.value === lastSavedPreferences.originalKey &&
+    pitchOffset.value === lastSavedPreferences.pitchOffset
+  ) {
+    return;
+  }
+  clearPendingPersistence();
+  persistenceTimer = setTimeout(() => {
+    persistenceTimer = null;
+    void savePlaybackPreferences();
+  }, 600);
+}
+
 async function preloadAudio(url: string, signal: AbortSignal): Promise<{ url: string; blob: Blob | null }> {
   if (typeof fetch !== "function" || typeof URL.createObjectURL !== "function") return { url, blob: null };
   const response = await fetch(url, { credentials: "omit", signal });
@@ -279,13 +364,14 @@ async function preloadAudio(url: string, signal: AbortSignal): Promise<{ url: st
 }
 
 async function detectOriginalKey(blob: Blob, version: number) {
-  try {
-    const result = await detectKey(await blob.arrayBuffer());
-    if (version !== requestVersion) return;
-    originalKey.value = result.key;
-  } catch {
-    /* keep the C fallback when detection is unavailable */
-  }
+  // Only the leading, size-capped portion is analysed; detectKey also caps the buffer.
+  const input = blob.size > MAX_KEY_DETECTION_BYTES ? blob.slice(0, MAX_KEY_DETECTION_BYTES) : blob;
+  const audioData = await input.arrayBuffer().catch(() => null);
+  if (!audioData || version !== requestVersion) return;
+  const result = await detectKey(audioData);
+  if (version !== requestVersion) return;
+  // A user-provided key always wins over the best-effort detection.
+  if (!originalKey.value) originalKey.value = result.key;
 }
 
 async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, version: number) {
@@ -361,11 +447,14 @@ async function loadProject() {
   loadState.value = "loading";
   projectError.value = "";
   modelNotice.value = "";
+  playbackSaveNotice.value = "";
+  clearPendingPersistence();
   project.value = null;
   currentJob.value = null;
   workspaceTracks.value = [];
   selectedTrackId.value = null;
-  originalKey.value = "C";
+  originalKey.value = null;
+  pitchOffset.value = 0;
   releaseAllObjectUrls();
   playback.configure([]);
 
@@ -411,6 +500,10 @@ async function loadProject() {
     if (signal.aborted || version !== requestVersion) return;
     project.value = details;
     currentJob.value = selectedJob;
+    originalKey.value = details.originalKey;
+    pitchOffset.value = details.pitchOffset;
+    lastSavedPreferences = { originalKey: details.originalKey, pitchOffset: details.pitchOffset };
+    void pitchShift.setSemitones(details.pitchOffset);
     const baseTracks = createWorkspaceTracks(details, selectedJob);
     const metronomeTrack: WorkspaceTrack = {
       id: `metronome-${details.id}`,
@@ -590,7 +683,7 @@ function changePitch(delta: number) {
 }
 
 function setPitch(value: number) {
-  const next = Math.max(-12, Math.min(12, Math.round(value)));
+  const next = Math.max(MIN_SEMITONES, Math.min(MAX_SEMITONES, Math.round(value)));
   pitchOffset.value = next;
   void pitchShift.setSemitones(next);
 }
@@ -599,14 +692,15 @@ function resetPitch() {
   setPitch(0);
 }
 
-function startPlayback() {
-  void pitchShift.resume();
-  void playback.play();
+async function startPlayback() {
+  // Resume before playing so the shifted graph never starts against a suspended context.
+  await pitchShift.resume();
+  const started = await playback.play();
+  if (!started) await pitchShift.suspend();
 }
 
 function pausePlayback() {
   playback.pause();
-  pitchShift.suspend();
 }
 
 function onDownloadCurrent() {
@@ -624,7 +718,13 @@ watch(
 
 function renderPlayhead() {
   const total = playback.duration.value;
-  const time = playback.isPlaying.value ? playback.clockTime() : playback.currentTime.value;
+  const playing = playback.isPlaying.value;
+  // The worklet buffers the music, so the element clock leads what is audible.
+  const latency = playing ? pitchShift.latencySeconds() : 0;
+  pitchLatency.value = latency;
+  const time = playing
+    ? compensateAudibleTime(playback.clockTime(), latency)
+    : playback.currentTime.value;
   const fraction = total > 0 ? Math.min(1, Math.max(0, time / total)) : 0;
   workspaceRoot.value?.style.setProperty("--svs-progress", String(fraction));
 }
@@ -649,7 +749,8 @@ function metronomeConfig() {
     bpm: effectiveBpm.value,
     beatsPerBar: beatsPerBar.value,
     volume: control?.volume ?? 0.8,
-    muted: !control || control.muted || (soloActive && !control.solo)
+    muted: !control || control.muted || (soloActive && !control.solo),
+    latencySeconds: pitchLatency.value
   };
 }
 
@@ -659,11 +760,10 @@ watch(playback.isPlaying, (playing) => {
   } else {
     metronome.stop();
   }
+  if (!playing) void pitchShift.suspend();
 });
 
-watch(playback.isPlaying, (playing) => {
-  if (!playing) pitchShift.suspend();
-});
+watch([originalKey, pitchOffset], schedulePlaybackPreferencesSave);
 
 watch(
   () => [route.params.projectId, route.query.jobId] as const,
@@ -675,6 +775,7 @@ onBeforeUnmount(() => {
   requestVersion += 1;
   requestController?.abort();
   timelineResizeObserver?.disconnect();
+  clearPendingPersistence();
   if (playheadFrame) cancelAnimationFrame(playheadFrame);
   metronome.stop();
   releaseAllObjectUrls();
@@ -799,6 +900,12 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="modelNotice" class="rounded-lg border border-amber-300/20 bg-amber-200/5 px-3 py-2 text-xs text-amber-100" role="status">
         {{ modelNotice }}
+      </p>
+      <p v-if="pitchNotice" class="rounded-lg border border-amber-300/20 bg-amber-200/5 px-3 py-2 text-xs text-amber-100" role="status">
+        {{ pitchNotice }}
+      </p>
+      <p v-if="playbackSaveNotice" class="rounded-lg border border-rose-300/20 bg-rose-300/5 px-3 py-2 text-xs text-rose-100" role="status">
+        {{ playbackSaveNotice }}
       </p>
       <p v-if="workspaceNotice" class="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted" role="status">
         {{ workspaceNotice }}
@@ -956,6 +1063,7 @@ onBeforeUnmount(() => {
       :key-label="keyLabel"
       :loop="loopEnabled"
       :master-volume="playback.masterVolume.value"
+      :pitch-offset="pitchOffset"
       :time-signature="timeSignature"
       :track-label="project?.name || 'Untitled'"
       @download="onDownloadCurrent"

@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { authenticatedRequest } from "./auth";
 import {
   createProjectLibrary,
   filterProjects,
+  getProjectDetails,
+  updatePlaybackPreferences,
   type ProjectSummary
 } from "./projects";
+
+vi.mock("./auth", () => ({ authenticatedRequest: vi.fn() }));
+
+const requestMock = vi.mocked(authenticatedRequest);
 
 const projects: ProjectSummary[] = [
   {
@@ -71,5 +78,54 @@ describe("project library", () => {
     expect(library.status.value).toBe("ready");
     expect(library.error.value).toBeNull();
     expect(library.projects.value).toEqual(projects);
+  });
+});
+
+describe("playback preferences", () => {
+  const details = {
+    id: "project-1",
+    name: "Midnight Session",
+    status: "ready",
+    durationMs: 180_000,
+    sourceFileId: "file-1",
+    createdAt: "2026-12-10T10:00:00.000Z",
+    updatedAt: "2026-12-12T10:00:00.000Z",
+    tracks: []
+  };
+
+  beforeEach(() => {
+    requestMock.mockReset();
+  });
+
+  it("parses the persisted key and pitch offset from project details", async () => {
+    requestMock.mockResolvedValueOnce({ ...details, originalKey: "Bb", pitchOffset: -2 });
+
+    const project = await getProjectDetails("project-1");
+    expect(project.originalKey).toBe("Bb");
+    expect(project.pitchOffset).toBe(-2);
+  });
+
+  it("accepts a null original key and rejects an out-of-range pitch offset", async () => {
+    requestMock.mockResolvedValueOnce({ ...details, originalKey: null, pitchOffset: 0 });
+    await expect(getProjectDetails("project-1")).resolves.toMatchObject({
+      originalKey: null,
+      pitchOffset: 0
+    });
+
+    requestMock.mockResolvedValueOnce({ ...details, originalKey: "C", pitchOffset: 13 });
+    await expect(getProjectDetails("project-1")).rejects.toThrow("invalid pitch offset");
+  });
+
+  it("PATCHes playback preferences and returns the stored values", async () => {
+    requestMock.mockResolvedValueOnce({ originalKey: "D", pitchOffset: -3 });
+
+    await expect(
+      updatePlaybackPreferences("project-1", { originalKey: "D", pitchOffset: -3 })
+    ).resolves.toEqual({ originalKey: "D", pitchOffset: -3 });
+    expect(requestMock).toHaveBeenCalledWith("/api/projects/project-1/playback-preferences", {
+      method: "PATCH",
+      body: { originalKey: "D", pitchOffset: -3 },
+      signal: undefined
+    });
   });
 });

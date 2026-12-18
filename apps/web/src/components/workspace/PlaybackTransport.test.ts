@@ -48,10 +48,31 @@ describe("playback transport", () => {
 
     await wrapper.get('button[aria-label="Lower pitch"]').trigger("click");
     await wrapper.get('button[aria-label="Raise pitch"]').trigger("click");
-    await wrapper.get('button[aria-label="Reset pitch to original key"]').trigger("click");
+    await wrapper.get('button[aria-label="Reset pitch to D (+2)"]').trigger("click");
 
     expect(wrapper.emitted("pitch")).toEqual([[-1], [1]]);
     expect(wrapper.emitted("reset-pitch")).toHaveLength(1);
-    expect(wrapper.get('button[aria-label="Reset pitch to original key"]').text()).toBe("D (+2)");
+    expect(wrapper.get('button[aria-label="Reset pitch to D (+2)"]').text()).toBe("D (+2)");
+    expect(wrapper.get('[aria-live="polite"]').text()).toBe("D (+2)");
+  });
+
+  it("disables the pitch buttons at the octave limits", async () => {
+    const wrapper = mount(PlaybackTransport, {
+      props: {
+        isPlaying: false,
+        currentTime: 0,
+        duration: 120,
+        error: "",
+        canPlay: true,
+        pitchOffset: -12
+      }
+    });
+
+    expect(wrapper.get('button[aria-label="Lower pitch"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.get('button[aria-label="Raise pitch"]').attributes("disabled")).toBeUndefined();
+
+    await wrapper.setProps({ pitchOffset: 12 });
+    expect(wrapper.get('button[aria-label="Raise pitch"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.get('button[aria-label="Lower pitch"]').attributes("disabled")).toBeUndefined();
   });
 });
