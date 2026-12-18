@@ -20,6 +20,7 @@
 - **timeline_versions**: `id`, `project_id` (FK), `version_number`, `source` (`manual|auto|hybrid`), `bpm_mode` (`fixed|auto_map`), `bpm`, `beat_offset_ms`, `time_signature_num`, `time_signature_den`, `tempo_map_json`, `click_settings_json`, `created_by_user_id` (FK), `created_at`.
 - **timeline_markers**: `id`, `timeline_version_id` (FK), `project_id` (FK), `label`, `position_ms`, `bar`, `beat`, `color`, `sort_order`.
 - **tracks**: `id`, `project_id` (FK), `type` (`stem|click|guide`), `stem_kind` (`vocals|drums|bass|other|piano|null`), `name`, `display_order`, `volume_db`, `pan`, `is_muted`, `is_solo`, `source_file_id` (FK, nullable), timestamps.
+- **project_lyrics**: `id`, `project_id` (FK, unique), `content`, `language` (nullable), `source` (`manual|ai`), `segments_json` (nullable), timestamps.
 - **cue_assets**: `id`, `slug` (unique), `language` (`en|pt|es|fr|none`), `category` (`song_section|dynamic_cue|click`), `name`, `file_object_id`/`storage_key`, `duration_ms`, `is_active`.
 - **guide_cues**: `id`, `project_id` (FK), `timeline_version_id` (FK), `track_id` (FK), `cue_asset_id` (FK), `start_ms` (or bar/beat), `gain_db`, timestamps.
 
