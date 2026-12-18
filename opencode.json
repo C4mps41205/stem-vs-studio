@@ -46,7 +46,10 @@
           "git clean*": "deny",
           "rm *": "deny",
           "del *": "deny",
-          "Remove-Item*": "deny"
+          "Remove-Item*": "deny",
+          "git rebase*": "deny",
+          "git filter-branch*": "deny",
+          "git push*+*": "deny"
         }
       }
     },
@@ -122,7 +125,21 @@
           "psql*": "ask",
           "curl*": "ask",
           "Invoke-WebRequest*": "ask",
-          "Invoke-RestMethod*": "ask"
+          "Invoke-RestMethod*": "ask",
+          "git -C*": "deny",
+          "powershell -Command*": "deny",
+          "powershell -c*": "deny",
+          "pwsh -Command*": "deny",
+          "pwsh -c*": "deny",
+          "cmd /c*": "deny",
+          "cmd.exe*": "deny",
+          "node -e*": "deny",
+          "node --eval*": "deny",
+          "node -p*": "deny",
+          "wget*": "deny",
+          "ssh *": "deny",
+          "scp *": "deny",
+          "Copy-Item*": "deny"
         }
       }
     },
@@ -170,7 +187,21 @@
           "psql*": "ask",
           "curl*": "ask",
           "Invoke-WebRequest*": "ask",
-          "Invoke-RestMethod*": "ask"
+          "Invoke-RestMethod*": "ask",
+          "git -C*": "deny",
+          "powershell -Command*": "deny",
+          "powershell -c*": "deny",
+          "pwsh -Command*": "deny",
+          "pwsh -c*": "deny",
+          "cmd /c*": "deny",
+          "cmd.exe*": "deny",
+          "node -e*": "deny",
+          "node --eval*": "deny",
+          "node -p*": "deny",
+          "wget*": "deny",
+          "ssh *": "deny",
+          "scp *": "deny",
+          "Copy-Item*": "deny"
         }
       }
     },
@@ -218,7 +249,21 @@
           "psql*": "ask",
           "curl*": "ask",
           "Invoke-WebRequest*": "ask",
-          "Invoke-RestMethod*": "ask"
+          "Invoke-RestMethod*": "ask",
+          "git -C*": "deny",
+          "powershell -Command*": "deny",
+          "powershell -c*": "deny",
+          "pwsh -Command*": "deny",
+          "pwsh -c*": "deny",
+          "cmd /c*": "deny",
+          "cmd.exe*": "deny",
+          "node -e*": "deny",
+          "node --eval*": "deny",
+          "node -p*": "deny",
+          "wget*": "deny",
+          "ssh *": "deny",
+          "scp *": "deny",
+          "Copy-Item*": "deny"
         }
       }
     },
@@ -266,7 +311,21 @@
           "psql*": "ask",
           "curl*": "ask",
           "Invoke-WebRequest*": "ask",
-          "Invoke-RestMethod*": "ask"
+          "Invoke-RestMethod*": "ask",
+          "git -C*": "deny",
+          "powershell -Command*": "deny",
+          "powershell -c*": "deny",
+          "pwsh -Command*": "deny",
+          "pwsh -c*": "deny",
+          "cmd /c*": "deny",
+          "cmd.exe*": "deny",
+          "node -e*": "deny",
+          "node --eval*": "deny",
+          "node -p*": "deny",
+          "wget*": "deny",
+          "ssh *": "deny",
+          "scp *": "deny",
+          "Copy-Item*": "deny"
         }
       }
     },
@@ -314,7 +373,21 @@
           "psql*": "ask",
           "curl*": "ask",
           "Invoke-WebRequest*": "ask",
-          "Invoke-RestMethod*": "ask"
+          "Invoke-RestMethod*": "ask",
+          "git -C*": "deny",
+          "powershell -Command*": "deny",
+          "powershell -c*": "deny",
+          "pwsh -Command*": "deny",
+          "pwsh -c*": "deny",
+          "cmd /c*": "deny",
+          "cmd.exe*": "deny",
+          "node -e*": "deny",
+          "node --eval*": "deny",
+          "node -p*": "deny",
+          "wget*": "deny",
+          "ssh *": "deny",
+          "scp *": "deny",
+          "Copy-Item*": "deny"
         }
       }
     },
@@ -362,7 +435,21 @@
           "psql*": "ask",
           "curl*": "ask",
           "Invoke-WebRequest*": "ask",
-          "Invoke-RestMethod*": "ask"
+          "Invoke-RestMethod*": "ask",
+          "git -C*": "deny",
+          "powershell -Command*": "deny",
+          "powershell -c*": "deny",
+          "pwsh -Command*": "deny",
+          "pwsh -c*": "deny",
+          "cmd /c*": "deny",
+          "cmd.exe*": "deny",
+          "node -e*": "deny",
+          "node --eval*": "deny",
+          "node -p*": "deny",
+          "wget*": "deny",
+          "ssh *": "deny",
+          "scp *": "deny",
+          "Copy-Item*": "deny"
         }
       }
     },
@@ -410,7 +497,21 @@
           "psql*": "ask",
           "curl*": "ask",
           "Invoke-WebRequest*": "ask",
-          "Invoke-RestMethod*": "ask"
+          "Invoke-RestMethod*": "ask",
+          "git -C*": "deny",
+          "powershell -Command*": "deny",
+          "powershell -c*": "deny",
+          "pwsh -Command*": "deny",
+          "pwsh -c*": "deny",
+          "cmd /c*": "deny",
+          "cmd.exe*": "deny",
+          "node -e*": "deny",
+          "node --eval*": "deny",
+          "node -p*": "deny",
+          "wget*": "deny",
+          "ssh *": "deny",
+          "scp *": "deny",
+          "Copy-Item*": "deny"
         }
       }
     },
@@ -458,7 +559,21 @@
           "psql*": "ask",
           "curl*": "ask",
           "Invoke-WebRequest*": "ask",
-          "Invoke-RestMethod*": "ask"
+          "Invoke-RestMethod*": "ask",
+          "git -C*": "deny",
+          "powershell -Command*": "deny",
+          "powershell -c*": "deny",
+          "pwsh -Command*": "deny",
+          "pwsh -c*": "deny",
+          "cmd /c*": "deny",
+          "cmd.exe*": "deny",
+          "node -e*": "deny",
+          "node --eval*": "deny",
+          "node -p*": "deny",
+          "wget*": "deny",
+          "ssh *": "deny",
+          "scp *": "deny",
+          "Copy-Item*": "deny"
         }
       }
     }
