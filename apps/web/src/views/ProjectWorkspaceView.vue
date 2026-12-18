@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, markRaw, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import AppShell from "../components/shell/AppShell.vue";
 import AudioTrackRow from "../components/workspace/AudioTrackRow.vue";
 import PlaybackTransport from "../components/workspace/PlaybackTransport.vue";
 import BaseButton from "../components/ui/BaseButton.vue";
+import SkeletonBlock from "../components/ui/SkeletonBlock.vue";
 import StatusBadge from "../components/ui/StatusBadge.vue";
 import { ApiError, errorMessage } from "../services/api";
 import { downloadAudioFile, getFileMediaUrl, getFileWaveform } from "../services/audio-media";
@@ -17,6 +17,8 @@ import {
   type SeparationJob
 } from "../services/separation";
 import { createWorkspaceTracks, type WorkspaceTrack } from "../services/workspace";
+
+defineOptions({ name: "ProjectWorkspaceView" });
 
 const route = useRoute();
 const project = ref<ProjectDetails | null>(null);
@@ -640,256 +642,268 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <AppShell active="project" :collapsed-by-default="true">
-    <div ref="workspaceRoot" class="flex min-h-full flex-col">
-      <div class="flex flex-col gap-2 border-b border-line px-3 py-2 sm:px-5">
-        <div class="flex flex-wrap items-center gap-2">
-          <div class="flex min-w-0 items-center gap-2">
-            <BaseButton :to="'/separate'" variant="primary">Separate Stems</BaseButton>
-            <BaseButton
-              aria-label="Reload project"
-              :disabled="loadState === 'loading'"
-              title="Reload project"
-              type="button"
-              variant="secondary"
-              @click="loadProject"
+  <div ref="workspaceRoot" class="flex min-h-full flex-col">
+    <div class="flex flex-col gap-2 border-b border-line px-3 py-2 sm:px-5">
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex min-w-0 items-center gap-2">
+          <BaseButton :to="'/separate'" variant="primary">Separate Stems</BaseButton>
+          <BaseButton
+            aria-label="Reload project"
+            :disabled="loadState === 'loading'"
+            title="Reload project"
+            type="button"
+            variant="secondary"
+            @click="loadProject"
+          >
+            <i aria-hidden="true" class="fa-solid fa-rotate-right text-base" />
+          </BaseButton>
+          <p class="ml-1 hidden min-w-0 items-center gap-2 text-xs text-muted sm:flex">
+            <span class="truncate font-medium text-primary">{{ project?.name || "Project" }}</span>
+            <StatusBadge v-if="project" :status="project.status" />
+          </p>
+        </div>
+        <div class="flex min-w-0 flex-1 items-center gap-2 lg:justify-end">
+          <div
+            aria-label="Time ruler"
+            class="relative h-7 min-w-0 flex-1 overflow-hidden rounded-md border border-line bg-panel-raised/40 lg:max-w-xl"
+            role="group"
+          >
+            <span
+              v-for="(mark, index) in gridMarks"
+              :key="index"
+              class="absolute top-0 flex h-full items-center border-l pl-1 text-[9px] tabular-nums text-muted"
+              :class="mark.major ? 'border-line/70' : 'border-line/30'"
+              :style="{ left: `${mark.fraction * 100}%` }"
             >
-              <i aria-hidden="true" class="fa-solid fa-rotate-right text-base" />
-            </BaseButton>
-            <p class="ml-1 hidden min-w-0 items-center gap-2 text-xs text-muted sm:flex">
-              <span class="truncate font-medium text-primary">{{ project?.name || "Project" }}</span>
-              <StatusBadge v-if="project" :status="project.status" />
-            </p>
+              {{ mark.label ?? "" }}
+            </span>
+            <span aria-hidden="true" class="absolute inset-y-0 w-px bg-accent-strong" :style="{ left: 'calc(var(--svs-progress, 0) * 100%)' }" />
           </div>
-          <div class="flex min-w-0 flex-1 items-center gap-2 lg:justify-end">
+          <details class="relative shrink-0">
+            <summary
+              aria-label="Timeline settings"
+              class="flex size-8 cursor-pointer list-none items-center justify-center rounded-md border border-line text-muted hover:text-primary [&::-webkit-details-marker]:hidden"
+            >
+              <i aria-hidden="true" class="fa-solid fa-gear text-base" />
+            </summary>
+            <div class="menu-panel absolute right-0 top-full z-20 mt-1 w-56 origin-top rounded-lg border border-line bg-panel p-1 text-xs">
+              <p class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Grid units</p>
+              <button
+                class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted hover:bg-panel-raised hover:text-primary"
+                type="button"
+                @click="gridUnit = 'beats'"
+              >
+                <span class="w-3 text-accent">{{ gridUnit === "beats" ? "✓" : "" }}</span>
+                Beats and measures
+              </button>
+              <button
+                class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted hover:bg-panel-raised hover:text-primary"
+                type="button"
+                @click="gridUnit = 'seconds'"
+              >
+                <span class="w-3 text-accent">{{ gridUnit === "seconds" ? "✓" : "" }}</span>
+                Minutes and seconds
+              </button>
+              <label class="mt-1 flex items-center gap-2 border-t border-line px-2 py-1.5 text-muted">
+                <input v-model="snapEnabled" class="accent-accent" type="checkbox" />
+                Snap to grid
+              </label>
+              <div class="mt-1 grid gap-1 border-t border-line px-2 py-1.5 text-muted">
+                <label class="flex items-center justify-between gap-2">
+                  <span>BPM</span>
+                  <input v-model.number="bpm" class="w-16 rounded border border-line bg-canvas px-1 text-right text-primary" max="240" min="40" type="number" />
+                </label>
+                <label class="flex items-center justify-between gap-2">
+                  <span>Time sig.</span>
+                  <input v-model="timeSignature" class="w-16 rounded border border-line bg-canvas px-1 text-right text-primary" />
+                </label>
+              </div>
+              <button
+                class="mt-1 block w-full rounded border-t border-line px-2 py-1.5 text-left text-muted hover:bg-panel-raised hover:text-primary"
+                type="button"
+                @click="zoom = 1"
+              >
+                Reset zoom
+              </button>
+              <button
+                class="block w-full rounded px-2 py-1.5 text-left text-muted hover:bg-panel-raised hover:text-primary disabled:opacity-40"
+                :disabled="loopEnd <= loopStart"
+                type="button"
+                @click="clearLoop"
+              >
+                Clear loop
+              </button>
+            </div>
+          </details>
+          <button
+            aria-label="Zoom out"
+            class="flex size-8 items-center justify-center rounded-md border border-line text-muted hover:text-primary disabled:opacity-40"
+            :disabled="zoom <= 1"
+            type="button"
+            @click="zoom = Math.max(1, zoom - 0.5)"
+          >
+            −
+          </button>
+          <button
+            aria-label="Zoom in"
+            class="flex size-8 items-center justify-center rounded-md border border-line text-muted hover:text-primary disabled:opacity-40"
+            :disabled="zoom >= 4"
+            type="button"
+            @click="zoom = Math.min(4, zoom + 0.5)"
+          >
+            +
+          </button>
+        </div>
+      </div>
+      <p v-if="modelNotice" class="rounded-lg border border-amber-300/20 bg-amber-200/5 px-3 py-2 text-xs text-amber-100" role="status">
+        {{ modelNotice }}
+      </p>
+      <p v-if="workspaceNotice" class="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted" role="status">
+        {{ workspaceNotice }}
+      </p>
+    </div>
+
+    <section v-if="loadState === 'loading'" aria-busy="true" aria-live="polite" class="state-in m-3 rounded-2xl border border-line bg-panel p-4 sm:p-6">
+      <span class="sr-only">Loading project</span>
+      <div class="flex items-center justify-between gap-4">
+        <SkeletonBlock class="h-6 w-48" />
+        <SkeletonBlock class="h-8 w-24 rounded-lg" />
+      </div>
+      <div class="mt-6 space-y-3">
+        <div v-for="index in 4" :key="index" class="flex items-center gap-4">
+          <SkeletonBlock class="h-10 w-56 shrink-0" />
+          <SkeletonBlock class="h-10 flex-1" />
+        </div>
+      </div>
+      <div class="mt-6 flex items-center gap-3">
+        <SkeletonBlock class="size-11 rounded-full" />
+        <SkeletonBlock class="h-4 w-1/3" />
+      </div>
+    </section>
+
+    <section v-else-if="loadState === 'error'" class="state-in m-3 rounded-2xl border border-line bg-panel p-6 sm:p-8">
+      <p class="text-sm text-rose-200" role="alert">{{ projectError }}</p>
+      <BaseButton class="mt-5" type="button" variant="secondary" @click="loadProject">Try again</BaseButton>
+    </section>
+
+    <template v-else-if="project">
+      <div class="flex items-center justify-between gap-2 px-3 pt-2 sm:px-5">
+        <p class="text-[11px] uppercase tracking-wider text-muted">
+          {{ workspaceTracks.length }} {{ workspaceTracks.length === 1 ? "track" : "tracks" }} · source, metronome and stems
+        </p>
+        <div v-if="timelineScroll.canScrollLeft || timelineScroll.canScrollRight" class="flex items-center gap-2">
+          <button
+            aria-label="Scroll timeline left"
+            class="flex size-8 items-center justify-center rounded-md border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            :disabled="!timelineScroll.canScrollLeft"
+            type="button"
+            @click="scrollTimeline(-1)"
+          >
+            <i aria-hidden="true" class="fa-solid fa-chevron-left text-base" />
+          </button>
+          <button
+            aria-label="Scroll timeline right"
+            class="flex size-8 items-center justify-center rounded-md border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            :disabled="!timelineScroll.canScrollRight"
+            type="button"
+            @click="scrollTimeline(1)"
+          >
+            <i aria-hidden="true" class="fa-solid fa-chevron-right text-base" />
+          </button>
+        </div>
+      </div>
+
+      <div
+        ref="timelineViewport"
+        aria-describedby="timeline-scroll-help"
+        aria-label="Scrollable audio timeline"
+        class="mt-1 touch-pan-x overflow-x-auto overscroll-x-contain border-y border-line bg-panel focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+        role="region"
+        tabindex="0"
+        @scroll="updateTimelineScroll"
+      >
+        <div class="min-w-[54rem]" :style="{ minWidth: `${timelineWidthPx}px` }">
+          <div class="grid grid-cols-[15rem_minmax(0,1fr)] bg-panel-raised/30">
+            <p class="sticky left-0 z-10 border-r border-line bg-panel-raised px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">Tracks</p>
             <div
-              aria-label="Time ruler"
-              class="relative h-7 min-w-0 flex-1 overflow-hidden rounded-md border border-line bg-panel-raised/40 lg:max-w-xl"
+              class="relative h-8 cursor-crosshair touch-none"
+              aria-label="Timeline ruler"
               role="group"
+              @pointerdown="onRulerDown"
+              @pointermove="onRulerMove"
+              @pointerup="onRulerUp"
             >
               <span
                 v-for="(mark, index) in gridMarks"
                 :key="index"
                 class="absolute top-0 flex h-full items-center border-l pl-1 text-[9px] tabular-nums text-muted"
-                :class="mark.major ? 'border-line/70' : 'border-line/30'"
+                :class="mark.major ? 'border-line' : 'border-line/30'"
                 :style="{ left: `${mark.fraction * 100}%` }"
               >
                 {{ mark.label ?? "" }}
               </span>
-              <span aria-hidden="true" class="absolute inset-y-0 w-px bg-accent-strong" :style="{ left: 'calc(var(--svs-progress, 0) * 100%)' }" />
+              <div
+                v-if="globalSelection"
+                aria-hidden="true"
+                class="absolute inset-y-0 border-x border-accent/60 bg-accent/20"
+                :style="{ left: `${globalSelection.start * 100}%`, width: `${(globalSelection.end - globalSelection.start) * 100}%` }"
+              />
             </div>
-            <details class="relative shrink-0">
-              <summary
-                aria-label="Timeline settings"
-                class="flex size-8 cursor-pointer list-none items-center justify-center rounded-md border border-line text-muted hover:text-primary [&::-webkit-details-marker]:hidden"
-              >
-                <i aria-hidden="true" class="fa-solid fa-gear text-base" />
-              </summary>
-              <div class="absolute right-0 top-full z-20 mt-1 w-56 rounded-lg border border-line bg-panel p-1 text-xs">
-                <p class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Grid units</p>
-                <button
-                  class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted hover:bg-panel-raised hover:text-primary"
-                  type="button"
-                  @click="gridUnit = 'beats'"
-                >
-                  <span class="w-3 text-accent">{{ gridUnit === "beats" ? "✓" : "" }}</span>
-                  Beats and measures
-                </button>
-                <button
-                  class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted hover:bg-panel-raised hover:text-primary"
-                  type="button"
-                  @click="gridUnit = 'seconds'"
-                >
-                  <span class="w-3 text-accent">{{ gridUnit === "seconds" ? "✓" : "" }}</span>
-                  Minutes and seconds
-                </button>
-                <label class="mt-1 flex items-center gap-2 border-t border-line px-2 py-1.5 text-muted">
-                  <input v-model="snapEnabled" class="accent-accent" type="checkbox" />
-                  Snap to grid
-                </label>
-                <div class="mt-1 grid gap-1 border-t border-line px-2 py-1.5 text-muted">
-                  <label class="flex items-center justify-between gap-2">
-                    <span>BPM</span>
-                    <input v-model.number="bpm" class="w-16 rounded border border-line bg-canvas px-1 text-right text-primary" max="240" min="40" type="number" />
-                  </label>
-                  <label class="flex items-center justify-between gap-2">
-                    <span>Time sig.</span>
-                    <input v-model="timeSignature" class="w-16 rounded border border-line bg-canvas px-1 text-right text-primary" />
-                  </label>
-                </div>
-                <button
-                  class="mt-1 block w-full rounded border-t border-line px-2 py-1.5 text-left text-muted hover:bg-panel-raised hover:text-primary"
-                  type="button"
-                  @click="zoom = 1"
-                >
-                  Reset zoom
-                </button>
-                <button
-                  class="block w-full rounded px-2 py-1.5 text-left text-muted hover:bg-panel-raised hover:text-primary disabled:opacity-40"
-                  :disabled="loopEnd <= loopStart"
-                  type="button"
-                  @click="clearLoop"
-                >
-                  Clear loop
-                </button>
-              </div>
-            </details>
-            <button
-              aria-label="Zoom out"
-              class="flex size-8 items-center justify-center rounded-md border border-line text-muted hover:text-primary disabled:opacity-40"
-              :disabled="zoom <= 1"
-              type="button"
-              @click="zoom = Math.max(1, zoom - 0.5)"
+          </div>
+
+          <div class="relative">
+            <AudioTrackRow
+              v-for="track in workspaceTracks"
+              :key="track.id"
+              :download-busy="downloadingTrackId === track.id"
+              :grid-marks="gridMarks"
+              :muted="controlsFor(track.id).muted"
+              :pan="controlsFor(track.id).pan"
+              :selected="selectedTrackId === track.id"
+              :solo="controlsFor(track.id).solo"
+              :track="track"
+              :volume="controlsFor(track.id).volume"
+              @audio-element="setAudioElement(track.id, $event)"
+              @download="downloadTrack(track)"
+              @ended="onTrackEnded(track.id)"
+              @media-error="handleTrackFailure(track)"
+              @media-ready="handleTrackMediaReady(track)"
+              @metadata="playback.setDuration(track.id, $event)"
+              @mute="playback.toggleMute(track.id)"
+              @pan="playback.setPan(track.id, $event)"
+              @retry="retryTrack(track)"
+              @seek="onTrackSeek(track.id, $event)"
+              @select="selectedTrackId = track.id"
+              @select-commit="commitSelection"
+              @select-move="extendSelection"
+              @select-start="beginSelection"
+              @solo="playback.toggleSolo(track.id)"
+              @time-update="playback.updateFromTrack(track.id, $event)"
+              @volume="playback.setVolume(track.id, $event)"
+            />
+            <div
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-y-0 left-[15rem] right-0 z-[5]"
             >
-              −
-            </button>
-            <button
-              aria-label="Zoom in"
-              class="flex size-8 items-center justify-center rounded-md border border-line text-muted hover:text-primary disabled:opacity-40"
-              :disabled="zoom >= 4"
-              type="button"
-              @click="zoom = Math.min(4, zoom + 0.5)"
-            >
-              +
-            </button>
+              <div
+                v-if="globalSelection"
+                class="absolute inset-y-0 border-x border-accent/60 bg-accent/15"
+                :style="{ left: `${globalSelection.start * 100}%`, width: `${(globalSelection.end - globalSelection.start) * 100}%` }"
+              />
+              <span class="absolute inset-y-0 w-px bg-accent-strong" :style="{ left: 'calc(var(--svs-progress, 0) * 100%)' }" />
+            </div>
           </div>
         </div>
-        <p v-if="modelNotice" class="rounded-lg border border-amber-300/20 bg-amber-200/5 px-3 py-2 text-xs text-amber-100" role="status">
-          {{ modelNotice }}
-        </p>
-        <p v-if="workspaceNotice" class="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted" role="status">
-          {{ workspaceNotice }}
-        </p>
       </div>
 
-      <section v-if="loadState === 'loading'" aria-live="polite" class="m-3 rounded-2xl border border-line bg-panel p-6">
-        <StatusBadge label="Loading project" status="running" />
-        <p class="mt-4 text-sm text-muted">Project details and audio tracks are loading.</p>
-      </section>
-
-      <section v-else-if="loadState === 'error'" class="m-3 rounded-2xl border border-line bg-panel p-6 sm:p-8">
-        <p class="text-sm text-rose-200" role="alert">{{ projectError }}</p>
-        <BaseButton class="mt-5" type="button" variant="secondary" @click="loadProject">Try again</BaseButton>
-      </section>
-
-      <template v-else-if="project">
-        <div class="flex items-center justify-between gap-2 px-3 pt-2 sm:px-5">
-          <p class="text-[11px] uppercase tracking-wider text-muted">
-            {{ workspaceTracks.length }} {{ workspaceTracks.length === 1 ? "track" : "tracks" }} · source, metronome and stems
-          </p>
-          <div v-if="timelineScroll.canScrollLeft || timelineScroll.canScrollRight" class="flex items-center gap-2">
-            <button
-              aria-label="Scroll timeline left"
-              class="flex size-8 items-center justify-center rounded-md border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-              :disabled="!timelineScroll.canScrollLeft"
-              type="button"
-              @click="scrollTimeline(-1)"
-            >
-              <i aria-hidden="true" class="fa-solid fa-chevron-left text-base" />
-            </button>
-            <button
-              aria-label="Scroll timeline right"
-              class="flex size-8 items-center justify-center rounded-md border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-              :disabled="!timelineScroll.canScrollRight"
-              type="button"
-              @click="scrollTimeline(1)"
-            >
-              <i aria-hidden="true" class="fa-solid fa-chevron-right text-base" />
-            </button>
-          </div>
-        </div>
-
-        <div
-          ref="timelineViewport"
-          aria-describedby="timeline-scroll-help"
-          aria-label="Scrollable audio timeline"
-          class="mt-1 touch-pan-x overflow-x-auto overscroll-x-contain border-y border-line bg-panel focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
-          role="region"
-          tabindex="0"
-          @scroll="updateTimelineScroll"
-        >
-          <div class="min-w-[54rem]" :style="{ minWidth: `${timelineWidthPx}px` }">
-            <div class="grid grid-cols-[15rem_minmax(0,1fr)] bg-panel-raised/30">
-              <p class="sticky left-0 z-10 border-r border-line bg-panel-raised px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">Tracks</p>
-              <div
-                class="relative h-8 cursor-crosshair touch-none"
-                aria-label="Timeline ruler"
-                role="group"
-                @pointerdown="onRulerDown"
-                @pointermove="onRulerMove"
-                @pointerup="onRulerUp"
-              >
-                <span
-                  v-for="(mark, index) in gridMarks"
-                  :key="index"
-                  class="absolute top-0 flex h-full items-center border-l pl-1 text-[9px] tabular-nums text-muted"
-                  :class="mark.major ? 'border-line' : 'border-line/30'"
-                  :style="{ left: `${mark.fraction * 100}%` }"
-                >
-                  {{ mark.label ?? "" }}
-                </span>
-                <div
-                  v-if="globalSelection"
-                  aria-hidden="true"
-                  class="absolute inset-y-0 border-x border-accent/60 bg-accent/20"
-                  :style="{ left: `${globalSelection.start * 100}%`, width: `${(globalSelection.end - globalSelection.start) * 100}%` }"
-                />
-              </div>
-            </div>
-
-            <div class="relative">
-              <AudioTrackRow
-                v-for="track in workspaceTracks"
-                :key="track.id"
-                :download-busy="downloadingTrackId === track.id"
-                :grid-marks="gridMarks"
-                :muted="controlsFor(track.id).muted"
-                :pan="controlsFor(track.id).pan"
-                :selected="selectedTrackId === track.id"
-                :solo="controlsFor(track.id).solo"
-                :track="track"
-                :volume="controlsFor(track.id).volume"
-                @audio-element="setAudioElement(track.id, $event)"
-                @download="downloadTrack(track)"
-                @ended="onTrackEnded(track.id)"
-                @media-error="handleTrackFailure(track)"
-                @media-ready="handleTrackMediaReady(track)"
-                @metadata="playback.setDuration(track.id, $event)"
-                @mute="playback.toggleMute(track.id)"
-                @pan="playback.setPan(track.id, $event)"
-                @retry="retryTrack(track)"
-                @seek="onTrackSeek(track.id, $event)"
-                @select="selectedTrackId = track.id"
-                @select-commit="commitSelection"
-                @select-move="extendSelection"
-                @select-start="beginSelection"
-                @solo="playback.toggleSolo(track.id)"
-                @time-update="playback.updateFromTrack(track.id, $event)"
-                @volume="playback.setVolume(track.id, $event)"
-              />
-              <div
-                aria-hidden="true"
-                class="pointer-events-none absolute inset-y-0 left-[15rem] right-0 z-[5]"
-              >
-                <div
-                  v-if="globalSelection"
-                  class="absolute inset-y-0 border-x border-accent/60 bg-accent/15"
-                  :style="{ left: `${globalSelection.start * 100}%`, width: `${(globalSelection.end - globalSelection.start) * 100}%` }"
-                />
-                <span class="absolute inset-y-0 w-px bg-accent-strong" :style="{ left: 'calc(var(--svs-progress, 0) * 100%)' }" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <p id="timeline-scroll-help" class="px-3 pt-2 text-[11px] text-muted sm:px-5">
-          Swipe or use the arrows to move the timeline. Click a waveform to seek; drag to set a loop region.
-        </p>
-      </template>
-    </div>
+      <p id="timeline-scroll-help" class="px-3 pt-2 text-[11px] text-muted sm:px-5">
+        Swipe or use the arrows to move the timeline. Click a waveform to seek; drag to set a loop region.
+      </p>
+    </template>
 
     <PlaybackTransport
       v-if="loadState === 'ready'"
+      class="mt-auto"
       :bpm="effectiveBpm"
       :can-play="workspaceTracks.every((track) => track.mediaState !== 'loading') && playback.controls.value.some((control) => control.available)"
       :current-time="playback.currentTime.value"
@@ -901,7 +915,7 @@ onBeforeUnmount(() => {
       :loop="loopEnabled"
       :master-volume="playback.masterVolume.value"
       :time-signature="timeSignature"
-      :track-label="selectedTrack?.name ?? 'No track selected'"
+      :track-label="project?.name || 'Untitled'"
       @download="onDownloadCurrent"
       @forward="seekBy(5)"
       @master-volume="playback.setMasterVolume($event)"
@@ -912,5 +926,5 @@ onBeforeUnmount(() => {
       @seek="playback.seek($event)"
       @toggle-loop="toggleLoop"
     />
-  </AppShell>
+  </div>
 </template>
