@@ -7,8 +7,6 @@ const props = withDefaults(
   defineProps<{
     track: WorkspaceTrack;
     selected: boolean;
-    currentTime: number;
-    duration: number;
     muted: boolean;
     solo: boolean;
     volume: number;
@@ -189,7 +187,6 @@ function showStatusLine(): boolean {
           :interactive="true"
           :label="track.name"
           :peaks="track.waveform?.peaks ?? null"
-          :progress="duration > 0 ? currentTime / duration : 0"
           :unavailable-message="track.waveformState === 'loading' ? 'Loading waveform…' : track.waveformError || 'Waveform unavailable; playback can still work.'"
           @seek="emit('seek', $event)"
           @select-commit="(start, end) => emit('select-commit', start, end)"
@@ -230,7 +227,7 @@ function showStatusLine(): boolean {
       tabindex="-1"
       @ended="emit('ended')"
       @error="emit('media-error')"
-      @canplay="emit('media-ready')"
+      @canplaythrough="emit('media-ready')"
       @loadedmetadata="onMetadata"
       @timeupdate="onTimeUpdate"
     />

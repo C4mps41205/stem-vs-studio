@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 const props = withDefaults(
   defineProps<{
     peaks: number[] | null;
-    progress: number;
+    progress?: number;
     label: string;
     unavailableMessage: string;
     interactive?: boolean;
   }>(),
   {
+    progress: 0,
     interactive: false
   }
 );
@@ -21,27 +22,59 @@ const emit = defineEmits<{
   "select-commit": [start: number, end: number];
 }>();
 
+const WAVE_COLOR = "#64748b";
+const PLAYED_COLOR = "#5fe0cf";
+
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
-const path = computed(() => {
-  const peaks = props.peaks;
-  if (!peaks?.length) return "";
-  const coordinates = peaks.map((peak, index) => {
-    const x = peaks.length === 1 ? 500 : (index / (peaks.length - 1)) * 1000;
-    const amplitude = Math.max(0, Math.min(1, peak)) * 48;
-    return { top: `${x} ${50 - amplitude}`, bottom: `${x} ${50 + amplitude}` };
-  });
-  const top = coordinates.map((point) => point.top).join(" L ");
-  const bottom = [...coordinates].reverse().map((point) => point.bottom).join(" L ");
-  return `M 0 50 L ${top} L 1000 50 L ${bottom} Z`;
-});
-
 const progress = computed(() => clamp01(props.progress));
-
 const container = ref<HTMLElement | null>(null);
+const baseCanvas = ref<HTMLCanvasElement | null>(null);
+const playedCanvas = ref<HTMLCanvasElement | null>(null);
+const size = ref({ width: 0, height: 0 });
 const dragStart = ref<number | null>(null);
+let resizeObserver: ResizeObserver | null = null;
+
+function drawWaveform() {
+  const peaks = props.peaks;
+  const base = baseCanvas.value;
+  const played = playedCanvas.value;
+  const { width, height } = size.value;
+  if (!peaks?.length || !base || !played || width <= 0 || height <= 0) return;
+
+  const dpr = typeof window !== "undefined" && window.devicePixelRatio ? window.devicePixelRatio : 1;
+  const draw = (canvas: HTMLCanvasElement, color: string) => {
+    canvas.width = Math.max(1, Math.round(width * dpr));
+    canvas.height = Math.max(1, Math.round(height * dpr));
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.setTransform(dpr, 0, 0, dpr, 0, 0);
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = color;
+    const middle = height / 2;
+    const step = width / peaks.length;
+    const barWidth = Math.max(1, step * 0.7);
+    peaks.forEach((peak, index) => {
+      const amplitude = Math.max(0, Math.min(1, peak)) * (height / 2) * 0.96;
+      context.fillRect(index * step, middle - amplitude, barWidth, amplitude * 2);
+    });
+  };
+
+  draw(base, WAVE_COLOR);
+  draw(played, PLAYED_COLOR);
+}
+
+function measure() {
+  const element = container.value;
+  if (!element) return;
+  const rect = element.getBoundingClientRect();
+  size.value = {
+    width: Math.round(rect.width),
+    height: Math.round(rect.height)
+  };
+}
 
 function fractionFromEvent(event: PointerEvent): number {
   const element = container.value;
@@ -82,6 +115,28 @@ function onKeydown(event: KeyboardEvent) {
   const step = 0.02;
   emit("seek", clamp01(progress.value + (event.key === "ArrowRight" ? step : -step)));
 }
+
+onMounted(() => {
+  measure();
+  drawWaveform();
+  if (typeof ResizeObserver !== "undefined" && container.value) {
+    resizeObserver = new ResizeObserver(() => {
+      measure();
+      drawWaveform();
+    });
+    resizeObserver.observe(container.value);
+  }
+});
+
+watch(
+  () => [props.peaks, size.value.width, size.value.height],
+  () => drawWaveform()
+);
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+});
 </script>
 
 <template>
@@ -108,28 +163,18 @@ function onKeydown(event: KeyboardEvent) {
       {{ unavailableMessage }}
     </p>
     <template v-else>
-      <svg
-        aria-hidden="true"
-        class="absolute inset-0 size-full text-slate-500"
-        preserveAspectRatio="none"
-        viewBox="0 0 1000 100"
-      >
-        <path :d="path" fill="currentColor" fill-opacity=".72" />
-      </svg>
+      <canvas ref="baseCanvas" aria-hidden="true" class="absolute inset-0 size-full" />
       <div
         aria-hidden="true"
-        class="absolute inset-0 text-accent"
-        :style="{ clipPath: `inset(0 ${(1 - progress) * 100}% 0 0)` }"
+        class="absolute inset-y-0 left-0 overflow-hidden"
+        :style="{ width: `calc(var(--svs-progress, ${progress}) * 100%)` }"
       >
-        <svg class="absolute inset-0 size-full" preserveAspectRatio="none" viewBox="0 0 1000 100">
-          <path :d="path" fill="currentColor" fill-opacity=".95" />
-        </svg>
+        <canvas
+          ref="playedCanvas"
+          class="absolute inset-y-0 left-0 h-full"
+          :style="{ width: `${size.width}px` }"
+        />
       </div>
-      <div
-        aria-hidden="true"
-        class="absolute inset-y-0 w-px bg-accent-strong"
-        :style="{ left: `${progress * 100}%` }"
-      />
       <span class="sr-only">{{ label }} waveform</span>
     </template>
   </div>

@@ -24,8 +24,6 @@ function mountTrack(track = vocalsTrack) {
     props: {
       track,
       selected: false,
-      currentTime: 0,
-      duration: 100,
       muted: false,
       solo: false,
       volume: 0.8,
@@ -65,8 +63,6 @@ describe("audio track row", () => {
       props: {
         track: { ...vocalsTrack, mediaState: "error", mediaError: "Decoder failed." },
         selected: true,
-        currentTime: 5,
-        duration: 100,
         muted: false,
         solo: false,
         volume: 0.8,

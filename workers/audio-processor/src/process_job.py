@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from .audio import STEM_KIND_ORDER, run_spleeter
+from .audio import STEM_KIND_ORDER, StemOutput, convert_stem_to_pcm16, run_spleeter
 from .config import Config, load_config
 from .storage import download_to_path, upload_file
 from .waveform import (
@@ -137,6 +137,30 @@ def process(payload: dict[str, Any]) -> dict[str, Any]:
             model=model,
             timeout_seconds=config.process_timeout_seconds,
         )
+
+        # Convert Spleeter's 32-bit float stems to 16-bit PCM so playback is lighter.
+        converted_dir = tmp_dir / "converted"
+        converted_outputs: list[StemOutput] = []
+        for stem in stem_outputs:
+            converted_path = converted_dir / f"{stem.stem_kind}.wav"
+            try:
+                convert_stem_to_pcm16(
+                    stem.file_path,
+                    converted_path,
+                    timeout_seconds=config.process_timeout_seconds,
+                )
+            except TimeoutError as exc:
+                raise JobProcessingError("processing_timeout", str(exc)) from exc
+            except RuntimeError as exc:
+                raise JobProcessingError("stem_conversion_failed", str(exc)) from exc
+            converted_outputs.append(
+                StemOutput(
+                    stem_kind=stem.stem_kind,
+                    display_name=stem.display_name,
+                    file_path=converted_path,
+                )
+            )
+        stem_outputs = converted_outputs
 
         output_waveforms = [
             _upload_waveform(
