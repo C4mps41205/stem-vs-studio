@@ -9,7 +9,11 @@ const mocks = vi.hoisted(() => ({
   getProjectDetails: vi.fn(),
   getSeparationJob: vi.fn(),
   getFileMediaUrl: vi.fn(),
-  getFileWaveform: vi.fn()
+  getFileWaveform: vi.fn(),
+  getProjectLyrics: vi.fn(),
+  saveProjectLyrics: vi.fn(),
+  transcribeProjectLyrics: vi.fn(),
+  pollLyricsJob: vi.fn()
 }));
 
 vi.mock("vue-router", () => ({
@@ -35,6 +39,13 @@ vi.mock("../services/audio-media", () => ({
   downloadAudioFile: vi.fn(),
   getFileMediaUrl: mocks.getFileMediaUrl,
   getFileWaveform: mocks.getFileWaveform
+}));
+
+vi.mock("../services/lyrics", () => ({
+  getProjectLyrics: mocks.getProjectLyrics,
+  saveProjectLyrics: mocks.saveProjectLyrics,
+  transcribeProjectLyrics: mocks.transcribeProjectLyrics,
+  pollLyricsJob: mocks.pollLyricsJob
 }));
 
 describe("project workspace timeline navigation", () => {
@@ -76,6 +87,12 @@ describe("project workspace timeline navigation", () => {
         peaks: [0.5]
       }
     }));
+    mocks.getProjectLyrics.mockResolvedValue({
+      content: "Hello lyrics",
+      language: "en",
+      source: "manual",
+      segments: []
+    });
   });
 
   it("exposes keyboard-focusable scroll controls for an overflowing timeline", async () => {
@@ -113,5 +130,23 @@ describe("project workspace timeline navigation", () => {
     await flushPromises();
 
     expect(wrapper.get('button[aria-label="Unmute Original mix"]').attributes("aria-pressed")).toBe("true");
+  });
+
+  it("opens the lyrics panel for the focused track and closes it with Escape", async () => {
+    const wrapper = mount(ProjectWorkspaceView);
+    await flushPromises();
+    expect(wrapper.find("#project-lyrics-content").exists()).toBe(false);
+
+    const trackButton = wrapper.findAll("button").find((button) => button.text() === "Original mix");
+    expect(trackButton).toBeDefined();
+    await trackButton!.trigger("click");
+    await flushPromises();
+
+    expect((wrapper.get("#project-lyrics-content").element as HTMLTextAreaElement).value).toBe("Hello lyrics");
+    expect(wrapper.text()).toContain("Language: en");
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await nextTick();
+    expect(wrapper.find("#project-lyrics-content").exists()).toBe(false);
   });
 });

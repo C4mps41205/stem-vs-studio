@@ -3,6 +3,7 @@ import { computed, markRaw, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import AppShell from "../components/shell/AppShell.vue";
 import AudioTrackRow from "../components/workspace/AudioTrackRow.vue";
+import LyricsPanel from "../components/workspace/LyricsPanel.vue";
 import PlaybackTransport from "../components/workspace/PlaybackTransport.vue";
 import BaseButton from "../components/ui/BaseButton.vue";
 import StatusBadge from "../components/ui/StatusBadge.vue";
@@ -26,6 +27,7 @@ const loadState = ref<"loading" | "ready" | "error">("loading");
 const projectError = ref("");
 const modelNotice = ref("");
 const selectedTrackId = ref<string | null>(null);
+const lyricsPanelOpen = ref(false);
 const downloadingTrackId = ref<string | null>(null);
 const timelineViewport = ref<HTMLElement | null>(null);
 const timelineScroll = ref({ canScrollLeft: false, canScrollRight: false });
@@ -493,6 +495,11 @@ function onTrackSeek(trackId: string, fraction: number) {
   seekToFraction(fraction);
 }
 
+function focusTrack(trackId: string) {
+  selectedTrackId.value = trackId;
+  lyricsPanelOpen.value = true;
+}
+
 function clearSelection() {
   loopEnabled.value = false;
   loopStart.value = 0;
@@ -799,6 +806,8 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <div class="flex min-h-0 flex-1 items-stretch">
+          <div class="flex min-w-0 flex-1 flex-col">
         <div
           ref="timelineViewport"
           aria-describedby="timeline-scroll-help"
@@ -859,7 +868,7 @@ onBeforeUnmount(() => {
                 @pan="playback.setPan(track.id, $event)"
                 @retry="retryTrack(track)"
                 @seek="onTrackSeek(track.id, $event)"
-                @select="selectedTrackId = track.id"
+                @select="focusTrack(track.id)"
                 @select-commit="commitSelection"
                 @select-move="extendSelection"
                 @select-start="beginSelection"
@@ -885,6 +894,14 @@ onBeforeUnmount(() => {
         <p id="timeline-scroll-help" class="px-3 pt-2 text-[11px] text-muted sm:px-5">
           Swipe or use the arrows to move the timeline. Click a waveform to seek; drag to set a loop region.
         </p>
+          </div>
+          <LyricsPanel
+            :open="lyricsPanelOpen"
+            :project-id="project.id"
+            @close="lyricsPanelOpen = false"
+            @open="lyricsPanelOpen = true"
+          />
+        </div>
       </template>
     </div>
 
