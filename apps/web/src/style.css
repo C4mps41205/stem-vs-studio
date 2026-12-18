@@ -19,6 +19,13 @@
     font-family: var(--font-sans);
     font-synthesis: none;
     text-rendering: optimizeLegibility;
+
+    /* Motion system: every transition below reads from these tokens. */
+    --motion-duration-fast: 150ms;
+    --motion-duration-base: 220ms;
+    --motion-duration-slow: 300ms;
+    --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --motion-ease-emphasized: cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   *,
@@ -52,5 +59,128 @@
 
   #app {
     min-height: 100vh;
+  }
+}
+
+/* ---------- Route transitions ---------- */
+/* Only transform and opacity are animated so the compositor can handle them. */
+
+.page-enter-active,
+.page-leave-active {
+  transition:
+    opacity var(--motion-duration-base) var(--motion-ease-standard),
+    transform var(--motion-duration-base) var(--motion-ease-standard);
+}
+
+.page-enter-from {
+  opacity: 0;
+  transform: translateY(10px) scale(0.995);
+}
+
+.page-leave-to {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.995);
+}
+
+/* The workspace is heavy (audio, canvas, timeline): a cheap opacity fade only. */
+.workspace-enter-active,
+.workspace-leave-active {
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-standard);
+}
+
+.workspace-enter-from,
+.workspace-leave-to {
+  opacity: 0;
+}
+
+.auth-enter-active,
+.auth-leave-active {
+  transition:
+    opacity var(--motion-duration-base) var(--motion-ease-standard),
+    transform var(--motion-duration-base) var(--motion-ease-standard);
+}
+
+.auth-enter-from {
+  opacity: 0;
+  transform: scale(0.99);
+}
+
+.auth-leave-to {
+  opacity: 0;
+  transform: scale(1.005);
+}
+
+/* Leaving screens must not intercept clicks during the cross-fade. */
+.page-leave-active,
+.workspace-leave-active,
+.auth-leave-active {
+  pointer-events: none;
+}
+
+/* ---------- Content micro-interactions ---------- */
+
+@keyframes svs-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Staggered list/card entry; the delay comes from staggerStyle() inline style. */
+.stagger-item {
+  animation: svs-rise-in var(--motion-duration-base) var(--motion-ease-emphasized) both;
+}
+
+/* Smooth appearance for empty/error/status states. */
+.state-in {
+  animation: svs-rise-in var(--motion-duration-base) var(--motion-ease-standard) both;
+}
+
+/* Dropdown panels inside <details>: animate open and close where supported. */
+.menu-panel {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+  transition:
+    opacity var(--motion-duration-fast) var(--motion-ease-standard),
+    transform var(--motion-duration-fast) var(--motion-ease-standard),
+    display var(--motion-duration-fast) allow-discrete;
+}
+
+.menu-panel-up {
+  transform: translateY(4px) scale(0.98);
+}
+
+details[open] > .menu-panel {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@starting-style {
+  details[open] > .menu-panel {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+
+  details[open] > .menu-panel-up {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+/* ---------- Reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-delay: 0ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }

@@ -126,7 +126,7 @@ async function findOwnedFile(userId: string, fileId: string): Promise<FileObject
   return result.rows[0] ?? null;
 }
 
-async function findOwnedProject(userId: string, projectId: string): Promise<ProjectRow | null> {
+export async function findOwnedProject(userId: string, projectId: string): Promise<ProjectRow | null> {
   const result = await pool.query<ProjectRow>(
     `SELECT id,name,status,duration_ms,source_file_id,current_timeline_version_id,created_at,updated_at
      FROM projects

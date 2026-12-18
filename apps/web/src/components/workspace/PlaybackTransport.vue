@@ -98,7 +98,7 @@ function togglePlayback() {
           >
             <i aria-hidden="true" class="fa-solid fa-bars text-base" />
           </summary>
-          <div class="absolute bottom-full left-0 z-30 mb-2 w-48 rounded-lg border border-line bg-panel p-1 shadow-xl shadow-black/30">
+          <div class="menu-panel menu-panel-up absolute bottom-full left-0 z-30 mb-2 w-48 origin-bottom rounded-lg border border-line bg-panel p-1 shadow-xl shadow-black/30">
             <button
               class="flex w-full items-center rounded-md px-3 py-2 text-left text-xs font-medium text-muted hover:bg-panel-raised hover:text-primary"
               type="button"
@@ -204,14 +204,14 @@ function togglePlayback() {
           <span>·</span>
           <span>{{ timeSignature }}</span>
         </div>
-        <details class="relative">
+        <details class="group relative">
           <summary
             class="flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-semibold text-muted hover:border-accent/50 hover:text-primary [&::-webkit-details-marker]:hidden"
           >
             Export
-            <i aria-hidden="true" class="fa-solid fa-chevron-down text-sm" />
+            <i aria-hidden="true" class="fa-solid fa-chevron-down text-sm transition-transform group-open:rotate-180" />
           </summary>
-          <div class="absolute bottom-full right-0 z-30 mb-2 w-48 rounded-lg border border-line bg-panel p-1 shadow-xl shadow-black/30">
+          <div class="menu-panel menu-panel-up absolute bottom-full right-0 z-30 mb-2 w-48 origin-bottom rounded-lg border border-line bg-panel p-1 shadow-xl shadow-black/30">
             <button
               class="flex w-full items-center rounded-md px-3 py-2 text-left text-xs font-medium text-muted hover:bg-panel-raised hover:text-primary"
               type="button"

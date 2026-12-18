@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onActivated, onBeforeUnmount, onDeactivated, ref } from "vue";
 import { useRouter } from "vue-router";
-import AppShell from "../components/shell/AppShell.vue";
+import ActionBar from "../components/shell/ActionBar.vue";
 import BaseButton from "../components/ui/BaseButton.vue";
 import BaseInput from "../components/ui/BaseInput.vue";
 import StatusBadge from "../components/ui/StatusBadge.vue";
@@ -24,6 +24,8 @@ import {
   type SeparationModel,
   type UploadTicket
 } from "../services/separation";
+
+defineOptions({ name: "SeparationView" });
 
 type WorkflowStage =
   | "idle"
@@ -321,11 +323,27 @@ function restartUpload() {
 onBeforeUnmount(() => {
   activeRequest?.abort();
 });
+
+const IN_FLIGHT_STAGES: WorkflowStage[] = ["uploading", "confirming", "creating_project", "submitting_job", "queued", "running"];
+
+// Kept alive across routes: leaving must not keep an upload/poll running in the
+// background (it could navigate away unexpectedly), matching the old unmount behavior.
+onDeactivated(() => {
+  dragging.value = false;
+  activeRequest?.abort();
+});
+
+onActivated(() => {
+  if (IN_FLIGHT_STAGES.includes(stage.value)) {
+    stage.value = job.value ? "poll_error" : "error";
+    error.value = "The last operation was interrupted when you left this page. Retry to continue.";
+  }
+});
 </script>
 
 <template>
-  <AppShell active="separation">
-    <div class="mx-auto w-full max-w-7xl px-4 py-6 sm:px-8 sm:py-8">
+  <div class="flex min-h-full flex-col">
+    <div class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-8 sm:py-8">
       <header class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div class="min-w-0">
           <p class="text-xs font-semibold uppercase tracking-widest text-accent">New separation</p>
@@ -341,7 +359,7 @@ onBeforeUnmount(() => {
             :aria-pressed="selectedModel === model.value"
             :disabled="busy"
             :title="model.description"
-            class="min-h-10 rounded-lg border px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+            class="min-h-10 rounded-lg border px-4 text-sm font-semibold transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
             :class="selectedModel === model.value ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-accent/50 hover:text-primary'"
             type="button"
             @click="selectedModel = model.value"
@@ -401,14 +419,14 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <p v-if="error" class="mt-5 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-3 text-sm leading-6 text-rose-200" role="alert">
+          <p v-if="error" class="state-in mt-5 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-3 text-sm leading-6 text-rose-200" role="alert">
             {{ error }}
           </p>
 
           <section
             v-if="stage !== 'idle'"
             aria-live="polite"
-            class="mt-5 rounded-xl border border-line bg-canvas p-4"
+            class="state-in mt-5 rounded-xl border border-line bg-canvas p-4"
           >
             <div class="flex flex-wrap items-center justify-between gap-3">
               <StatusBadge :status="badgeStatus" :label="badgeLabel" />
@@ -423,7 +441,7 @@ onBeforeUnmount(() => {
       </form>
     </div>
 
-    <template #action-bar>
+    <ActionBar>
       <div class="mr-auto flex flex-wrap items-center gap-2">
         <BaseButton
           v-if="stage === 'poll_error' && job"
@@ -453,6 +471,6 @@ onBeforeUnmount(() => {
         {{ busy ? "Working..." : projectId ? "Retry separation" : stage === "error" ? "Retry this step" : "Upload and separate" }}
         <i aria-hidden="true" class="fa-solid fa-arrow-right text-base" />
       </BaseButton>
-    </template>
-  </AppShell>
+    </ActionBar>
+  </div>
 </template>

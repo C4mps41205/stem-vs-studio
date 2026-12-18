@@ -1,13 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { authState, initializeSession } from "./services/auth";
-import ForgotPasswordView from "./views/ForgotPasswordView.vue";
-import LibraryView from "./views/LibraryView.vue";
-import LoginView from "./views/LoginView.vue";
-import ProjectWorkspaceView from "./views/ProjectWorkspaceView.vue";
-import RegisterView from "./views/RegisterView.vue";
-import ResetPasswordView from "./views/ResetPasswordView.vue";
-import SeparationView from "./views/SeparationView.vue";
-import VerifyEmailView from "./views/VerifyEmailView.vue";
+import { routeLoaders } from "./services/route-loaders";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -19,17 +12,32 @@ declare module "vue-router" {
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: "/", redirect: { name: "library" } },
-    { path: "/login", name: "login", component: LoginView, meta: { guestOnly: true } },
-    { path: "/register", name: "register", component: RegisterView, meta: { guestOnly: true } },
-    { path: "/verify-email", name: "verify-email", component: VerifyEmailView },
-    { path: "/forgot-password", name: "forgot-password", component: ForgotPasswordView, meta: { guestOnly: true } },
-    { path: "/reset-password", name: "reset-password", component: ResetPasswordView },
-    { path: "/separate", name: "separation", component: SeparationView, meta: { requiresAuth: true } },
-    { path: "/library", name: "library", component: LibraryView, meta: { requiresAuth: true } },
-    { path: "/projects/:projectId", name: "project", component: ProjectWorkspaceView, meta: { requiresAuth: true } },
+    {
+      path: "/",
+      component: routeLoaders.layout,
+      meta: { requiresAuth: true },
+      children: [
+        { path: "", redirect: { name: "library" } },
+        { path: "library", name: "library", component: routeLoaders.library },
+        { path: "separate", name: "separation", component: routeLoaders.separation },
+        { path: "projects/:projectId", name: "project", component: routeLoaders.project }
+      ]
+    },
+    { path: "/login", name: "login", component: routeLoaders.login, meta: { guestOnly: true } },
+    { path: "/register", name: "register", component: routeLoaders.register, meta: { guestOnly: true } },
+    { path: "/verify-email", name: "verify-email", component: routeLoaders["verify-email"] },
+    {
+      path: "/forgot-password",
+      name: "forgot-password",
+      component: routeLoaders["forgot-password"],
+      meta: { guestOnly: true }
+    },
+    { path: "/reset-password", name: "reset-password", component: routeLoaders["reset-password"] },
     { path: "/:pathMatch(.*)*", redirect: { name: "library" } }
-  ]
+  ],
+  scrollBehavior(_to, _from, savedPosition) {
+    return savedPosition ?? { top: 0 };
+  }
 });
 
 router.beforeEach(async (to) => {
