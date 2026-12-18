@@ -9,12 +9,14 @@ const props = withDefaults(
     variant?: ButtonVariant;
     disabled?: boolean;
     to?: string;
+    form?: string;
   }>(),
   {
     type: "button",
     variant: "secondary",
     disabled: false,
-    to: undefined
+    to: undefined,
+    form: undefined
   }
 );
 
@@ -32,7 +34,7 @@ const variantClasses: Record<ButtonVariant, string> = {
   <RouterLink v-if="props.to" :class="[baseClasses, variantClasses[props.variant]]" :to="props.to">
     <slot />
   </RouterLink>
-  <button v-else :class="[baseClasses, variantClasses[props.variant]]" :disabled="props.disabled" :type="props.type">
+  <button v-else :class="[baseClasses, variantClasses[props.variant]]" :disabled="props.disabled" :form="props.form" :type="props.type">
     <slot />
   </button>
 </template>
