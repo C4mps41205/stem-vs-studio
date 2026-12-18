@@ -45,9 +45,7 @@ const initials = computed(() => {
 
 const icons: Record<string, string> = {
   library: "fa-book-open",
-  separation: "fa-scissors",
-  projects: "fa-list",
-  recent: "fa-clock-rotate-left"
+  separation: "fa-scissors"
 };
 
 const navGroups: NavGroup[] = [
@@ -58,20 +56,10 @@ const navGroups: NavGroup[] = [
       { key: "library", label: "Library", icon: "library", to: { name: "library" } },
       { key: "separation", label: "Separate stems", icon: "separation", to: { name: "separation" } }
     ]
-  },
-  {
-    id: "projects",
-    label: "Projects",
-    items: [
-      { key: "projects", label: "All projects", icon: "projects", to: { name: "library", hash: "#all-projects" } },
-      { key: "recent", label: "Recent projects", icon: "recent", to: { name: "library", hash: "#recent" } }
-    ]
   }
 ];
 
 function isActive(item: NavItem): boolean {
-  if (item.key === "projects") return props.active === "project";
-  if (item.key === "recent") return false;
   return item.key === props.active;
 }
 
@@ -159,25 +147,6 @@ async function signOut() {
       </nav>
 
       <div class="mt-4 space-y-3">
-        <div v-if="!collapsed" class="hidden space-y-1 md:block">
-          <RouterLink
-            class="block rounded-md px-3 py-1.5 text-xs text-muted no-underline hover:bg-panel-raised hover:text-primary"
-            :to="{ name: 'library', hash: '#all-projects' }"
-            @focus="prefetchRoute('library')"
-            @mouseenter="prefetchRoute('library')"
-          >
-            All projects
-          </RouterLink>
-          <RouterLink
-            class="block rounded-md px-3 py-1.5 text-xs text-muted no-underline hover:bg-panel-raised hover:text-primary"
-            :to="{ name: 'separation' }"
-            @focus="prefetchRoute('separation')"
-            @mouseenter="prefetchRoute('separation')"
-          >
-            Upload audio
-          </RouterLink>
-        </div>
-
         <div class="border-t border-line pt-3">
           <details class="group relative">
             <summary
