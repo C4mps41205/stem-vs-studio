@@ -98,15 +98,16 @@ export function createSynchronizedPlayback() {
   }
 
   function setAudioElement(trackId: string, element: PlaybackAudioElement | null) {
-    if (element) {
-      elements.set(trackId, element);
-      const control = getControl(trackId);
-      if (control) {
-        applyTrackControls();
-        alignTrack(control, true);
-      }
-    } else {
+    if (!element) {
       elements.delete(trackId);
+      return;
+    }
+    if (elements.get(trackId) === element) return;
+    elements.set(trackId, element);
+    const control = getControl(trackId);
+    if (control) {
+      applyTrackControls();
+      alignTrack(control, true);
     }
   }
 
@@ -150,6 +151,13 @@ export function createSynchronizedPlayback() {
     if (!Number.isFinite(value) || duration.value <= 0) return;
     currentTime.value = clamp(value, 0, duration.value);
     alignAvailableTracks(undefined, true);
+  }
+
+  function clockTime(): number {
+    const clockTrackId = controls.value.find((control) => control.available)?.id;
+    const element = clockTrackId ? elements.get(clockTrackId) : undefined;
+    if (element && Number.isFinite(element.currentTime)) return element.currentTime;
+    return currentTime.value;
   }
 
   async function play(): Promise<boolean> {
@@ -238,6 +246,7 @@ export function createSynchronizedPlayback() {
     setDuration,
     updateFromTrack,
     seek,
+    clockTime,
     play,
     pause,
     toggleMute,

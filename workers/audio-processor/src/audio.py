@@ -32,6 +32,54 @@ class StemOutput:
     file_path: Path
 
 
+STEM_SAMPLE_RATE = 44100
+STEM_CHANNELS = 2
+# Spleeter's float output can peak above 1.0; the limiter prevents hard clipping
+# when converting to 16-bit PCM.
+STEM_LIMITER_FILTER = "alimiter=limit=0.95"
+
+
+def convert_stem_to_pcm16(source: Path, destination: Path, *, timeout_seconds: int) -> Path:
+    """Convert a Spleeter float WAV stem to a 16-bit PCM WAV, limited to avoid clipping."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        str(source),
+        "-af",
+        STEM_LIMITER_FILTER,
+        "-ar",
+        str(STEM_SAMPLE_RATE),
+        "-ac",
+        str(STEM_CHANNELS),
+        "-c:a",
+        "pcm_s16le",
+        str(destination),
+    ]
+    try:
+        completed = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout_seconds,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise TimeoutError(
+            f"Stem conversion exceeded the {timeout_seconds}-second processing limit"
+        ) from exc
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "").strip()
+        raise RuntimeError(f"ffmpeg failed to convert {source.name}: {detail[-1000:]}")
+    if not destination.exists() or destination.stat().st_size == 0:
+        raise RuntimeError(f"ffmpeg produced an empty stem file: {destination.name}")
+    return destination
+
+
 def model_name(model: str) -> str:
     allowed = {"2stems", "4stems", "5stems"}
     if model not in allowed:

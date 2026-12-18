@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, markRaw, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import AppShell from "../components/shell/AppShell.vue";
 import AudioTrackRow from "../components/workspace/AudioTrackRow.vue";
@@ -43,6 +43,8 @@ const loopStart = ref(0);
 const loopEnd = ref(0);
 const dragSelection = ref<{ start: number; end: number } | null>(null);
 const rulerDragStart = ref<number | null>(null);
+const workspaceRoot = ref<HTMLElement | null>(null);
+let playheadFrame = 0;
 const bpm = ref(120);
 const timeSignature = ref("4/4");
 const pitchOffset = ref(0);
@@ -107,10 +109,6 @@ const selectedTrack = computed(
   () => workspaceTracks.value.find((track) => track.id === selectedTrackId.value) ?? null
 );
 const timelineWidthPx = computed(() => Math.round(864 * zoom.value));
-const rulerProgress = computed(() => {
-  const total = playback.duration.value;
-  return total > 0 ? Math.min(1, Math.max(0, playback.currentTime.value / total)) : 0;
-});
 const keyLabel = computed(() => keyNames[((pitchOffset.value % 12) + 12) % 12]);
 const loopSelection = computed(() => {
   const total = playback.duration.value;
@@ -310,7 +308,7 @@ async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, versio
   const waveformTask = getFileWaveform(fileId, signal).then(
     (waveform) => {
       if (!stillCurrent()) return;
-      track.waveform = waveform;
+      track.waveform = markRaw(waveform);
       track.waveformState = "ready";
     },
     (caught: unknown) => {
@@ -321,6 +319,19 @@ async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, versio
   );
 
   await Promise.all([mediaTask, waveformTask]);
+}
+
+async function loadTracksWithConcurrency(tracks: WorkspaceTrack[], signal: AbortSignal, version: number) {
+  let index = 0;
+  const worker = async () => {
+    while (index < tracks.length) {
+      if (signal.aborted || version !== requestVersion) return;
+      const track = tracks[index];
+      index += 1;
+      await loadTrackMedia(track, signal, version);
+    }
+  };
+  await Promise.all([worker(), worker()]);
 }
 
 async function loadProject() {
@@ -409,12 +420,7 @@ async function loadProject() {
     await nextTick();
     observeTimelineViewport();
     loadState.value = "ready";
-
-    await nextTick();
-    observeTimelineViewport();
-    void Promise.all(
-      workspaceTracks.value.map((track) => loadTrackMedia(track, signal, version))
-    );
+    void loadTracksWithConcurrency(workspaceTracks.value, signal, version);
   } catch (caught) {
     if (signal.aborted || version !== requestVersion) return;
     loadState.value = "error";
@@ -577,6 +583,26 @@ watch(
   }
 );
 
+function renderPlayhead() {
+  const total = playback.duration.value;
+  const time = playback.isPlaying.value ? playback.clockTime() : playback.currentTime.value;
+  const fraction = total > 0 ? Math.min(1, Math.max(0, time / total)) : 0;
+  workspaceRoot.value?.style.setProperty("--svs-progress", String(fraction));
+}
+
+function playheadLoop() {
+  renderPlayhead();
+  playheadFrame = playback.isPlaying.value ? requestAnimationFrame(playheadLoop) : 0;
+}
+
+watch(playback.isPlaying, (playing) => {
+  if (playing && !playheadFrame && typeof requestAnimationFrame === "function") {
+    playheadFrame = requestAnimationFrame(playheadLoop);
+  }
+});
+
+watch(() => playback.currentTime.value, renderPlayhead);
+
 function metronomeConfig() {
   const control = metronomeTrackId ? playback.getControl(metronomeTrackId) : undefined;
   const soloActive = playback.controls.value.some((item) => item.available && item.solo);
@@ -606,6 +632,7 @@ onBeforeUnmount(() => {
   requestVersion += 1;
   requestController?.abort();
   timelineResizeObserver?.disconnect();
+  if (playheadFrame) cancelAnimationFrame(playheadFrame);
   metronome.stop();
   releaseAllObjectUrls();
   playback.pause();
@@ -614,7 +641,7 @@ onBeforeUnmount(() => {
 
 <template>
   <AppShell active="project" :collapsed-by-default="true">
-    <div class="flex min-h-full flex-col">
+    <div ref="workspaceRoot" class="flex min-h-full flex-col">
       <div class="flex flex-col gap-2 border-b border-line px-3 py-2 sm:px-5">
         <div class="flex flex-wrap items-center gap-2">
           <div class="flex min-w-0 items-center gap-2">
@@ -651,7 +678,7 @@ onBeforeUnmount(() => {
               >
                 {{ mark.label ?? "" }}
               </span>
-              <span aria-hidden="true" class="absolute inset-y-0 w-px bg-accent-strong" :style="{ left: `${rulerProgress * 100}%` }" />
+              <span aria-hidden="true" class="absolute inset-y-0 w-px bg-accent-strong" :style="{ left: 'calc(var(--svs-progress, 0) * 100%)' }" />
             </div>
             <details class="relative shrink-0">
               <summary
@@ -751,14 +778,6 @@ onBeforeUnmount(() => {
       </section>
 
       <template v-else-if="project">
-
-        <p v-if="modelNotice" class="mt-5 rounded-xl border border-amber-300/20 bg-amber-200/5 px-4 py-3 text-sm text-amber-100" role="status">
-          {{ modelNotice }}
-        </p>
-        <p v-if="workspaceNotice" class="mt-5 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted" role="status">
-          {{ workspaceNotice }}
-        </p>
-
         <div class="flex items-center justify-between gap-2 px-3 pt-2 sm:px-5">
           <p class="text-[11px] uppercase tracking-wider text-muted">
             {{ workspaceTracks.length }} {{ workspaceTracks.length === 1 ? "track" : "tracks" }} · source, metronome and stems
@@ -824,7 +843,6 @@ onBeforeUnmount(() => {
                   class="absolute inset-y-0 border-x border-accent/60 bg-accent/20"
                   :style="{ left: `${globalSelection.start * 100}%`, width: `${(globalSelection.end - globalSelection.start) * 100}%` }"
                 />
-                <span aria-hidden="true" class="absolute inset-y-0 w-px bg-accent-strong" :style="{ left: `${rulerProgress * 100}%` }" />
               </div>
             </div>
 
@@ -832,9 +850,7 @@ onBeforeUnmount(() => {
               <AudioTrackRow
                 v-for="track in workspaceTracks"
                 :key="track.id"
-                :current-time="playback.currentTime.value"
                 :download-busy="downloadingTrackId === track.id"
-                :duration="playback.duration.value"
                 :grid-marks="gridMarks"
                 :muted="controlsFor(track.id).muted"
                 :pan="controlsFor(track.id).pan"
@@ -869,6 +885,7 @@ onBeforeUnmount(() => {
                   class="absolute inset-y-0 border-x border-accent/60 bg-accent/15"
                   :style="{ left: `${globalSelection.start * 100}%`, width: `${(globalSelection.end - globalSelection.start) * 100}%` }"
                 />
+                <span class="absolute inset-y-0 w-px bg-accent-strong" :style="{ left: 'calc(var(--svs-progress, 0) * 100%)' }" />
               </div>
             </div>
           </div>

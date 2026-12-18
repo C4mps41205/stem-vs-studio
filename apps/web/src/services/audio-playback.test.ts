@@ -41,6 +41,42 @@ describe("synchronized audio playback", () => {
     expect(player.isPlaying.value).toBe(false);
   });
 
+  it("only aligns when the audio element actually changes", () => {
+    const player = createSynchronizedPlayback();
+    player.configure(["source"]);
+    player.setTrackAvailable("source", true);
+
+    function trackedElement() {
+      const element = audioElement();
+      let writes = 0;
+      let value = 0;
+      Object.defineProperty(element, "currentTime", {
+        configurable: true,
+        get: () => value,
+        set: (next: number) => {
+          writes += 1;
+          value = next;
+        }
+      });
+      return { element, writes: () => writes };
+    }
+
+    const first = trackedElement();
+    player.setAudioElement("source", first.element);
+    expect(first.writes()).toBe(1);
+
+    player.setAudioElement("source", first.element);
+    expect(first.writes()).toBe(1);
+
+    const second = trackedElement();
+    player.setAudioElement("source", second.element);
+    expect(second.writes()).toBe(1);
+
+    player.setAudioElement("source", null);
+    player.setAudioElement("source", second.element);
+    expect(second.writes()).toBe(2);
+  });
+
   it("keeps per-track mute, solo, and volume controls in sync with media elements", () => {
     const player = createSynchronizedPlayback();
     const vocals = audioElement();

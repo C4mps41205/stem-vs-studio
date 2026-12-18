@@ -5,12 +5,11 @@ export type MetronomeConfig = {
   muted: boolean;
 };
 
-const SCHEDULER_INTERVAL_MS = 25;
 const SCHEDULE_AHEAD_SECONDS = 0.12;
 
 export function createMetronome() {
   let context: AudioContext | null = null;
-  let timer: ReturnType<typeof setInterval> | null = null;
+  let frame: number | null = null;
   let nextBeat = 0;
   let anchorContextTime = 0;
   let anchorSongTime = 0;
@@ -63,6 +62,11 @@ export function createMetronome() {
     nextBeat = Math.ceil(songTime / beatSeconds);
   }
 
+  function scheduleLoop() {
+    tick();
+    frame = typeof requestAnimationFrame === "function" ? requestAnimationFrame(scheduleLoop) : null;
+  }
+
   function start(songTime: number, songClock: () => number, config: () => MetronomeConfig) {
     const ctx = ensureContext();
     if (!ctx) return;
@@ -70,20 +74,21 @@ export function createMetronome() {
     readSongTime = songClock;
     readConfig = config;
     resetAnchor(songTime, config().bpm);
-    if (timer) clearInterval(timer);
-    timer = setInterval(tick, SCHEDULER_INTERVAL_MS);
+    if (frame != null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
+    frame = null;
+    scheduleLoop();
   }
 
   function stop() {
-    if (timer) clearInterval(timer);
-    timer = null;
+    if (frame != null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
+    frame = null;
     readSongTime = null;
     readConfig = null;
   }
 
   function resync(songTime: number) {
     const config = readConfig?.();
-    if (!timer || !config) return;
+    if (frame == null || !config) return;
     resetAnchor(songTime, config.bpm);
   }
 
