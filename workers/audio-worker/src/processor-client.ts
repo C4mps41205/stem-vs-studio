@@ -2,6 +2,10 @@ import { UnrecoverableError } from "bullmq";
 
 const MAX_WAVEFORM_BYTES = 32 * 1024;
 const MAX_WAVEFORM_PEAKS = 2048;
+const MAX_TRANSCRIPT_SEGMENTS = 10_000;
+const MAX_TRANSCRIPT_TEXT_LENGTH = 50_000;
+const MAX_TRANSCRIPT_SEGMENT_TEXT_LENGTH = 2_000;
+const MAX_TRANSCRIPT_LANGUAGE_LENGTH = 35;
 
 export type SeparationPayload = {
   jobId: string;
@@ -39,6 +43,28 @@ export type ProcessorOutput = {
   stems: ProcessedStem[];
   waveforms: ProcessedWaveform[];
 };
+
+export type TranscriptionPayload = {
+  jobId: string;
+  projectId: string;
+  userId: string;
+  sourceObjectKey: string;
+  vocalsObjectKey: string | null;
+};
+
+export type TranscriptionSegment = {
+  startMs: number;
+  endMs: number;
+  text: string;
+};
+
+export type TranscriptionOutput = {
+  language: string | null;
+  segments: TranscriptionSegment[];
+  text: string;
+};
+
+export type AudioJobPayload = SeparationPayload | TranscriptionPayload;
 
 const expectedStems: Record<SeparationPayload["model"], ProcessedStem["stemKind"][]> = {
   "2stems": ["vocals", "other"],
@@ -182,13 +208,74 @@ function validateOutput(value: unknown, payload: SeparationPayload, bucket: stri
   };
 }
 
-export async function requestAudioProcessor(
-  payload: SeparationPayload,
-  options: { url: string; token: string; timeoutMs: number; bucket: string },
-): Promise<ProcessorOutput> {
+function validateTranscriptionOutput(
+  value: unknown,
+  payload: TranscriptionPayload,
+): TranscriptionOutput {
+  if (!isRecord(value) || value.ok !== true || value.jobId !== payload.jobId || !isRecord(value.output)) {
+    throw new UnrecoverableError("Audio processor returned an invalid transcription response");
+  }
+
+  const output = value.output;
+  if (
+    output.language !== null &&
+    (typeof output.language !== "string" ||
+      output.language.trim().length === 0 ||
+      output.language.length > MAX_TRANSCRIPT_LANGUAGE_LENGTH)
+  ) {
+    throw new UnrecoverableError("Audio processor returned an invalid transcription language");
+  }
+  if (
+    typeof output.text !== "string" ||
+    output.text.length > MAX_TRANSCRIPT_TEXT_LENGTH
+  ) {
+    throw new UnrecoverableError("Audio processor returned invalid transcription text");
+  }
+  if (!Array.isArray(output.segments) || output.segments.length > MAX_TRANSCRIPT_SEGMENTS) {
+    throw new UnrecoverableError("Audio processor returned invalid transcription segments");
+  }
+
+  const segments: TranscriptionSegment[] = [];
+  for (const candidate of output.segments) {
+    if (!isRecord(candidate)) {
+      throw new UnrecoverableError("Audio processor returned invalid transcription segments");
+    }
+    const { startMs, endMs, text } = candidate;
+    if (
+      typeof startMs !== "number" ||
+      !Number.isSafeInteger(startMs) ||
+      startMs < 0 ||
+      typeof endMs !== "number" ||
+      !Number.isSafeInteger(endMs) ||
+      endMs < startMs ||
+      typeof text !== "string" ||
+      text.trim().length === 0 ||
+      text.length > MAX_TRANSCRIPT_SEGMENT_TEXT_LENGTH
+    ) {
+      throw new UnrecoverableError("Audio processor returned invalid transcription segments");
+    }
+    segments.push({ startMs, endMs, text: text.trim() });
+  }
+
+  if (segments.length > 0 && output.text.trim().length === 0) {
+    throw new UnrecoverableError("Audio processor returned transcription text without content");
+  }
+
+  return {
+    language: typeof output.language === "string" ? output.language.trim() : null,
+    segments,
+    text: output.text.trim(),
+  };
+}
+
+async function postProcessor(
+  path: string,
+  payload: unknown,
+  options: { url: string; token: string; timeoutMs: number },
+): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(new URL("/v1/jobs/separate", options.url), {
+    response = await fetch(new URL(path, options.url), {
       method: "POST",
       headers: {
         authorization: `Bearer ${options.token}`,
@@ -223,5 +310,21 @@ export async function requestAudioProcessor(
     throw new Error(errorMessage);
   }
 
+  return body;
+}
+
+export async function requestAudioProcessor(
+  payload: SeparationPayload,
+  options: { url: string; token: string; timeoutMs: number; bucket: string },
+): Promise<ProcessorOutput> {
+  const body = await postProcessor("/v1/jobs/separate", payload, options);
   return validateOutput(body, payload, options.bucket);
+}
+
+export async function requestTranscription(
+  payload: TranscriptionPayload,
+  options: { url: string; token: string; timeoutMs: number },
+): Promise<TranscriptionOutput> {
+  const body = await postProcessor("/v1/jobs/transcribe", payload, options);
+  return validateTranscriptionOutput(body, payload);
 }

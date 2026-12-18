@@ -25,7 +25,7 @@
 - **guide_cues**: `id`, `project_id` (FK), `timeline_version_id` (FK), `track_id` (FK), `cue_asset_id` (FK), `start_ms` (or bar/beat), `gain_db`, timestamps.
 
 ## Jobs / Exports
-- **jobs**: `id`, `user_id` (FK), `project_id` (FK), `timeline_version_id` (nullable FK), `type` (`separate|analyze_tempo|render_export`), `status` (`queued|running|succeeded|failed|canceled`), `idempotency_key` (unique per user+type+target), `input_json`, `output_json`, `error_code`, `error_message`, `attempts`, `started_at`, `finished_at`, timestamps.
+- **jobs**: `id`, `user_id` (FK), `project_id` (FK), `timeline_version_id` (nullable FK), `type` (`separate|analyze_tempo|render_export|transcribe_lyrics`), `status` (`queued|running|succeeded|failed|canceled`), `idempotency_key` (unique per user+type+target), `input_json`, `output_json`, `error_code`, `error_message`, `attempts`, `started_at`, `finished_at`, timestamps.
 - **exports**: `id`, `project_id` (FK), `timeline_version_id` (FK), `job_id` (FK), `file_object_id` (FK), `format` (`wav48_24_zip`), `expires_at`, `created_at`.
 
 ## Key Constraints

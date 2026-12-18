@@ -1,15 +1,24 @@
 import { Pool, type PoolClient } from "pg";
 import { UnrecoverableError } from "bullmq";
-import type { ProcessedStem, ProcessedWaveform, ProcessorOutput, SeparationPayload } from "./processor-client.js";
+import type {
+  ProcessedStem,
+  ProcessedWaveform,
+  ProcessorOutput,
+  SeparationPayload,
+  TranscriptionOutput,
+  TranscriptionPayload,
+} from "./processor-client.js";
 
 export type QueueRecoveryRow = {
   id: string;
   project_id: string;
   user_id: string;
+  type: string;
   status: string;
   source_object_key: string | null;
   upload_status: string | null;
   model: string | null;
+  vocals_object_key: string | null;
 };
 
 const stemOrder: Record<ProcessedStem["stemKind"], number> = {
@@ -26,12 +35,14 @@ async function rollback(client: PoolClient): Promise<void> {
 
 export async function getQueueRecoveryRows(pool: Pool, staleRunningSeconds: number): Promise<QueueRecoveryRow[]> {
   const result = await pool.query<QueueRecoveryRow>(
-    `SELECT j.id,j.project_id,j.user_id,j.status,
-            f.object_key AS source_object_key,f.upload_status,j.input_json->>'model' AS model
+    `SELECT j.id,j.project_id,j.user_id,j.type,j.status,
+            f.object_key AS source_object_key,f.upload_status,
+            j.input_json->>'model' AS model,
+            j.input_json->>'vocalsObjectKey' AS vocals_object_key
      FROM jobs j
      LEFT JOIN projects p ON p.id=j.project_id AND p.user_id=j.user_id AND p.deleted_at IS NULL
      LEFT JOIN file_objects f ON f.id=p.source_file_id AND f.owner_user_id=j.user_id
-     WHERE j.type='separate' AND (
+     WHERE j.type IN ('separate','transcribe_lyrics') AND (
        j.status='queued' OR
        (j.status='running' AND j.updated_at < NOW() - ($1 * INTERVAL '1 second'))
      )
@@ -96,6 +107,78 @@ export async function markJobRunning(pool: Pool, payload: SeparationPayload): Pr
       `UPDATE projects SET status='processing', updated_at=NOW()
        WHERE id=$1 AND user_id=$2`,
       [payload.projectId, payload.userId],
+    );
+    await client.query("COMMIT");
+    return true;
+  } catch (error) {
+    await rollback(client);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function markTranscriptionJobRunning(
+  pool: Pool,
+  payload: TranscriptionPayload,
+): Promise<boolean> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query<{
+      status: string;
+      project_id: string;
+      user_id: string;
+      type: string;
+      source_object_key: string | null;
+      upload_status: string | null;
+      vocals_object_key: string | null;
+    }>(
+      `SELECT j.status,j.project_id,j.user_id,j.type,
+              f.object_key AS source_object_key,f.upload_status,
+              (SELECT vf.object_key
+               FROM tracks t
+               JOIN file_objects vf ON vf.id=t.source_file_id
+               WHERE t.project_id=j.project_id AND t.type='stem' AND t.stem_kind='vocals'
+                 AND vf.owner_user_id=j.user_id AND vf.upload_status='uploaded' AND vf.deleted_at IS NULL
+               ORDER BY t.created_at DESC
+               LIMIT 1) AS vocals_object_key
+       FROM jobs j
+       JOIN projects p ON p.id=j.project_id AND p.user_id=j.user_id AND p.deleted_at IS NULL
+       JOIN file_objects f ON f.id=p.source_file_id AND f.owner_user_id=j.user_id
+       WHERE j.id=$1
+       FOR UPDATE OF j,p`,
+      [payload.jobId],
+    );
+    const row = result.rows[0];
+    if (!row) {
+      throw new UnrecoverableError("Job, project, or uploaded source file was not found");
+    }
+    const expectedVocalsObjectKey = row.vocals_object_key ?? null;
+    if (
+      row.project_id !== payload.projectId ||
+      row.user_id !== payload.userId ||
+      row.type !== "transcribe_lyrics" ||
+      row.source_object_key !== payload.sourceObjectKey ||
+      row.upload_status !== "uploaded" ||
+      expectedVocalsObjectKey !== payload.vocalsObjectKey
+    ) {
+      throw new UnrecoverableError("Job payload does not match its project, uploaded source, or vocals stem");
+    }
+    if (row.status === "succeeded") {
+      await client.query("COMMIT");
+      return false;
+    }
+    if (!["queued", "running"].includes(row.status)) {
+      throw new UnrecoverableError(`Job cannot be processed from status '${row.status}'`);
+    }
+
+    await client.query(
+      `UPDATE jobs
+       SET status='running', attempts=attempts+1, started_at=COALESCE(started_at,NOW()),
+           finished_at=NULL, error_code=NULL, error_message=NULL, updated_at=NOW()
+       WHERE id=$1`,
+      [payload.jobId],
     );
     await client.query("COMMIT");
     return true;
@@ -253,12 +336,68 @@ export async function markJobSucceeded(
   }
 }
 
+export async function markTranscriptionJobSucceeded(
+  pool: Pool,
+  payload: TranscriptionPayload,
+  output: TranscriptionOutput,
+): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const jobResult = await client.query<{ id: string }>(
+      `SELECT id FROM jobs
+       WHERE id=$1 AND project_id=$2 AND user_id=$3 AND type='transcribe_lyrics' AND status='running'
+       FOR UPDATE`,
+      [payload.jobId, payload.projectId, payload.userId],
+    );
+    if (!jobResult.rows[0]) {
+      throw new Error("Job is no longer running; refusing to persist transcription output");
+    }
+
+    await client.query(
+      `INSERT INTO project_lyrics (project_id, content, language, source, segments_json)
+       VALUES ($1,$2,$3,'ai',$4::jsonb)
+       ON CONFLICT (project_id) DO UPDATE
+         SET content=EXCLUDED.content,
+             language=EXCLUDED.language,
+             source='ai',
+             segments_json=EXCLUDED.segments_json,
+             updated_at=NOW()`,
+      [payload.projectId, output.text, output.language, JSON.stringify(output.segments)],
+    );
+
+    const outputJson = {
+      language: output.language,
+      segmentCount: output.segments.length,
+      textLength: output.text.length,
+    };
+    const updatedJob = await client.query(
+      `UPDATE jobs
+       SET status='succeeded',output_json=$2::jsonb,error_code=NULL,error_message=NULL,
+           finished_at=NOW(),updated_at=NOW()
+       WHERE id=$1 AND status='running'`,
+      [payload.jobId, JSON.stringify(outputJson)],
+    );
+    if (updatedJob.rowCount !== 1) {
+      throw new Error("Could not finalize the transcription job");
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await rollback(client);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function markJobFailed(
   pool: Pool,
   payload: { jobId: string; projectId?: string },
   errorCode: string,
   errorMessage: string,
+  options: { updateProjectStatus?: boolean } = {},
 ): Promise<void> {
+  const updateProjectStatus = options.updateProjectStatus ?? true;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -270,7 +409,7 @@ export async function markJobFailed(
       [payload.jobId, errorCode.slice(0, 100), errorMessage.slice(0, 2000)],
     );
     const projectId = result.rows[0]?.project_id ?? payload.projectId;
-    if (projectId) {
+    if (updateProjectStatus && projectId) {
       await client.query(
         `UPDATE projects SET status='failed',updated_at=NOW()
          WHERE id=$1 AND status<>'ready'`,

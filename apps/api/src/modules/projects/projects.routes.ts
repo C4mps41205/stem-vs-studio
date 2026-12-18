@@ -64,6 +64,13 @@ projectsRouter.put("/projects/:projectId/lyrics", async (req: AuthenticatedReque
   } catch (err) { handleRouteError(err, res); }
 });
 
+projectsRouter.post("/projects/:projectId/lyrics/transcribe", async (req: AuthenticatedRequest, res) => {
+  try {
+    const projectId = projectIdParamSchema.parse(req.params.projectId);
+    res.status(202).json(await jobService.createTranscriptionJob(req.user!.id, projectId));
+  } catch (err) { handleRouteError(err, res); }
+});
+
 projectsRouter.get("/projects/:projectId/jobs", async (req: AuthenticatedRequest, res) => {
   try {
     res.json({ items: await jobService.getProjectJobs(req.user!.id, req.params.projectId) });

@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Pool, PoolClient } from "pg";
-import { markJobSucceeded } from "./db.js";
-import type { ProcessorOutput, SeparationPayload } from "./processor-client.js";
+import { markJobSucceeded, markTranscriptionJobSucceeded } from "./db.js";
+import type {
+  ProcessorOutput,
+  SeparationPayload,
+  TranscriptionOutput,
+  TranscriptionPayload,
+} from "./processor-client.js";
 
 const payload: SeparationPayload = {
   jobId: "00000000-0000-0000-0000-000000000001",
@@ -51,13 +56,15 @@ const output: ProcessorOutput = {
   })),
 };
 
-function createPool(options: { missingAudio?: boolean } = {}) {
+function createPool(options: { missingAudio?: boolean; missingJob?: boolean } = {}) {
   const calls: Array<{ query: string; values?: unknown[] }> = [];
   let fileObjectId = 0;
   const client = {
     async query(query: string, values?: unknown[]) {
       calls.push({ query, values });
-      if (query.includes("SELECT id FROM jobs")) return { rows: [{ id: payload.jobId }], rowCount: 1 };
+      if (query.includes("SELECT id FROM jobs")) {
+        return { rows: options.missingJob ? [] : [{ id: payload.jobId }], rowCount: options.missingJob ? 0 : 1 };
+      }
       if (query.includes("SELECT id FROM tracks")) return { rows: [], rowCount: 0 };
       if (query.includes("UPDATE file_objects") && query.includes("SET duration_ms")) {
         return { rows: [], rowCount: options.missingAudio ? 0 : 1 };
@@ -110,4 +117,58 @@ test("does not finalize a job if its waveform audio object is missing", async ()
   await assert.rejects(markJobSucceeded(pool, payload, output), /Audio object for waveform was not found/);
   assert.ok(calls.some((call) => call.query === "ROLLBACK"));
   assert.ok(!calls.some((call) => call.query.includes("SET status='succeeded'")));
+});
+
+const transcriptionPayload: TranscriptionPayload = {
+  jobId: "00000000-0000-0000-0000-000000000001",
+  projectId: "00000000-0000-0000-0000-000000000002",
+  userId: "00000000-0000-0000-0000-000000000003",
+  sourceObjectKey: "users/user-id/uploads/source.wav",
+  vocalsObjectKey: "users/user-id/projects/project-id/stems/job-id/vocals.wav",
+};
+
+const transcriptionOutput: TranscriptionOutput = {
+  language: "en",
+  segments: [
+    { startMs: 0, endMs: 1000, text: "hello" },
+    { startMs: 1000, endMs: 2000, text: "world" },
+  ],
+  text: "hello\nworld",
+};
+
+test("persists AI lyrics and marks the transcription job succeeded", async () => {
+  const { pool, calls } = createPool();
+
+  await markTranscriptionJobSucceeded(pool, transcriptionPayload, transcriptionOutput);
+
+  const lyricsUpsert = calls.find((call) => call.query.includes("INSERT INTO project_lyrics"));
+  assert.ok(lyricsUpsert);
+  assert.ok(lyricsUpsert.query.includes("ON CONFLICT (project_id) DO UPDATE"));
+  assert.ok(lyricsUpsert.query.includes("source='ai'"));
+  assert.deepEqual(lyricsUpsert.values, [
+    transcriptionPayload.projectId,
+    "hello\nworld",
+    "en",
+    JSON.stringify(transcriptionOutput.segments),
+  ]);
+
+  const successUpdate = calls.find((call) => call.query.includes("SET status='succeeded'"));
+  assert.ok(successUpdate);
+  assert.deepEqual(JSON.parse(String(successUpdate.values?.[1])), {
+    language: "en",
+    segmentCount: 2,
+    textLength: 11,
+  });
+  assert.ok(calls.some((call) => call.query === "COMMIT"));
+});
+
+test("does not write lyrics when the transcription job is no longer running", async () => {
+  const { pool, calls } = createPool({ missingJob: true });
+
+  await assert.rejects(
+    markTranscriptionJobSucceeded(pool, transcriptionPayload, transcriptionOutput),
+    /Job is no longer running/,
+  );
+  assert.ok(calls.some((call) => call.query === "ROLLBACK"));
+  assert.ok(!calls.some((call) => call.query.includes("INSERT INTO project_lyrics")));
 });

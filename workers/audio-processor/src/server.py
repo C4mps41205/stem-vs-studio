@@ -6,7 +6,13 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from .process_job import JobProcessingError, parse_payload, process
+from .process_job import (
+    JobProcessingError,
+    parse_payload,
+    parse_transcription_payload,
+    process,
+    process_transcription,
+)
 
 
 MAX_REQUEST_BYTES = 64 * 1024
@@ -41,7 +47,8 @@ class ProcessorHandler(BaseHTTPRequestHandler):
         self._send_json(404, {"errorCode": "not_found", "errorMessage": "Endpoint not found"})
 
     def do_POST(self) -> None:
-        if self.path != "/v1/jobs/separate":
+        is_transcription = self.path == "/v1/jobs/transcribe"
+        if not is_transcription and self.path != "/v1/jobs/separate":
             self._send_json(404, {"errorCode": "not_found", "errorMessage": "Endpoint not found"})
             return
 
@@ -62,9 +69,14 @@ class ProcessorHandler(BaseHTTPRequestHandler):
 
         try:
             raw_payload = self.rfile.read(content_length).decode("utf-8")
-            payload = parse_payload(raw_payload)
-            _log("job_received", jobId=payload["jobId"], model=payload["model"])
-            output = process(payload)
+            if is_transcription:
+                payload = parse_transcription_payload(raw_payload)
+                _log("job_received", jobId=payload["jobId"], jobType="transcribe_lyrics")
+                output = process_transcription(payload)
+            else:
+                payload = parse_payload(raw_payload)
+                _log("job_received", jobId=payload["jobId"], model=payload["model"])
+                output = process(payload)
         except (UnicodeDecodeError, json.JSONDecodeError):
             self._send_json(400, {"errorCode": "invalid_payload", "errorMessage": "Request body must be valid JSON"})
             return
@@ -83,14 +95,22 @@ class ProcessorHandler(BaseHTTPRequestHandler):
             self._send_json(500, {"errorCode": "processor_failed", "errorMessage": str(exc)[:2000]})
             return
 
-        _log(
-            "job_succeeded",
-            jobId=payload["jobId"],
-            stems=[
-                {"stemKind": stem["stemKind"], "objectKey": stem["objectKey"], "sizeBytes": stem["sizeBytes"]}
-                for stem in output["stems"]
-            ],
-        )
+        if is_transcription:
+            _log(
+                "job_succeeded",
+                jobId=payload["jobId"],
+                language=output["language"],
+                segments=len(output["segments"]),
+            )
+        else:
+            _log(
+                "job_succeeded",
+                jobId=payload["jobId"],
+                stems=[
+                    {"stemKind": stem["stemKind"], "objectKey": stem["objectKey"], "sizeBytes": stem["sizeBytes"]}
+                    for stem in output["stems"]
+                ],
+            )
         self._send_json(200, {"ok": True, "jobId": payload["jobId"], "output": output})
 
     def log_message(self, _format: str, *_args: Any) -> None:

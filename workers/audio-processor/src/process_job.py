@@ -11,6 +11,7 @@ from uuid import UUID
 from .audio import STEM_KIND_ORDER, StemOutput, convert_stem_to_pcm16, run_spleeter
 from .config import Config, load_config
 from .storage import download_to_path, upload_file
+from .transcription import transcribe_audio
 from .waveform import (
     MAX_WAVEFORM_BYTES,
     WAVEFORM_ALGORITHM,
@@ -35,13 +36,18 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def parse_payload(raw: str) -> dict[str, Any]:
+def _load_json_object(raw: str) -> dict[str, Any]:
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise JobProcessingError("invalid_payload", f"Payload is not valid JSON: {exc.msg}") from exc
     if not isinstance(payload, dict):
         raise JobProcessingError("invalid_payload", "Payload must be a JSON object")
+    return payload
+
+
+def parse_payload(raw: str) -> dict[str, Any]:
+    payload = _load_json_object(raw)
 
     required = ["jobId", "projectId", "userId", "sourceObjectKey", "model"]
     missing = [
@@ -68,6 +74,49 @@ def parse_payload(raw: str) -> dict[str, Any]:
         "userId": payload["userId"],
         "sourceObjectKey": payload["sourceObjectKey"],
         "model": model,
+    }
+
+
+def parse_transcription_payload(raw: str) -> dict[str, Any]:
+    payload = _load_json_object(raw)
+
+    required = ["jobId", "projectId", "userId", "sourceObjectKey"]
+    missing = [
+        key
+        for key in required
+        if not isinstance(payload.get(key), str) or not payload[key].strip()
+    ]
+    if missing:
+        raise JobProcessingError("invalid_payload", f"Missing required payload fields: {', '.join(missing)}")
+
+    for key in ("jobId", "projectId", "userId"):
+        try:
+            UUID(payload[key])
+        except ValueError as exc:
+            raise JobProcessingError("invalid_payload", f"{key} must be a UUID") from exc
+
+    vocals_object_key = payload.get("vocalsObjectKey")
+    if vocals_object_key is not None and (
+        not isinstance(vocals_object_key, str) or not vocals_object_key.strip()
+    ):
+        raise JobProcessingError(
+            "invalid_payload", "vocalsObjectKey must be a non-empty string when provided"
+        )
+
+    user_prefix = f"users/{payload['userId']}/"
+    for key in ("sourceObjectKey", "vocalsObjectKey"):
+        value = payload.get(key)
+        if value is not None and not value.startswith(user_prefix):
+            raise JobProcessingError(
+                "invalid_payload", f"{key} must be inside the job user's storage prefix"
+            )
+
+    return {
+        "jobId": payload["jobId"],
+        "projectId": payload["projectId"],
+        "userId": payload["userId"],
+        "sourceObjectKey": payload["sourceObjectKey"],
+        "vocalsObjectKey": vocals_object_key,
     }
 
 
@@ -207,6 +256,33 @@ def process(payload: dict[str, Any]) -> dict[str, Any]:
         "stems": output_stems,
         "waveforms": output_waveforms,
     }
+
+
+def process_transcription(payload: dict[str, Any]) -> dict[str, Any]:
+    config = load_config()
+    # Prefer the isolated vocals stem for lyric clarity; fall back to the mix.
+    audio_object_key = payload.get("vocalsObjectKey") or payload["sourceObjectKey"]
+
+    with tempfile.TemporaryDirectory(prefix="svs-lyrics-") as tmp:
+        audio_name = Path(audio_object_key).name or "audio"
+        audio_path = Path(tmp) / "audio" / audio_name
+        downloaded_bytes = download_to_path(
+            config, object_key=audio_object_key, destination=audio_path
+        )
+        if downloaded_bytes <= 0:
+            raise JobProcessingError("source_download_failed", "Downloaded audio file is empty")
+
+        try:
+            return transcribe_audio(
+                audio_path,
+                model_size=config.whisper_model_size,
+                model_dir=config.whisper_model_dir,
+                timeout_seconds=config.process_timeout_seconds,
+            )
+        except TimeoutError as exc:
+            raise JobProcessingError("processing_timeout", str(exc)) from exc
+        except Exception as exc:
+            raise JobProcessingError("transcription_failed", str(exc)[:2000]) from exc
 
 
 def main(argv: list[str] | None = None) -> int:

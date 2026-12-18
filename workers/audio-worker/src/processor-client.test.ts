@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { UnrecoverableError } from "bullmq";
-import { requestAudioProcessor, type SeparationPayload } from "./processor-client.js";
+import {
+  requestAudioProcessor,
+  requestTranscription,
+  type SeparationPayload,
+  type TranscriptionPayload,
+} from "./processor-client.js";
 
 const payload: SeparationPayload = {
   jobId: "job-id",
@@ -154,6 +159,88 @@ test("rejects incomplete or oversized waveform metadata without retrying", async
     }),
     UnrecoverableError,
   );
+});
+
+const transcriptionPayload: TranscriptionPayload = {
+  jobId: "00000000-0000-0000-0000-000000000001",
+  projectId: "00000000-0000-0000-0000-000000000002",
+  userId: "00000000-0000-0000-0000-000000000003",
+  sourceObjectKey: "users/user-id/uploads/source.wav",
+  vocalsObjectKey: "users/user-id/projects/project-id/stems/job-id/vocals.wav",
+};
+
+const validTranscriptionResponse = {
+  ok: true,
+  jobId: transcriptionPayload.jobId,
+  output: {
+    language: "en",
+    segments: [
+      { startMs: 0, endMs: 1250, text: "Hello" },
+      { startMs: 1250, endMs: 2500, text: "world" },
+    ],
+    text: "Hello\nworld",
+  },
+};
+
+test("sends a transcription request and accepts valid lyrics output", async () => {
+  let request: Request | undefined;
+  globalThis.fetch = (async (input, init) => {
+    request = new Request(input, init);
+    return Response.json(validTranscriptionResponse);
+  }) as typeof fetch;
+
+  const result = await requestTranscription(transcriptionPayload, {
+    url: "http://audio-processor:8000",
+    token: "test-token",
+    timeoutMs: 1000,
+  });
+
+  assert.equal(request?.url, "http://audio-processor:8000/v1/jobs/transcribe");
+  assert.equal(request?.headers.get("authorization"), "Bearer test-token");
+  const body = (await request?.json()) as Record<string, unknown>;
+  assert.equal(body.vocalsObjectKey, transcriptionPayload.vocalsObjectKey);
+  assert.deepEqual(result, {
+    language: "en",
+    segments: [
+      { startMs: 0, endMs: 1250, text: "Hello" },
+      { startMs: 1250, endMs: 2500, text: "world" },
+    ],
+    text: "Hello\nworld",
+  });
+});
+
+test("rejects malformed transcription output without retrying", async () => {
+  const invalidOutputs = [
+    { ...validTranscriptionResponse, jobId: "another-job" },
+    {
+      ...validTranscriptionResponse,
+      output: { ...validTranscriptionResponse.output, segments: [{ startMs: 10, endMs: 5, text: "x" }] },
+    },
+    {
+      ...validTranscriptionResponse,
+      output: { ...validTranscriptionResponse.output, segments: [{ startMs: -1, endMs: 5, text: "x" }] },
+    },
+    {
+      ...validTranscriptionResponse,
+      output: { ...validTranscriptionResponse.output, language: "x".repeat(36) },
+    },
+    {
+      ...validTranscriptionResponse,
+      output: { ...validTranscriptionResponse.output, text: "" },
+    },
+  ];
+
+  for (const response of invalidOutputs) {
+    globalThis.fetch = (async () => Response.json(response)) as typeof fetch;
+    await assert.rejects(
+      requestTranscription(transcriptionPayload, {
+        url: "http://audio-processor:8000",
+        token: "test-token",
+        timeoutMs: 1000,
+      }),
+      UnrecoverableError,
+    );
+  }
 });
 
 test("retries transient processor errors and treats request validation as permanent", async () => {

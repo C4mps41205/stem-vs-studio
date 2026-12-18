@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
-  verifyAccessToken: vi.fn()
+  verifyAccessToken: vi.fn(),
+  enqueueTranscription: vi.fn()
 }));
 
 vi.mock("../../db/pool.js", () => ({
@@ -29,7 +30,8 @@ vi.mock("../../lib/s3.js", () => ({
 }));
 
 vi.mock("../../lib/queue.js", () => ({
-  enqueueSeparation: vi.fn()
+  enqueueSeparation: vi.fn(),
+  enqueueTranscription: mocks.enqueueTranscription
 }));
 
 vi.mock("../../lib/tokens.js", () => ({
@@ -160,5 +162,108 @@ describe("project lyrics routes", () => {
     expect(response.status).toBe(404);
     expect(response.body).toEqual({ error: "project_not_found", message: "Project not found." });
     expect(mocks.query).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("lyrics transcription route", () => {
+  const transcribePath = `/api/projects/${projectId}/lyrics/transcribe`;
+  const sourceObjectKey = `users/${userId}/uploads/source.wav`;
+  const vocalsObjectKey = `users/${userId}/projects/${projectId}/stems/job-id/vocals.wav`;
+
+  function jobRow(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "00000000-0000-0000-0000-000000000010",
+      user_id: userId,
+      project_id: projectId,
+      timeline_version_id: null,
+      type: "transcribe_lyrics",
+      status: "queued",
+      idempotency_key: `transcribe_lyrics:${projectId}`,
+      input_json: { sourceObjectKey, vocalsObjectKey },
+      output_json: {},
+      error_code: null,
+      error_message: null,
+      attempts: 0,
+      started_at: null,
+      finished_at: null,
+      created_at: new Date("2026-01-01T00:00:00Z"),
+      updated_at: new Date("2026-01-01T00:00:00Z"),
+      ...overrides
+    };
+  }
+
+  it("requires a bearer token and a valid project id", async () => {
+    const unauthorized = await request(app).post(transcribePath);
+    expect(unauthorized.status).toBe(401);
+
+    const invalid = await request(app)
+      .post("/api/projects/not-a-uuid/lyrics/transcribe")
+      .set("Authorization", "Bearer access-token");
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error).toBe("validation_error");
+  });
+
+  it("returns 404 for a project owned by another user", async () => {
+    authenticateAs(otherUserId);
+    mocks.query.mockResolvedValueOnce({ rows: [] });
+
+    const response = await request(app)
+      .post(transcribePath)
+      .set("Authorization", "Bearer access-token");
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: "project_not_found", message: "Project not found." });
+    expect(mocks.enqueueTranscription).not.toHaveBeenCalled();
+  });
+
+  it("enqueues a transcription job with the source and vocals stem", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [{ id: projectId, source_file_id: "file-1" }] })
+      .mockResolvedValueOnce({
+        rows: [{ id: "file-1", object_key: sourceObjectKey, upload_status: "uploaded" }]
+      })
+      .mockResolvedValueOnce({ rows: [{ id: projectId }] })
+      .mockResolvedValueOnce({ rows: [{ object_key: vocalsObjectKey }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [jobRow()] });
+
+    const response = await request(app)
+      .post(transcribePath)
+      .set("Authorization", "Bearer access-token");
+
+    expect(response.status).toBe(202);
+    expect(response.body.type).toBe("transcribe_lyrics");
+    expect(response.body.status).toBe("queued");
+    expect(mocks.enqueueTranscription).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId, userId, sourceObjectKey, vocalsObjectKey })
+    );
+    const insert = mocks.query.mock.calls.find(([sql]) => String(sql).includes("INSERT INTO jobs"));
+    expect(insert?.[1]).toEqual(
+      expect.arrayContaining([userId, projectId, "transcribe_lyrics", `transcribe_lyrics:${projectId}`])
+    );
+  });
+
+  it("rejects a second active job for the same user", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [{ id: projectId, source_file_id: "file-1" }] })
+      .mockResolvedValueOnce({
+        rows: [{ id: "file-1", object_key: sourceObjectKey, upload_status: "uploaded" }]
+      })
+      .mockResolvedValueOnce({ rows: [{ id: projectId }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: "active-job" }] });
+
+    const response = await request(app)
+      .post(transcribePath)
+      .set("Authorization", "Bearer access-token");
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({
+      error: "active_job_exists",
+      message: "User already has a queued or running job."
+    });
+    expect(mocks.enqueueTranscription).not.toHaveBeenCalled();
   });
 });

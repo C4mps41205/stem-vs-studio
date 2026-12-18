@@ -11,7 +11,17 @@ export type SeparateJobPayload = {
   model: "2stems" | "4stems" | "5stems";
 };
 
-export const audioQueue = new Queue<SeparateJobPayload>(env.AUDIO_QUEUE_NAME, {
+export type TranscribeJobPayload = {
+  jobId: string;
+  projectId: string;
+  userId: string;
+  sourceObjectKey: string;
+  vocalsObjectKey: string | null;
+};
+
+export type AudioJobPayload = SeparateJobPayload | TranscribeJobPayload;
+
+export const audioQueue = new Queue<AudioJobPayload>(env.AUDIO_QUEUE_NAME, {
   connection: { url: env.REDIS_URL },
   defaultJobOptions: {
     attempts: 3,
@@ -21,7 +31,7 @@ export const audioQueue = new Queue<SeparateJobPayload>(env.AUDIO_QUEUE_NAME, {
   }
 });
 
-export async function enqueueSeparation(payload: SeparateJobPayload): Promise<string> {
+async function enqueueAudioJob<T extends AudioJobPayload>(jobName: string, payload: T): Promise<string> {
   const existing = await audioQueue.getJob(payload.jobId);
   if (existing) {
     const state = await existing.getState();
@@ -32,7 +42,15 @@ export async function enqueueSeparation(payload: SeparateJobPayload): Promise<st
     }
   }
 
-  const job = await audioQueue.add("separate", payload, { jobId: payload.jobId });
+  const job = await audioQueue.add(jobName, payload, { jobId: payload.jobId });
   if (!job.id) throw new Error("BullMQ did not return a job id");
   return job.id;
+}
+
+export async function enqueueSeparation(payload: SeparateJobPayload): Promise<string> {
+  return enqueueAudioJob("separate", payload);
+}
+
+export async function enqueueTranscription(payload: TranscribeJobPayload): Promise<string> {
+  return enqueueAudioJob("transcribe_lyrics", payload);
 }

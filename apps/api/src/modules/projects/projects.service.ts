@@ -395,6 +395,22 @@ export async function getSourceObjectKey(userId: string, projectId: string): Pro
   return file.object_key;
 }
 
+export async function getVocalsObjectKey(userId: string, projectId: string): Promise<string | null> {
+  const project = await findOwnedProject(userId, projectId);
+  if (!project) fail(404, "project_not_found", "Project not found.");
+  const result = await pool.query<{ object_key: string }>(
+    `SELECT f.object_key
+     FROM tracks t
+     JOIN file_objects f ON f.id=t.source_file_id
+     WHERE t.project_id=$1 AND t.type='stem' AND t.stem_kind='vocals'
+       AND f.owner_user_id=$2 AND f.upload_status='uploaded' AND f.deleted_at IS NULL
+     ORDER BY t.created_at DESC
+     LIMIT 1`,
+    [projectId, userId]
+  );
+  return result.rows[0]?.object_key ?? null;
+}
+
 export async function setTimelineVersion(
   userId: string,
   projectId: string,

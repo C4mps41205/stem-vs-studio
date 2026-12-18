@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { pool } from "../../db/pool.js";
 import { fail, HttpError } from "../../lib/http.js";
-import { enqueueSeparation, type SeparateJobPayload } from "../../lib/queue.js";
-import { getProject, getSourceObjectKey } from "../projects/projects.service.js";
+import { enqueueSeparation, enqueueTranscription } from "../../lib/queue.js";
+import {
+  getProject,
+  getSourceObjectKey,
+  getVocalsObjectKey
+} from "../projects/projects.service.js";
 
 type JobRow = {
   id: string;
@@ -79,9 +83,18 @@ export async function getProjectJobs(userId: string, projectId: string) {
   return result.rows.map(mapJob);
 }
 
-export async function createSeparationJob(userId: string, projectId: string, model: SeparationModel) {
-  await getProject(userId, projectId);
-  const sourceObjectKey = await getSourceObjectKey(userId, projectId);
+type QueueableJobType = "separate" | "transcribe_lyrics";
+
+async function createQueuedJob(params: {
+  userId: string;
+  projectId: string;
+  type: QueueableJobType;
+  idempotencyKey: string;
+  inputJson: Record<string, unknown>;
+  enqueue: (jobId: string) => Promise<string>;
+  enqueueErrorMessage: string;
+}) {
+  const { userId, projectId, type, idempotencyKey, inputJson, enqueue, enqueueErrorMessage } = params;
 
   const active = await pool.query<{ id: string }>(
     `SELECT id FROM jobs WHERE user_id=$1 AND status IN ('queued','running') LIMIT 1`,
@@ -89,17 +102,15 @@ export async function createSeparationJob(userId: string, projectId: string, mod
   );
   if (active.rows[0]) fail(409, "active_job_exists", "User already has a queued or running job.");
 
-  const idempotencyKey = `separate:${projectId}:${model}`;
   const existing = await pool.query<JobRow>(
     `SELECT id,user_id,project_id,timeline_version_id,type,status,idempotency_key,
             input_json,output_json,error_code,error_message,attempts,started_at,
             finished_at,created_at,updated_at
      FROM jobs
-     WHERE user_id=$1 AND type='separate' AND idempotency_key=$2
+     WHERE user_id=$1 AND type=$2 AND idempotency_key=$3
      LIMIT 1`,
-    [userId, idempotencyKey]
+    [userId, type, idempotencyKey]
   );
-  const inputJson = { model, sourceObjectKey };
   let jobId: string;
 
   if (existing.rows[0]) {
@@ -120,8 +131,8 @@ export async function createSeparationJob(userId: string, projectId: string, mod
     try {
       await pool.query(
         `INSERT INTO jobs (id,user_id,project_id,type,status,idempotency_key,input_json)
-         VALUES ($1,$2,$3,'separate','queued',$4,$5::jsonb)`,
-        [jobId, userId, projectId, idempotencyKey, JSON.stringify(inputJson)]
+         VALUES ($1,$2,$3,$4,'queued',$5,$6::jsonb)`,
+        [jobId, userId, projectId, type, idempotencyKey, JSON.stringify(inputJson)]
       );
     } catch (err) {
       if ((err as { code?: string }).code === "23505") {
@@ -131,20 +142,50 @@ export async function createSeparationJob(userId: string, projectId: string, mod
     }
   }
 
-  const payload: SeparateJobPayload = { jobId, projectId, userId, sourceObjectKey, model };
   try {
-    await enqueueSeparation(payload);
+    await enqueue(jobId);
   } catch (err) {
     await pool.query(
       `UPDATE jobs
        SET status='failed', error_code='queue_unavailable', error_message=$2, finished_at=NOW(), updated_at=NOW()
        WHERE id=$1`,
-      [jobId, err instanceof Error ? err.message : "Unable to enqueue separation job."]
+      [jobId, err instanceof Error ? err.message : enqueueErrorMessage]
     );
-    fail(503, "queue_unavailable", "Unable to enqueue separation job.");
+    fail(503, "queue_unavailable", enqueueErrorMessage);
   }
 
   const job = await findJob(userId, jobId);
   if (!job) throw new HttpError(500, "internal_error", "Job could not be read after enqueue.");
   return mapJob(job);
+}
+
+export async function createSeparationJob(userId: string, projectId: string, model: SeparationModel) {
+  await getProject(userId, projectId);
+  const sourceObjectKey = await getSourceObjectKey(userId, projectId);
+
+  return createQueuedJob({
+    userId,
+    projectId,
+    type: "separate",
+    idempotencyKey: `separate:${projectId}:${model}`,
+    inputJson: { model, sourceObjectKey },
+    enqueue: (jobId) => enqueueSeparation({ jobId, projectId, userId, sourceObjectKey, model }),
+    enqueueErrorMessage: "Unable to enqueue separation job."
+  });
+}
+
+export async function createTranscriptionJob(userId: string, projectId: string) {
+  const sourceObjectKey = await getSourceObjectKey(userId, projectId);
+  const vocalsObjectKey = await getVocalsObjectKey(userId, projectId);
+
+  return createQueuedJob({
+    userId,
+    projectId,
+    type: "transcribe_lyrics",
+    idempotencyKey: `transcribe_lyrics:${projectId}`,
+    inputJson: { sourceObjectKey, vocalsObjectKey },
+    enqueue: (jobId) =>
+      enqueueTranscription({ jobId, projectId, userId, sourceObjectKey, vocalsObjectKey }),
+    enqueueErrorMessage: "Unable to enqueue lyrics transcription job."
+  });
 }

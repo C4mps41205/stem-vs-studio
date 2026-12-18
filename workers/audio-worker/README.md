@@ -1,12 +1,12 @@
 ﻿# Audio Worker
 
-BullMQ-based audio separation worker for Stem VS Studio. The Node.js worker consumes separation jobs from Redis, owns job and track state in Postgres, and calls the internal audio-processor HTTP service for Python/Spleeter processing.
+BullMQ-based audio worker for Stem VS Studio. The Node.js worker consumes audio jobs from Redis, owns job state in Postgres, and calls the internal audio-processor HTTP service for Python processing (Spleeter separation and faster-whisper lyrics transcription).
 
 ## Contract
 
 - Queue name: `audio`
-- Job name: `separate`
-- Job payload:
+- Job names: `separate`, `transcribe_lyrics`
+- Separation payload:
 
 ```json
 {
@@ -18,10 +18,24 @@ BullMQ-based audio separation worker for Stem VS Studio. The Node.js worker cons
 }
 ```
 
-- Processor endpoint: `POST http://audio-processor:8000/v1/jobs/separate`
-- The endpoint is not published to the host and requires the shared `PROCESSOR_API_TOKEN`.
+- Lyrics transcription payload:
+
+```json
+{
+  "jobId": "uuid",
+  "projectId": "uuid",
+  "userId": "uuid",
+  "sourceObjectKey": "users/{userId}/projects/{projectId}/source/{fileName}",
+  "vocalsObjectKey": "users/{userId}/projects/{projectId}/stems/{jobId}/vocals.wav | null"
+}
+```
+
+- Processor endpoints: `POST http://audio-processor:8000/v1/jobs/separate` and `POST http://audio-processor:8000/v1/jobs/transcribe`
+- The endpoints are not published to the host and require the shared `PROCESSOR_API_TOKEN`.
 
 ## Processing Flow
+
+### Separation (`separate`)
 
 1. Node worker consumes a BullMQ `audio`/`separate` job.
 2. Node validates the job/project/source relationship and marks the job `running` and project `processing` in Postgres.
@@ -30,6 +44,14 @@ BullMQ-based audio separation worker for Stem VS Studio. The Node.js worker cons
 5. Node validates the returned stems and atomically upserts `file_objects` and `tracks`, then marks the job `succeeded` and project `ready`.
 6. BullMQ retries transient failures three times with exponential backoff. The Node worker marks the job and project `failed` after a permanent error or exhausted retries.
 7. Stem keys are deterministic per job, so a retry safely overwrites the same objects instead of creating duplicates.
+
+### Lyrics transcription (`transcribe_lyrics`)
+
+1. Node consumes the job and validates in one transaction that the job, project, uploaded source file, and (when present) vocals stem all match the payload.
+2. Node marks the job `running` and calls the processor with the same payload.
+3. The processor downloads the vocals stem when provided (otherwise the source mix), runs faster-whisper on CPU with int8 quantization, and returns `{ language, segments: [{ startMs, endMs, text }], text }`.
+4. Node validates the response and upserts `project_lyrics` (`content`, `language`, `source='ai'`, `segments_json`) in the same transaction that marks the job `succeeded`. The upsert is idempotent, so retries overwrite the same row.
+5. Transcription failures do not change the project's separation status; the job is marked `failed` after a permanent error or exhausted retries.
 
 ## Environment Variables
 

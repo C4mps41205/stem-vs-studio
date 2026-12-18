@@ -11,7 +11,14 @@ from unittest.mock import patch
 
 from src.audio import StemOutput, convert_stem_to_pcm16, run_spleeter
 from src.config import Config
-from src.process_job import JobProcessingError, parse_payload, process, stem_output_key
+from src.process_job import (
+    JobProcessingError,
+    parse_payload,
+    parse_transcription_payload,
+    process,
+    process_transcription,
+    stem_output_key,
+)
 
 
 PAYLOAD = {
@@ -20,6 +27,23 @@ PAYLOAD = {
     "userId": "00000000-0000-0000-0000-000000000003",
     "sourceObjectKey": "users/source/source.wav",
     "model": "2stems",
+}
+
+TRANSCRIBE_PAYLOAD = {
+    "jobId": "00000000-0000-0000-0000-000000000001",
+    "projectId": "00000000-0000-0000-0000-000000000002",
+    "userId": "00000000-0000-0000-0000-000000000003",
+    "sourceObjectKey": "users/00000000-0000-0000-0000-000000000003/uploads/source.wav",
+    "vocalsObjectKey": "users/00000000-0000-0000-0000-000000000003/projects/00000000-0000-0000-0000-000000000002/stems/job/vocals.wav",
+}
+
+TRANSCRIPTION_OUTPUT = {
+    "language": "en",
+    "segments": [
+        {"startMs": 0, "endMs": 1000, "text": "hello"},
+        {"startMs": 1000, "endMs": 2000, "text": "world"},
+    ],
+    "text": "hello\nworld",
 }
 
 
@@ -263,6 +287,112 @@ class ProcessJobTests(unittest.TestCase):
                         model="2stems",
                         timeout_seconds=1,
                     )
+
+    def test_transcription_payload_validates_ids_and_optional_vocals(self) -> None:
+        self.assertEqual(
+            parse_transcription_payload(json.dumps(TRANSCRIBE_PAYLOAD)), TRANSCRIBE_PAYLOAD
+        )
+
+        without_vocals = {
+            key: value for key, value in TRANSCRIBE_PAYLOAD.items() if key != "vocalsObjectKey"
+        }
+        self.assertIsNone(
+            parse_transcription_payload(json.dumps(without_vocals))["vocalsObjectKey"]
+        )
+
+        with self.assertRaises(JobProcessingError):
+            parse_transcription_payload(json.dumps({**TRANSCRIBE_PAYLOAD, "jobId": "not-a-uuid"}))
+        with self.assertRaises(JobProcessingError):
+            parse_transcription_payload(
+                json.dumps({**TRANSCRIBE_PAYLOAD, "vocalsObjectKey": "users/other/vocals.wav"})
+            )
+        with self.assertRaises(JobProcessingError):
+            parse_transcription_payload(
+                json.dumps({**TRANSCRIBE_PAYLOAD, "vocalsObjectKey": 123})
+            )
+
+    def test_process_transcription_prefers_the_vocals_stem(self) -> None:
+        config = Config(
+            s3_endpoint="http://silo:9000",
+            s3_region="us-east-1",
+            s3_bucket="stem-vs-studio",
+            s3_access_key_id="access",
+            s3_secret_access_key="secret",
+            s3_force_path_style=True,
+            process_timeout_seconds=900,
+            whisper_model_size="base",
+            whisper_model_dir="/models/whisper",
+        )
+        with (
+            patch("src.process_job.load_config", return_value=config),
+            patch("src.process_job.download_to_path", return_value=8) as download,
+            patch("src.process_job.transcribe_audio", return_value=TRANSCRIPTION_OUTPUT) as transcribe,
+        ):
+            result = process_transcription(TRANSCRIBE_PAYLOAD)
+
+        self.assertEqual(result, TRANSCRIPTION_OUTPUT)
+        self.assertEqual(
+            download.call_args.kwargs["object_key"], TRANSCRIBE_PAYLOAD["vocalsObjectKey"]
+        )
+        self.assertEqual(transcribe.call_args.kwargs["model_size"], "base")
+        self.assertEqual(transcribe.call_args.kwargs["model_dir"], "/models/whisper")
+        self.assertEqual(transcribe.call_args.kwargs["timeout_seconds"], 900)
+
+    def test_process_transcription_falls_back_to_the_source(self) -> None:
+        config = Config(
+            s3_endpoint="http://silo:9000",
+            s3_region="us-east-1",
+            s3_bucket="stem-vs-studio",
+            s3_access_key_id="access",
+            s3_secret_access_key="secret",
+            s3_force_path_style=True,
+            process_timeout_seconds=900,
+        )
+        payload = {key: value for key, value in TRANSCRIBE_PAYLOAD.items() if key != "vocalsObjectKey"}
+        with (
+            patch("src.process_job.load_config", return_value=config),
+            patch("src.process_job.download_to_path", return_value=8) as download,
+            patch("src.process_job.transcribe_audio", return_value=TRANSCRIPTION_OUTPUT),
+        ):
+            process_transcription(payload)
+
+        self.assertEqual(download.call_args.kwargs["object_key"], payload["sourceObjectKey"])
+
+    def test_process_transcription_reports_empty_downloads_and_timeouts(self) -> None:
+        config = Config(
+            s3_endpoint="http://silo:9000",
+            s3_region="us-east-1",
+            s3_bucket="stem-vs-studio",
+            s3_access_key_id="access",
+            s3_secret_access_key="secret",
+            s3_force_path_style=True,
+            process_timeout_seconds=900,
+        )
+        with (
+            patch("src.process_job.load_config", return_value=config),
+            patch("src.process_job.download_to_path", return_value=0),
+        ):
+            with self.assertRaises(JobProcessingError) as caught:
+                process_transcription(TRANSCRIBE_PAYLOAD)
+        self.assertEqual(caught.exception.code, "source_download_failed")
+
+        with (
+            patch("src.process_job.load_config", return_value=config),
+            patch("src.process_job.download_to_path", return_value=8),
+            patch("src.process_job.transcribe_audio", side_effect=TimeoutError("too slow")),
+        ):
+            with self.assertRaises(JobProcessingError) as caught:
+                process_transcription(TRANSCRIBE_PAYLOAD)
+        self.assertEqual(caught.exception.code, "processing_timeout")
+
+        with (
+            patch("src.process_job.load_config", return_value=config),
+            patch("src.process_job.download_to_path", return_value=8),
+            patch("src.process_job.transcribe_audio", side_effect=RuntimeError("model boom")),
+        ):
+            with self.assertRaises(JobProcessingError) as caught:
+                process_transcription(TRANSCRIBE_PAYLOAD)
+        self.assertEqual(caught.exception.code, "transcription_failed")
 
     def test_spleeter_logs_successful_stem_generation(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
