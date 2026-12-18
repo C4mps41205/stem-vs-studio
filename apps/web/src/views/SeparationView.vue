@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
 import { useRouter } from "vue-router";
+import AppShell from "../components/shell/AppShell.vue";
 import BaseButton from "../components/ui/BaseButton.vue";
-import BaseCard from "../components/ui/BaseCard.vue";
 import BaseInput from "../components/ui/BaseInput.vue";
 import StatusBadge from "../components/ui/StatusBadge.vue";
 import { ApiError } from "../services/api";
@@ -324,96 +324,93 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="min-h-screen bg-canvas px-5 py-8 text-primary sm:px-8 sm:py-12">
-    <div class="mx-auto max-w-3xl">
-      <RouterLink class="text-sm font-medium text-accent underline-offset-4 hover:underline" :to="{ name: 'library' }">
-        Back to library
-      </RouterLink>
-
-      <header class="mt-8">
-        <p class="text-xs font-semibold uppercase tracking-widest text-accent">New separation</p>
-        <h1 class="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Separate a song into stems</h1>
-        <p class="mt-3 max-w-2xl text-sm leading-6 text-muted">
-          Upload one audio file, choose a Spleeter model, and follow the real job status from the API.
-        </p>
-      </header>
-
-      <BaseCard class="mt-8 p-5 sm:p-8">
-        <div
-          class="rounded-2xl border border-dashed p-6 text-center transition-colors sm:p-10"
-          :class="dragging ? 'border-accent bg-accent/10' : 'border-line bg-canvas'"
-          @dragenter.prevent="dragging = true"
-          @dragover.prevent="dragging = true"
-          @dragleave.prevent="dragging = false"
-          @drop.prevent="onDrop"
-        >
-          <input
-            id="audio-file"
-            class="sr-only"
-            :disabled="busy"
-            type="file"
-            :accept="AUDIO_FILE_EXTENSIONS.join(',')"
-            @change="onFileChange"
-          />
-          <label for="audio-file" class="block cursor-pointer rounded-xl focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-accent">
-            <span class="mx-auto flex size-12 items-center justify-center rounded-xl bg-panel-raised text-accent">
-              <svg aria-hidden="true" class="size-6" fill="none" viewBox="0 0 24 24">
-                <path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" />
-              </svg>
-            </span>
-            <span class="mt-4 block font-semibold">{{ selectedFile ? "Choose a different file" : "Drop a song here or browse" }}</span>
-            <span class="mt-2 block text-sm text-muted">{{ acceptedExtensions.toUpperCase() }} audio · up to {{ maxFileSizeLabel }}</span>
-          </label>
-          <p v-if="selectedFile" class="mt-4 break-all text-sm text-primary">
-            {{ selectedFile.name }} · {{ (selectedFile.size / (1024 * 1024)).toFixed(1) }} MB
+  <AppShell active="separation">
+    <div class="mx-auto w-full max-w-7xl px-4 py-6 sm:px-8 sm:py-8">
+      <header class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div class="min-w-0">
+          <p class="text-xs font-semibold uppercase tracking-widest text-accent">New separation</p>
+          <h1 class="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Separate a song into stems</h1>
+          <p class="mt-2 max-w-2xl text-sm leading-6 text-muted">
+            Upload one audio file, choose a Spleeter model, and follow the real job status from the API.
           </p>
         </div>
+        <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Separation model">
+          <button
+            v-for="model in SEPARATION_MODELS"
+            :key="model.value"
+            :aria-pressed="selectedModel === model.value"
+            :disabled="busy"
+            :title="model.description"
+            class="min-h-10 rounded-lg border px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+            :class="selectedModel === model.value ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-accent/50 hover:text-primary'"
+            type="button"
+            @click="selectedModel = model.value"
+          >
+            {{ model.label }}
+          </button>
+        </div>
+      </header>
 
-        <form class="mt-7 grid gap-6" @submit.prevent="startSeparation">
-          <BaseInput
-            id="project-name"
-            v-model="projectName"
-            :disabled="busy || Boolean(projectId)"
-            label="Project name"
-            :max-length="120"
-            name="projectName"
-            required
-          />
+      <form id="separation-form" class="mt-6 space-y-6" @submit.prevent="startSeparation">
+        <div class="rounded-2xl border border-line bg-panel p-5 sm:p-8">
+          <div
+            class="rounded-2xl border border-dashed p-6 text-center transition-colors sm:p-12"
+            :class="dragging ? 'border-accent bg-accent/10' : 'border-line bg-canvas'"
+            @dragenter.prevent="dragging = true"
+            @dragover.prevent="dragging = true"
+            @dragleave.prevent="dragging = false"
+            @drop.prevent="onDrop"
+          >
+            <input
+              id="audio-file"
+              class="sr-only"
+              :disabled="busy"
+              type="file"
+              :accept="AUDIO_FILE_EXTENSIONS.join(',')"
+              @change="onFileChange"
+            />
+            <label for="audio-file" class="block cursor-pointer rounded-xl focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-accent">
+              <span class="mx-auto flex size-14 items-center justify-center rounded-2xl bg-panel-raised text-accent">
+                <svg aria-hidden="true" class="size-7" fill="none" viewBox="0 0 24 24">
+                  <path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" />
+                </svg>
+              </span>
+              <span class="mt-4 block font-semibold">{{ selectedFile ? "Choose a different file" : "Drop a song here or browse" }}</span>
+              <span class="mt-2 block text-sm text-muted">{{ acceptedExtensions.toUpperCase() }} audio · up to {{ maxFileSizeLabel }}</span>
+              <span class="mt-5 inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-5 text-sm font-semibold text-canvas">
+                Choose an audio file
+              </span>
+            </label>
+            <p v-if="selectedFile" class="mt-4 break-all text-sm text-primary">
+              {{ selectedFile.name }} · {{ (selectedFile.size / (1024 * 1024)).toFixed(1) }} MB
+            </p>
+          </div>
 
-          <fieldset>
-            <legend class="text-sm font-medium text-primary">Separation model</legend>
-            <div class="mt-3 grid gap-3 sm:grid-cols-3">
-              <label
-                v-for="model in SEPARATION_MODELS"
-                :key="model.value"
-                class="cursor-pointer rounded-xl border p-4 transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent"
-                :class="selectedModel === model.value ? 'border-accent bg-accent/10' : 'border-line bg-canvas hover:border-accent/50'"
-              >
-                <input
-                  v-model="selectedModel"
-                  class="sr-only"
-                  type="radio"
-                  name="separationModel"
-                  :value="model.value"
-                  :disabled="busy"
-                />
-                <span class="flex items-center justify-between gap-2 font-semibold">
-                  {{ model.label }}
-                  <span aria-hidden="true" class="size-2 rounded-full" :class="selectedModel === model.value ? 'bg-accent' : 'bg-line'" />
-                </span>
-                <span class="mt-2 block text-xs leading-5 text-muted">{{ model.description }}</span>
-              </label>
+          <div class="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+            <BaseInput
+              id="project-name"
+              v-model="projectName"
+              :disabled="busy || Boolean(projectId)"
+              label="Project name"
+              :max-length="120"
+              name="projectName"
+              required
+            />
+            <div class="rounded-xl border border-line bg-canvas p-4">
+              <p class="text-xs font-semibold uppercase tracking-widest text-muted">Selected model</p>
+              <p class="mt-2 font-semibold text-primary">{{ modelDetails.label }}</p>
+              <p class="mt-2 text-sm leading-6 text-muted">{{ modelDetails.description }}</p>
             </div>
-          </fieldset>
+          </div>
 
-          <p v-if="error" class="rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-3 text-sm leading-6 text-rose-200" role="alert">
+          <p v-if="error" class="mt-5 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-3 text-sm leading-6 text-rose-200" role="alert">
             {{ error }}
           </p>
 
           <section
             v-if="stage !== 'idle'"
             aria-live="polite"
-            class="rounded-xl border border-line bg-canvas p-4"
+            class="mt-5 rounded-xl border border-line bg-canvas p-4"
           >
             <div class="flex flex-wrap items-center justify-between gap-3">
               <StatusBadge :status="badgeStatus" :label="badgeLabel" />
@@ -424,36 +421,42 @@ onBeforeUnmount(() => {
               {{ job.errorMessage }}
             </p>
           </section>
-
-          <div class="flex flex-wrap gap-3">
-            <BaseButton
-              :disabled="busy || !selectedFile"
-              type="submit"
-              variant="primary"
-            >
-              {{ busy ? "Working..." : projectId ? "Retry separation" : stage === "error" ? "Retry this step" : "Upload and separate" }}
-            </BaseButton>
-            <BaseButton
-              v-if="stage === 'poll_error' && job"
-              :disabled="busy"
-              type="button"
-              variant="secondary"
-              @click="retryStatusCheck"
-            >
-              Retry status check
-            </BaseButton>
-            <BaseButton
-              v-if="uploadTicket && !sourceFileId && !projectId && stage === 'error'"
-              :disabled="busy"
-              type="button"
-              variant="secondary"
-              @click="restartUpload"
-            >
-              Start a fresh upload
-            </BaseButton>
-          </div>
-        </form>
-      </BaseCard>
+        </div>
+      </form>
     </div>
-  </main>
+
+    <template #action-bar>
+      <div class="mr-auto flex flex-wrap items-center gap-2">
+        <BaseButton
+          v-if="stage === 'poll_error' && job"
+          :disabled="busy"
+          type="button"
+          variant="secondary"
+          @click="retryStatusCheck"
+        >
+          Retry status check
+        </BaseButton>
+        <BaseButton
+          v-if="uploadTicket && !sourceFileId && !projectId && stage === 'error'"
+          :disabled="busy"
+          type="button"
+          variant="secondary"
+          @click="restartUpload"
+        >
+          Start a fresh upload
+        </BaseButton>
+      </div>
+      <BaseButton
+        :disabled="busy || !selectedFile"
+        form="separation-form"
+        type="submit"
+        variant="primary"
+      >
+        {{ busy ? "Working..." : projectId ? "Retry separation" : stage === "error" ? "Retry this step" : "Upload and separate" }}
+        <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
+          <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
+        </svg>
+      </BaseButton>
+    </template>
+  </AppShell>
 </template>
