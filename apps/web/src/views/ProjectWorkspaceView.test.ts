@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("vue-router", () => ({
   useRoute: () => mocks.route,
+  useRouter: () => ({ replace: vi.fn() }),
   RouterLink: {
     props: ["to"],
     template: "<a><slot /></a>"
@@ -105,5 +106,12 @@ describe("project workspace timeline navigation", () => {
     await viewport.trigger("scroll");
     await nextTick();
     expect((wrapper.get('button[aria-label="Scroll timeline left"]').element as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("mutes the original mix by default when separated stems are available", async () => {
+    const wrapper = mount(ProjectWorkspaceView);
+    await flushPromises();
+
+    expect(wrapper.get('button[aria-label="Unmute Original mix"]').attributes("aria-pressed")).toBe("true");
   });
 });

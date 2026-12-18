@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
+import AppShell from "../components/shell/AppShell.vue";
 import AudioTrackRow from "../components/workspace/AudioTrackRow.vue";
 import PlaybackTransport from "../components/workspace/PlaybackTransport.vue";
 import BaseButton from "../components/ui/BaseButton.vue";
@@ -8,11 +9,11 @@ import StatusBadge from "../components/ui/StatusBadge.vue";
 import { ApiError, errorMessage } from "../services/api";
 import { downloadAudioFile, getFileMediaUrl, getFileWaveform } from "../services/audio-media";
 import { createSynchronizedPlayback, type TrackPlaybackControls } from "../services/audio-playback";
+import { createMetronome } from "../services/metronome";
 import { getProjectDetails, type ProjectDetails } from "../services/projects";
 import {
   getSeparationJob,
   listProjectSeparationJobs,
-  SEPARATION_MODELS,
   type SeparationJob
 } from "../services/separation";
 import { createWorkspaceTracks, type WorkspaceTrack } from "../services/workspace";
@@ -29,13 +30,65 @@ const downloadingTrackId = ref<string | null>(null);
 const timelineViewport = ref<HTMLElement | null>(null);
 const timelineScroll = ref({ canScrollLeft: false, canScrollRight: false });
 const playback = createSynchronizedPlayback();
+const metronome = createMetronome();
+const objectUrls = new Map<string, string>();
+let metronomeTrackId: string | null = null;
 let requestVersion = 0;
 let requestController: AbortController | null = null;
 let timelineResizeObserver: ResizeObserver | null = null;
 
-const modelLabel = computed(
-  () => SEPARATION_MODELS.find((model) => model.value === currentJob.value?.model)?.label ?? null
-);
+const zoom = ref(1);
+const loopEnabled = ref(false);
+const loopStart = ref(0);
+const loopEnd = ref(0);
+const dragSelection = ref<{ start: number; end: number } | null>(null);
+const rulerDragStart = ref<number | null>(null);
+const bpm = ref(120);
+const timeSignature = ref("4/4");
+const pitchOffset = ref(0);
+const keyNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+type GridUnit = "beats" | "seconds";
+type GridMark = { fraction: number; major: boolean; label: string | null };
+
+const GRID_UNIT_STORAGE_KEY = "svs.gridUnit";
+const SNAP_STORAGE_KEY = "svs.snap";
+
+function readStoredGridUnit(): GridUnit {
+  try {
+    return localStorage.getItem(GRID_UNIT_STORAGE_KEY) === "seconds" ? "seconds" : "beats";
+  } catch {
+    return "beats";
+  }
+}
+
+function readStoredSnap(): boolean {
+  try {
+    return localStorage.getItem(SNAP_STORAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+const gridUnit = ref<GridUnit>(readStoredGridUnit());
+const snapEnabled = ref<boolean>(readStoredSnap());
+
+watch(gridUnit, (value) => {
+  try {
+    localStorage.setItem(GRID_UNIT_STORAGE_KEY, value);
+  } catch {
+    /* storage unavailable */
+  }
+});
+
+watch(snapEnabled, (value) => {
+  try {
+    localStorage.setItem(SNAP_STORAGE_KEY, String(value));
+  } catch {
+    /* storage unavailable */
+  }
+});
+
 const isProcessing = computed(
   () => currentJob.value?.status === "queued" || currentJob.value?.status === "running" || project.value?.status === "processing"
 );
@@ -49,6 +102,107 @@ const workspaceNotice = computed(() => {
   }
   return "";
 });
+
+const selectedTrack = computed(
+  () => workspaceTracks.value.find((track) => track.id === selectedTrackId.value) ?? null
+);
+const timelineWidthPx = computed(() => Math.round(864 * zoom.value));
+const rulerProgress = computed(() => {
+  const total = playback.duration.value;
+  return total > 0 ? Math.min(1, Math.max(0, playback.currentTime.value / total)) : 0;
+});
+const keyLabel = computed(() => keyNames[((pitchOffset.value % 12) + 12) % 12]);
+const loopSelection = computed(() => {
+  const total = playback.duration.value;
+  if (!loopEnabled.value || total <= 0 || loopEnd.value <= loopStart.value) return null;
+  return { start: loopStart.value / total, end: loopEnd.value / total };
+});
+
+const globalSelection = computed(() => {
+  if (dragSelection.value) {
+    const start = Math.min(dragSelection.value.start, dragSelection.value.end);
+    const end = Math.max(dragSelection.value.start, dragSelection.value.end);
+    return end > start ? { start, end } : null;
+  }
+  return loopSelection.value;
+});
+
+const beatsPerBar = computed(() => {
+  const numerator = Number(timeSignature.value.split("/")[0]);
+  return Number.isFinite(numerator) && numerator > 0 ? numerator : 4;
+});
+
+const effectiveBpm = computed(() => (Number.isFinite(bpm.value) && bpm.value > 0 ? bpm.value : 120));
+
+function formatClock(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+const gridMarks = computed<GridMark[]>(() => {
+  const total = playback.duration.value;
+  if (total <= 0) return [];
+  const pxPerSecond = timelineWidthPx.value / total;
+  const marks: GridMark[] = [];
+
+  if (gridUnit.value === "beats") {
+    const beatSeconds = 60 / effectiveBpm.value;
+    const barSeconds = beatSeconds * beatsPerBar.value;
+    const pxPerBeat = beatSeconds * pxPerSecond;
+    const pxPerBar = barSeconds * pxPerSecond;
+    const labelSteps = [1, 2, 4, 8, 16, 32];
+    const labelStep = labelSteps.find((step) => pxPerBar * step >= 64) ?? 32;
+    const showBeats = pxPerBeat >= 14;
+    const totalBars = Math.ceil(total / barSeconds);
+    for (let bar = 0; bar <= totalBars; bar += 1) {
+      const time = bar * barSeconds;
+      if (time > total + 1e-6) break;
+      marks.push({
+        fraction: Math.min(1, time / total),
+        major: true,
+        label: bar % labelStep === 0 ? String(bar + 1) : null
+      });
+      if (showBeats) {
+        for (let beat = 1; beat < beatsPerBar.value; beat += 1) {
+          const beatTime = time + beat * beatSeconds;
+          if (beatTime > total) break;
+          marks.push({ fraction: beatTime / total, major: false, label: null });
+        }
+      }
+    }
+  } else {
+    const steps = [1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600];
+    const step = steps.find((value) => value * pxPerSecond >= 64) ?? 600;
+    const subStep = steps.find((value) => value * pxPerSecond >= 16) ?? step;
+    for (let time = 0; time <= total + 1e-6; time += subStep) {
+      const isLabel = Math.abs(time % step) < 1e-6;
+      marks.push({
+        fraction: Math.min(1, time / total),
+        major: isLabel,
+        label: isLabel ? formatClock(time) : null
+      });
+    }
+  }
+  return marks;
+});
+
+const snapStepSeconds = computed(() => {
+  const total = playback.duration.value;
+  if (total <= 0) return 0;
+  const pxPerSecond = timelineWidthPx.value / total;
+  if (gridUnit.value === "beats") {
+    const beatSeconds = 60 / effectiveBpm.value;
+    return beatSeconds * pxPerSecond >= 14 ? beatSeconds : beatSeconds * beatsPerBar.value;
+  }
+  const steps = [1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600];
+  return steps.find((value) => value * pxPerSecond >= 64) ?? 600;
+});
+
+function snapTime(value: number): number {
+  if (!snapEnabled.value || snapStepSeconds.value <= 0) return value;
+  const step = snapStepSeconds.value;
+  return Math.round(value / step) * step;
+}
 
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
@@ -98,8 +252,32 @@ function scrollTimeline(direction: -1 | 1) {
   });
 }
 
+function releaseObjectUrl(trackId: string) {
+  const url = objectUrls.get(trackId);
+  if (url) {
+    URL.revokeObjectURL(url);
+    objectUrls.delete(trackId);
+  }
+}
+
+function releaseAllObjectUrls() {
+  for (const url of objectUrls.values()) URL.revokeObjectURL(url);
+  objectUrls.clear();
+}
+
+async function preloadAudio(url: string, signal: AbortSignal): Promise<string> {
+  if (typeof fetch !== "function" || typeof URL.createObjectURL !== "function") return url;
+  const response = await fetch(url, { credentials: "omit", signal });
+  if (!response.ok) {
+    throw new ApiError(response.status, "audio_preload_failed", `Storage could not download this audio file (HTTP ${response.status}).`);
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
+
 async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, version: number) {
   if (!track.fileId) return;
+  const fileId = track.fileId;
   track.mediaState = "loading";
   track.mediaError = null;
   track.waveformState = "loading";
@@ -108,21 +286,28 @@ async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, versio
   playback.setTrackAvailable(track.id, false);
 
   const stillCurrent = () => !signal.aborted && version === requestVersion;
-  const mediaTask = getFileMediaUrl(track.fileId, signal).then(
-    (media) => {
+  const mediaTask = (async () => {
+    try {
+      const media = await getFileMediaUrl(fileId, signal);
       if (!stillCurrent()) return;
-      track.mediaUrl = media.url;
-      track.mediaState = "ready";
-      playback.setTrackAvailable(track.id, true);
-    },
-    (caught: unknown) => {
+      const playableUrl = await preloadAudio(media.url, signal);
+      if (!stillCurrent()) {
+        if (playableUrl !== media.url) URL.revokeObjectURL(playableUrl);
+        return;
+      }
+      if (playableUrl !== media.url) {
+        releaseObjectUrl(track.id);
+        objectUrls.set(track.id, playableUrl);
+      }
+      track.mediaUrl = playableUrl;
+    } catch (caught) {
       if (!stillCurrent() || isAbortError(caught)) return;
       track.mediaState = caught instanceof ApiError && caught.status === 404 ? "unavailable" : "error";
       track.mediaError = errorMessage(caught, "Audio could not be loaded.");
       playback.setTrackAvailable(track.id, false);
     }
-  );
-  const waveformTask = getFileWaveform(track.fileId, signal).then(
+  })();
+  const waveformTask = getFileWaveform(fileId, signal).then(
     (waveform) => {
       if (!stillCurrent()) return;
       track.waveform = waveform;
@@ -152,6 +337,7 @@ async function loadProject() {
   currentJob.value = null;
   workspaceTracks.value = [];
   selectedTrackId.value = null;
+  releaseAllObjectUrls();
   playback.configure([]);
 
   const projectId = route.params.projectId;
@@ -196,9 +382,32 @@ async function loadProject() {
     if (signal.aborted || version !== requestVersion) return;
     project.value = details;
     currentJob.value = selectedJob;
-    workspaceTracks.value = createWorkspaceTracks(details, selectedJob);
+    const baseTracks = createWorkspaceTracks(details, selectedJob);
+    const metronomeTrack: WorkspaceTrack = {
+      id: `metronome-${details.id}`,
+      fileId: null,
+      name: "Metronome",
+      kind: "metronome",
+      stemKind: null,
+      mediaUrl: null,
+      mediaState: "unavailable",
+      mediaError: null,
+      waveform: null,
+      waveformState: "unavailable",
+      waveformError: null,
+      downloadError: null
+    };
+    workspaceTracks.value = baseTracks.length
+      ? [baseTracks[0], metronomeTrack, ...baseTracks.slice(1)]
+      : [metronomeTrack];
+    metronomeTrackId = metronomeTrack.id;
     selectedTrackId.value = workspaceTracks.value[0]?.id ?? null;
     playback.configure(workspaceTracks.value.map((track) => track.id));
+    if (baseTracks.some((track) => track.kind === "stem")) {
+      playback.toggleMute(baseTracks[0].id);
+    }
+    await nextTick();
+    observeTimelineViewport();
     loadState.value = "ready";
 
     await nextTick();
@@ -219,12 +428,19 @@ function controlsFor(trackId: string): TrackPlaybackControls {
     available: false,
     muted: false,
     solo: false,
-    volume: 0.8
+    volume: 0.8,
+    pan: 0
   };
 }
 
 function setAudioElement(trackId: string, element: HTMLAudioElement | null) {
   playback.setAudioElement(trackId, element);
+}
+
+function handleTrackMediaReady(track: WorkspaceTrack) {
+  track.mediaState = "ready";
+  track.mediaError = null;
+  playback.setTrackAvailable(track.id, true);
 }
 
 function handleTrackFailure(track: WorkspaceTrack) {
@@ -257,6 +473,129 @@ function onTrackEnded(trackId: string) {
   if (playback.controls.value.find((control) => control.available)?.id === trackId) playback.pause();
 }
 
+function seekToFraction(fraction: number) {
+  const total = playback.duration.value;
+  if (total <= 0) return;
+  clearSelection();
+  const target = snapTime(fraction * total);
+  playback.seek(target);
+  metronome.resync(target);
+}
+
+function onTrackSeek(trackId: string, fraction: number) {
+  selectedTrackId.value = trackId;
+  seekToFraction(fraction);
+}
+
+function clearSelection() {
+  loopEnabled.value = false;
+  loopStart.value = 0;
+  loopEnd.value = 0;
+  dragSelection.value = null;
+}
+
+function beginSelection(fraction: number) {
+  dragSelection.value = { start: fraction, end: fraction };
+}
+
+function extendSelection(fraction: number) {
+  if (!dragSelection.value) return;
+  dragSelection.value = { start: dragSelection.value.start, end: fraction };
+}
+
+function commitSelection(start: number, end: number) {
+  const total = playback.duration.value;
+  dragSelection.value = null;
+  if (total <= 0) return;
+  loopStart.value = snapTime(start * total);
+  loopEnd.value = snapTime(end * total);
+  loopEnabled.value = loopEnd.value > loopStart.value;
+}
+
+function rulerFraction(event: PointerEvent): number {
+  const element = event.currentTarget as HTMLElement;
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0) return 0;
+  return Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+}
+
+function onRulerDown(event: PointerEvent) {
+  rulerDragStart.value = rulerFraction(event);
+  beginSelection(rulerDragStart.value);
+  (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+}
+
+function onRulerMove(event: PointerEvent) {
+  if (rulerDragStart.value == null) return;
+  extendSelection(rulerFraction(event));
+}
+
+function onRulerUp(event: PointerEvent) {
+  if (rulerDragStart.value == null) return;
+  const start = rulerDragStart.value;
+  const end = rulerFraction(event);
+  rulerDragStart.value = null;
+  if (Math.abs(end - start) > 0.01) {
+    commitSelection(Math.min(start, end), Math.max(start, end));
+  } else {
+    seekToFraction(start);
+  }
+}
+
+function seekBy(delta: number) {
+  playback.seek(playback.currentTime.value + delta);
+}
+
+function toggleLoop() {
+  if (!loopEnabled.value && loopEnd.value <= loopStart.value && playback.duration.value > 0) {
+    loopStart.value = 0;
+    loopEnd.value = playback.duration.value;
+  }
+  loopEnabled.value = !loopEnabled.value;
+}
+
+function clearLoop() {
+  loopEnabled.value = false;
+  loopStart.value = 0;
+  loopEnd.value = 0;
+}
+
+function changePitch(delta: number) {
+  pitchOffset.value = (pitchOffset.value + delta + 12) % 12;
+}
+
+function onDownloadCurrent() {
+  const track = selectedTrack.value;
+  if (track) void downloadTrack(track);
+}
+
+watch(
+  () => playback.currentTime.value,
+  (time) => {
+    if (!loopEnabled.value) return;
+    if (loopEnd.value > loopStart.value && time >= loopEnd.value) playback.seek(loopStart.value);
+  }
+);
+
+function metronomeConfig() {
+  const control = metronomeTrackId ? playback.getControl(metronomeTrackId) : undefined;
+  const soloActive = playback.controls.value.some((item) => item.available && item.solo);
+  return {
+    bpm: effectiveBpm.value,
+    beatsPerBar: beatsPerBar.value,
+    volume: control?.volume ?? 0.8,
+    muted: !control || control.muted || (soloActive && !control.solo)
+  };
+}
+
+watch(playback.isPlaying, (playing) => {
+  if (playing && metronomeTrackId) {
+    metronome.start(playback.currentTime.value, () => playback.currentTime.value, metronomeConfig);
+  } else {
+    metronome.stop();
+  }
+});
+
 watch(
   () => [route.params.projectId, route.query.jobId] as const,
   () => void loadProject(),
@@ -267,62 +606,151 @@ onBeforeUnmount(() => {
   requestVersion += 1;
   requestController?.abort();
   timelineResizeObserver?.disconnect();
+  metronome.stop();
+  releaseAllObjectUrls();
   playback.pause();
 });
 </script>
 
 <template>
-  <div class="min-h-screen bg-canvas text-primary">
-    <header class="border-b border-line bg-panel/70 px-4 py-4 sm:px-8">
-      <div class="mx-auto flex max-w-screen-2xl items-center justify-between gap-4">
-        <div class="flex min-w-0 items-center gap-3">
-          <RouterLink
-            aria-label="Back to project library"
-            class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent font-bold text-canvas no-underline"
-            :to="{ name: 'library' }"
-          >
-            SV
-          </RouterLink>
-          <div class="min-w-0">
-            <p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-accent">Stem VS Studio</p>
-            <p class="truncate text-sm font-medium text-muted">{{ project?.name || "Project workspace" }}</p>
+  <AppShell active="project" :collapsed-by-default="true">
+    <div class="flex min-h-full flex-col">
+      <div class="flex flex-col gap-2 border-b border-line px-3 py-2 sm:px-5">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex min-w-0 items-center gap-2">
+            <BaseButton :to="'/separate'" variant="primary">Separate Stems</BaseButton>
+            <BaseButton
+              aria-label="Reload project"
+              :disabled="loadState === 'loading'"
+              title="Reload project"
+              type="button"
+              variant="secondary"
+              @click="loadProject"
+            >
+              <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
+                <path d="M20 11a8 8 0 1 0-2.34 5.66M20 5v6h-6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" />
+              </svg>
+            </BaseButton>
+            <p class="ml-1 hidden min-w-0 items-center gap-2 text-xs text-muted sm:flex">
+              <span class="truncate font-medium text-primary">{{ project?.name || "Project" }}</span>
+              <StatusBadge v-if="project" :status="project.status" />
+            </p>
+          </div>
+          <div class="flex min-w-0 flex-1 items-center gap-2 lg:justify-end">
+            <div
+              aria-label="Time ruler"
+              class="relative h-7 min-w-0 flex-1 overflow-hidden rounded-md border border-line bg-panel-raised/40 lg:max-w-xl"
+              role="group"
+            >
+              <span
+                v-for="(mark, index) in gridMarks"
+                :key="index"
+                class="absolute top-0 flex h-full items-center border-l pl-1 text-[9px] tabular-nums text-muted"
+                :class="mark.major ? 'border-line/70' : 'border-line/30'"
+                :style="{ left: `${mark.fraction * 100}%` }"
+              >
+                {{ mark.label ?? "" }}
+              </span>
+              <span aria-hidden="true" class="absolute inset-y-0 w-px bg-accent-strong" :style="{ left: `${rulerProgress * 100}%` }" />
+            </div>
+            <details class="relative shrink-0">
+              <summary
+                aria-label="Timeline settings"
+                class="flex size-8 cursor-pointer list-none items-center justify-center rounded-md border border-line text-muted hover:text-primary [&::-webkit-details-marker]:hidden"
+              >
+                <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
+                  <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" stroke="currentColor" stroke-width="1.5" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" />
+                </svg>
+              </summary>
+              <div class="absolute right-0 top-full z-20 mt-1 w-56 rounded-lg border border-line bg-panel p-1 text-xs">
+                <p class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Grid units</p>
+                <button
+                  class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted hover:bg-panel-raised hover:text-primary"
+                  type="button"
+                  @click="gridUnit = 'beats'"
+                >
+                  <span class="w-3 text-accent">{{ gridUnit === "beats" ? "✓" : "" }}</span>
+                  Beats and measures
+                </button>
+                <button
+                  class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted hover:bg-panel-raised hover:text-primary"
+                  type="button"
+                  @click="gridUnit = 'seconds'"
+                >
+                  <span class="w-3 text-accent">{{ gridUnit === "seconds" ? "✓" : "" }}</span>
+                  Minutes and seconds
+                </button>
+                <label class="mt-1 flex items-center gap-2 border-t border-line px-2 py-1.5 text-muted">
+                  <input v-model="snapEnabled" class="accent-accent" type="checkbox" />
+                  Snap to grid
+                </label>
+                <div class="mt-1 grid gap-1 border-t border-line px-2 py-1.5 text-muted">
+                  <label class="flex items-center justify-between gap-2">
+                    <span>BPM</span>
+                    <input v-model.number="bpm" class="w-16 rounded border border-line bg-canvas px-1 text-right text-primary" max="240" min="40" type="number" />
+                  </label>
+                  <label class="flex items-center justify-between gap-2">
+                    <span>Time sig.</span>
+                    <input v-model="timeSignature" class="w-16 rounded border border-line bg-canvas px-1 text-right text-primary" />
+                  </label>
+                </div>
+                <button
+                  class="mt-1 block w-full rounded border-t border-line px-2 py-1.5 text-left text-muted hover:bg-panel-raised hover:text-primary"
+                  type="button"
+                  @click="zoom = 1"
+                >
+                  Reset zoom
+                </button>
+                <button
+                  class="block w-full rounded px-2 py-1.5 text-left text-muted hover:bg-panel-raised hover:text-primary disabled:opacity-40"
+                  :disabled="loopEnd <= loopStart"
+                  type="button"
+                  @click="clearLoop"
+                >
+                  Clear loop
+                </button>
+              </div>
+            </details>
+            <button
+              aria-label="Zoom out"
+              class="flex size-8 items-center justify-center rounded-md border border-line text-muted hover:text-primary disabled:opacity-40"
+              :disabled="zoom <= 1"
+              type="button"
+              @click="zoom = Math.max(1, zoom - 0.5)"
+            >
+              −
+            </button>
+            <button
+              aria-label="Zoom in"
+              class="flex size-8 items-center justify-center rounded-md border border-line text-muted hover:text-primary disabled:opacity-40"
+              :disabled="zoom >= 4"
+              type="button"
+              @click="zoom = Math.min(4, zoom + 0.5)"
+            >
+              +
+            </button>
           </div>
         </div>
-        <RouterLink
-          class="min-h-11 rounded-lg border border-line px-4 py-3 text-sm font-semibold text-muted no-underline transition-colors hover:border-accent/50 hover:text-primary"
-          :to="{ name: 'library' }"
-        >
-          Back to library
-        </RouterLink>
+        <p v-if="modelNotice" class="rounded-lg border border-amber-300/20 bg-amber-200/5 px-3 py-2 text-xs text-amber-100" role="status">
+          {{ modelNotice }}
+        </p>
+        <p v-if="workspaceNotice" class="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted" role="status">
+          {{ workspaceNotice }}
+        </p>
       </div>
-    </header>
 
-    <main class="mx-auto w-full max-w-screen-2xl px-4 pb-32 pt-7 sm:px-8 sm:pt-10">
-      <section v-if="loadState === 'loading'" aria-live="polite" class="rounded-2xl border border-line bg-panel p-6">
+      <section v-if="loadState === 'loading'" aria-live="polite" class="m-3 rounded-2xl border border-line bg-panel p-6">
         <StatusBadge label="Loading project" status="running" />
         <p class="mt-4 text-sm text-muted">Project details and audio tracks are loading.</p>
       </section>
 
-      <section v-else-if="loadState === 'error'" class="rounded-2xl border border-line bg-panel p-6 sm:p-8">
+      <section v-else-if="loadState === 'error'" class="m-3 rounded-2xl border border-line bg-panel p-6 sm:p-8">
         <p class="text-sm text-rose-200" role="alert">{{ projectError }}</p>
         <BaseButton class="mt-5" type="button" variant="secondary" @click="loadProject">Try again</BaseButton>
       </section>
 
       <template v-else-if="project">
-        <header class="flex flex-col gap-5 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
-          <div class="min-w-0">
-            <p class="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Spleeter playback workspace</p>
-            <h1 class="mt-3 break-words text-3xl font-semibold tracking-tight sm:text-4xl">{{ project.name }}</h1>
-            <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
-              <span>{{ modelLabel ? `Spleeter ${modelLabel}` : "Original mix" }}</span>
-              <span>Created {{ new Date(project.createdAt).toLocaleDateString("en") }}</span>
-            </div>
-          </div>
-          <div class="flex shrink-0 items-center gap-3">
-            <StatusBadge :status="project.status" />
-            <BaseButton :to="'/separate'" variant="primary">Separate another song</BaseButton>
-          </div>
-        </header>
 
         <p v-if="modelNotice" class="mt-5 rounded-xl border border-amber-300/20 bg-amber-200/5 px-4 py-3 text-sm text-amber-100" role="status">
           {{ modelNotice }}
@@ -331,73 +759,85 @@ onBeforeUnmount(() => {
           {{ workspaceNotice }}
         </p>
 
-        <section aria-label="Audio tracks" class="mt-6 overflow-hidden rounded-2xl border border-line bg-panel shadow-xl shadow-black/10">
-          <div class="flex flex-col gap-3 border-b border-line bg-panel-raised/60 px-4 py-4 sm:px-5">
-            <div>
-              <p class="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Multitrack session</p>
-              <h2 class="mt-1 text-base font-semibold">Aligned audio</h2>
-            </div>
-            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p class="text-xs text-muted">{{ workspaceTracks.length }} {{ workspaceTracks.length === 1 ? "track" : "tracks" }} · source and available stems</p>
-              <div v-if="timelineScroll.canScrollLeft || timelineScroll.canScrollRight" class="flex items-center gap-2 self-end sm:self-auto">
-                <span class="mr-1 text-xs text-muted">Move timeline</span>
-                <button
-                  aria-label="Scroll timeline left"
-                  class="flex size-10 items-center justify-center rounded-lg border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40"
-                  :disabled="!timelineScroll.canScrollLeft"
-                  type="button"
-                  @click="scrollTimeline(-1)"
-                >
-                  <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
-                    <path d="m14 6-6 6 6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
-                  </svg>
-                </button>
-                <button
-                  aria-label="Scroll timeline right"
-                  class="flex size-10 items-center justify-center rounded-lg border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40"
-                  :disabled="!timelineScroll.canScrollRight"
-                  type="button"
-                  @click="scrollTimeline(1)"
-                >
-                  <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
-                    <path d="m10 6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
-                  </svg>
-                </button>
-              </div>
-            </div>
+        <div class="flex items-center justify-between gap-2 px-3 pt-2 sm:px-5">
+          <p class="text-[11px] uppercase tracking-wider text-muted">
+            {{ workspaceTracks.length }} {{ workspaceTracks.length === 1 ? "track" : "tracks" }} · source, metronome and stems
+          </p>
+          <div v-if="timelineScroll.canScrollLeft || timelineScroll.canScrollRight" class="flex items-center gap-2">
+            <button
+              aria-label="Scroll timeline left"
+              class="flex size-8 items-center justify-center rounded-md border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              :disabled="!timelineScroll.canScrollLeft"
+              type="button"
+              @click="scrollTimeline(-1)"
+            >
+              <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
+                <path d="m14 6-6 6 6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
+              </svg>
+            </button>
+            <button
+              aria-label="Scroll timeline right"
+              class="flex size-8 items-center justify-center rounded-md border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              :disabled="!timelineScroll.canScrollRight"
+              type="button"
+              @click="scrollTimeline(1)"
+            >
+              <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
+                <path d="m10 6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
+              </svg>
+            </button>
           </div>
+        </div>
 
-          <div
-            ref="timelineViewport"
-            aria-describedby="timeline-scroll-help"
-            aria-label="Scrollable audio timeline"
-            class="touch-pan-x overflow-x-auto overscroll-x-contain focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
-            role="region"
-            tabindex="0"
-            @scroll="updateTimelineScroll"
-          >
-            <div class="min-w-[54rem]">
-              <div class="grid grid-cols-[15rem_minmax(0,1fr)] bg-panel-raised/30">
-                <p class="sticky left-0 z-10 border-r border-line bg-panel-raised px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-muted">Tracks</p>
-                <div class="relative h-10" aria-label="Time ruler" role="group">
-                  <span
-                    v-for="mark in 5"
-                    :key="mark"
-                    class="absolute top-0 flex h-full -translate-x-1/2 items-center border-l border-line pl-2 text-[10px] tabular-nums text-muted first:translate-x-0"
-                    :style="{ left: `${((mark - 1) / 4) * 100}%` }"
-                  >
-                    {{ Math.floor((playback.duration.value * (mark - 1)) / 4 / 60) }}:{{ String(Math.floor((playback.duration.value * (mark - 1)) / 4) % 60).padStart(2, "0") }}
-                  </span>
-                </div>
+        <div
+          ref="timelineViewport"
+          aria-describedby="timeline-scroll-help"
+          aria-label="Scrollable audio timeline"
+          class="mt-1 touch-pan-x overflow-x-auto overscroll-x-contain border-y border-line bg-panel focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+          role="region"
+          tabindex="0"
+          @scroll="updateTimelineScroll"
+        >
+          <div class="min-w-[54rem]" :style="{ minWidth: `${timelineWidthPx}px` }">
+            <div class="grid grid-cols-[15rem_minmax(0,1fr)] bg-panel-raised/30">
+              <p class="sticky left-0 z-10 border-r border-line bg-panel-raised px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">Tracks</p>
+              <div
+                class="relative h-8 cursor-crosshair touch-none"
+                aria-label="Timeline ruler"
+                role="group"
+                @pointerdown="onRulerDown"
+                @pointermove="onRulerMove"
+                @pointerup="onRulerUp"
+              >
+                <span
+                  v-for="(mark, index) in gridMarks"
+                  :key="index"
+                  class="absolute top-0 flex h-full items-center border-l pl-1 text-[9px] tabular-nums text-muted"
+                  :class="mark.major ? 'border-line' : 'border-line/30'"
+                  :style="{ left: `${mark.fraction * 100}%` }"
+                >
+                  {{ mark.label ?? "" }}
+                </span>
+                <div
+                  v-if="globalSelection"
+                  aria-hidden="true"
+                  class="absolute inset-y-0 border-x border-accent/60 bg-accent/20"
+                  :style="{ left: `${globalSelection.start * 100}%`, width: `${(globalSelection.end - globalSelection.start) * 100}%` }"
+                />
+                <span aria-hidden="true" class="absolute inset-y-0 w-px bg-accent-strong" :style="{ left: `${rulerProgress * 100}%` }" />
               </div>
+            </div>
 
+            <div class="relative">
               <AudioTrackRow
                 v-for="track in workspaceTracks"
                 :key="track.id"
                 :current-time="playback.currentTime.value"
                 :download-busy="downloadingTrackId === track.id"
                 :duration="playback.duration.value"
+                :grid-marks="gridMarks"
                 :muted="controlsFor(track.id).muted"
+                :pan="controlsFor(track.id).pan"
                 :selected="selectedTrackId === track.id"
                 :solo="controlsFor(track.id).solo"
                 :track="track"
@@ -406,37 +846,63 @@ onBeforeUnmount(() => {
                 @download="downloadTrack(track)"
                 @ended="onTrackEnded(track.id)"
                 @media-error="handleTrackFailure(track)"
+                @media-ready="handleTrackMediaReady(track)"
                 @metadata="playback.setDuration(track.id, $event)"
                 @mute="playback.toggleMute(track.id)"
+                @pan="playback.setPan(track.id, $event)"
                 @retry="retryTrack(track)"
+                @seek="onTrackSeek(track.id, $event)"
                 @select="selectedTrackId = track.id"
+                @select-commit="commitSelection"
+                @select-move="extendSelection"
+                @select-start="beginSelection"
                 @solo="playback.toggleSolo(track.id)"
                 @time-update="playback.updateFromTrack(track.id, $event)"
                 @volume="playback.setVolume(track.id, $event)"
               />
+              <div
+                aria-hidden="true"
+                class="pointer-events-none absolute inset-y-0 left-[15rem] right-0 z-[5]"
+              >
+                <div
+                  v-if="globalSelection"
+                  class="absolute inset-y-0 border-x border-accent/60 bg-accent/15"
+                  :style="{ left: `${globalSelection.start * 100}%`, width: `${(globalSelection.end - globalSelection.start) * 100}%` }"
+                />
+              </div>
             </div>
           </div>
-        </section>
+        </div>
 
-        <p id="timeline-scroll-help" class="mt-2 text-xs text-muted">
-          On smaller screens, swipe the timeline or use its arrow controls to move between tracks.
-        </p>
-        <p class="mt-3 text-xs leading-5 text-muted">
-          Play, seek, mute, solo, and adjust each track independently. Missing waveform data does not prevent audio playback.
+        <p id="timeline-scroll-help" class="px-3 pt-2 text-[11px] text-muted sm:px-5">
+          Swipe or use the arrows to move the timeline. Click a waveform to seek; drag to set a loop region.
         </p>
       </template>
-    </main>
+    </div>
 
     <PlaybackTransport
       v-if="loadState === 'ready'"
+      :bpm="effectiveBpm"
+      :can-play="workspaceTracks.every((track) => track.mediaState !== 'loading') && playback.controls.value.some((control) => control.available)"
       :current-time="playback.currentTime.value"
       :duration="playback.duration.value"
       :error="playback.error.value"
+      :grid-unit="gridUnit"
       :is-playing="playback.isPlaying.value"
-      :can-play="playback.controls.value.some((control) => control.available)"
+      :key-label="keyLabel"
+      :loop="loopEnabled"
+      :master-volume="playback.masterVolume.value"
+      :time-signature="timeSignature"
+      :track-label="selectedTrack?.name ?? 'No track selected'"
+      @download="onDownloadCurrent"
+      @forward="seekBy(5)"
+      @master-volume="playback.setMasterVolume($event)"
       @pause="playback.pause()"
+      @pitch="changePitch"
       @play="playback.play()"
+      @rewind="seekBy(-5)"
       @seek="playback.seek($event)"
+      @toggle-loop="toggleLoop"
     />
-  </div>
+  </AppShell>
 </template>
