@@ -95,9 +95,7 @@ function togglePlayback() {
             aria-label="Current track menu"
             class="flex size-8 cursor-pointer list-none items-center justify-center rounded-md border border-line text-muted hover:text-primary [&::-webkit-details-marker]:hidden"
           >
-            <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
-              <path d="M4 7h16M4 12h10M4 17h13" stroke="currentColor" stroke-linecap="round" stroke-width="1.5" />
-            </svg>
+            <i aria-hidden="true" class="fa-solid fa-bars text-base" />
           </summary>
           <div class="absolute bottom-full left-0 z-30 mb-2 w-48 rounded-lg border border-line bg-panel p-1 shadow-xl shadow-black/30">
             <button
@@ -132,9 +130,7 @@ function togglePlayback() {
             type="button"
             @click="emit('rewind')"
           >
-            <svg aria-hidden="true" class="size-4" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M11 12 20 6v12l-9-6Zm-7 0 9-6v12l-9-6Z" />
-            </svg>
+            <i aria-hidden="true" class="fa-solid fa-backward text-base" />
           </button>
           <button
             class="flex size-11 items-center justify-center rounded-full bg-accent text-canvas transition-colors hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
@@ -143,12 +139,8 @@ function togglePlayback() {
             type="button"
             @click="togglePlayback"
           >
-            <svg v-if="isPlaying" aria-hidden="true" class="size-5" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M7 5h4v14H7zM15 5h4v14h-4z" />
-            </svg>
-            <svg v-else aria-hidden="true" class="ml-0.5 size-5" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M7 4.8v14.4L19 12 7 4.8Z" />
-            </svg>
+            <i v-if="isPlaying" aria-hidden="true" class="fa-solid fa-pause text-xl" />
+            <i v-else aria-hidden="true" class="fa-solid fa-play ml-0.5 text-xl" />
           </button>
           <button
             aria-label="Forward 5 seconds"
@@ -156,9 +148,7 @@ function togglePlayback() {
             type="button"
             @click="emit('forward')"
           >
-            <svg aria-hidden="true" class="size-4" fill="currentColor" viewBox="0 0 24 24">
-              <path d="m13 12-9 6V6l9 6Zm7 0-9 6V6l9 6Z" />
-            </svg>
+            <i aria-hidden="true" class="fa-solid fa-forward text-base" />
           </button>
           <button
             class="flex size-9 items-center justify-center rounded-full border transition-colors"
@@ -168,10 +158,7 @@ function togglePlayback() {
             type="button"
             @click="emit('toggle-loop')"
           >
-            <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
-              <path d="M17 3l3 3-3 3M7 21l-3-3 3-3" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" />
-              <path d="M20 6H8a4 4 0 0 0-4 4M4 18h12a4 4 0 0 0 4-4" stroke="currentColor" stroke-linecap="round" stroke-width="1.6" />
-            </svg>
+            <i aria-hidden="true" class="fa-solid fa-repeat text-base" />
           </button>
         </div>
         <p class="text-[11px] tabular-nums text-muted">
@@ -214,9 +201,7 @@ function togglePlayback() {
             class="flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-semibold text-muted hover:border-accent/50 hover:text-primary [&::-webkit-details-marker]:hidden"
           >
             Export
-            <svg aria-hidden="true" class="size-3.5" fill="none" viewBox="0 0 24 24">
-              <path d="m6 9 6 6 6-6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
-            </svg>
+            <i aria-hidden="true" class="fa-solid fa-chevron-down text-sm" />
           </summary>
           <div class="absolute bottom-full right-0 z-30 mb-2 w-48 rounded-lg border border-line bg-panel p-1 shadow-xl shadow-black/30">
             <button

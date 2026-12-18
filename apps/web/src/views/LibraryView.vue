@@ -48,35 +48,26 @@ function formatDuration(durationMs: number | null): string {
             :to="{ name: 'separation' }"
           >
             <span aria-hidden="true" class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-accent text-canvas">
-              <svg class="size-6" fill="none" viewBox="0 0 24 24">
-                <path d="M12 4v16M4 12h16M6.34 6.34l11.32 11.32m0-11.32L6.34 17.66" stroke="currentColor" stroke-linecap="round" stroke-width="1.5" />
-              </svg>
+              <i class="fa-solid fa-scissors text-2xl" />
             </span>
             <span class="min-w-0 flex-1">
               <span class="block font-semibold">Separate a song</span>
               <span class="mt-1 block text-sm leading-5 text-muted">Upload audio and create a new stem project.</span>
             </span>
-            <svg aria-hidden="true" class="size-5 shrink-0 text-muted transition-transform group-hover:translate-x-1 group-hover:text-accent" fill="none" viewBox="0 0 24 24">
-              <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" />
-            </svg>
+            <i aria-hidden="true" class="fa-solid fa-arrow-right text-xl shrink-0 text-muted transition-transform group-hover:translate-x-1 group-hover:text-accent" />
           </RouterLink>
           <a
             class="group flex min-h-28 items-center gap-4 rounded-2xl border border-line bg-canvas/70 p-4 text-primary no-underline transition-colors hover:border-accent/50 hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:p-5"
             href="#all-projects"
           >
             <span aria-hidden="true" class="flex size-12 shrink-0 items-center justify-center rounded-xl border border-line bg-panel-raised text-accent">
-              <svg class="size-6" fill="none" viewBox="0 0 24 24">
-                <path d="M4.75 5.75A1.75 1.75 0 0 1 6.5 4h11a1.75 1.75 0 0 1 1.75 1.75v12.5A1.75 1.75 0 0 1 17.5 20h-11a1.75 1.75 0 0 1-1.75-1.75V5.75Z" stroke="currentColor" stroke-width="1.5" />
-                <path d="M8 9h8M8 12.5h8M8 16h5" stroke="currentColor" stroke-linecap="round" stroke-width="1.5" />
-              </svg>
+              <i class="fa-solid fa-book-open text-2xl" />
             </span>
             <span class="min-w-0 flex-1">
               <span class="block font-semibold">Browse your projects</span>
               <span class="mt-1 block text-sm leading-5 text-muted">Find a previous mix and continue where you left off.</span>
             </span>
-            <svg aria-hidden="true" class="size-5 shrink-0 text-muted transition-transform group-hover:translate-x-1 group-hover:text-accent" fill="none" viewBox="0 0 24 24">
-              <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" />
-            </svg>
+            <i aria-hidden="true" class="fa-solid fa-arrow-right text-xl shrink-0 text-muted transition-transform group-hover:translate-x-1 group-hover:text-accent" />
           </a>
         </div>
       </section>
@@ -100,9 +91,7 @@ function formatDuration(durationMs: number | null): string {
         <BaseCard class="mt-8 px-6 py-10 sm:px-10 sm:py-14">
           <div class="mx-auto flex max-w-xl flex-col items-center text-center">
             <span aria-hidden="true" class="flex size-14 items-center justify-center rounded-2xl border border-line bg-panel-raised text-accent">
-              <svg class="size-7" fill="none" viewBox="0 0 24 24">
-                <path d="M4 12h2l2-6 4 12 3-9 2 3h3" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" />
-              </svg>
+              <i class="fa-solid fa-wave-square text-3xl" />
             </span>
             <h2 class="mt-5 text-xl font-semibold tracking-tight sm:text-2xl">Your studio is ready for its first song</h2>
             <p class="mt-3 text-sm leading-6 text-muted sm:text-base">Your projects will appear here after you start a separation.</p>
@@ -167,9 +156,7 @@ function formatDuration(durationMs: number | null): string {
             >
               <span class="flex min-w-0 items-center gap-3">
                 <span aria-hidden="true" class="flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-panel-raised text-accent">
-                  <svg class="size-5" fill="none" viewBox="0 0 24 24">
-                    <path d="M5 12h2l2-5 3 10 3-8 2 3h2" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" />
-                  </svg>
+                  <i class="fa-solid fa-wave-square text-xl" />
                 </span>
                 <span class="min-w-0">
                   <span class="block truncate text-sm font-semibold">{{ project.name }}</span>
@@ -183,9 +170,7 @@ function formatDuration(durationMs: number | null): string {
               <span class="sm:justify-self-start">
                 <StatusBadge :status="project.status" />
               </span>
-              <svg aria-hidden="true" class="hidden size-4 text-muted transition-transform group-hover:translate-x-1 group-hover:text-accent sm:block" fill="none" viewBox="0 0 24 24">
-                <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" />
-              </svg>
+              <i aria-hidden="true" class="fa-solid fa-arrow-right hidden text-base text-muted transition-transform group-hover:translate-x-1 group-hover:text-accent sm:block" />
             </RouterLink>
           </div>
         </section>
@@ -196,9 +181,7 @@ function formatDuration(durationMs: number | null): string {
       <p class="mr-auto hidden text-xs text-muted sm:block">Separate a song into stems and start mixing.</p>
       <BaseButton to="/separate" variant="primary">
         New separation
-        <svg aria-hidden="true" class="size-4" fill="none" viewBox="0 0 24 24">
-          <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
-        </svg>
+        <i aria-hidden="true" class="fa-solid fa-arrow-right text-base" />
       </BaseButton>
     </template>
   </AppShell>

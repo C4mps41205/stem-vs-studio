@@ -94,11 +94,7 @@ function showStatusLine(): boolean {
             :aria-label="`Track actions for ${track.name}`"
             class="flex size-7 cursor-pointer list-none items-center justify-center rounded-md text-muted hover:bg-panel hover:text-primary [&::-webkit-details-marker]:hidden"
           >
-            <svg aria-hidden="true" class="size-4" fill="currentColor" viewBox="0 0 24 24">
-              <circle cx="12" cy="5" r="1.6" />
-              <circle cx="12" cy="12" r="1.6" />
-              <circle cx="12" cy="19" r="1.6" />
-            </svg>
+            <i aria-hidden="true" class="fa-solid fa-ellipsis-vertical text-base" />
           </summary>
           <div class="absolute right-0 top-full z-20 mt-1 w-44 rounded-lg border border-line bg-panel p-1 shadow-xl shadow-black/30">
             <button
