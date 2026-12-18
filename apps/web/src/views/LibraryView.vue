@@ -46,16 +46,16 @@ async function signOut() {
 
 <template>
   <div class="min-h-screen bg-canvas text-primary">
-    <div class="flex min-h-screen max-w-[1920px]">
+    <div class="flex min-h-screen max-w-screen-3xl">
       <aside
-        class="hidden shrink-0 flex-col border-r border-line bg-panel/70 px-3 py-6 transition-[width] md:flex"
-        :class="sidebarCollapsed ? 'w-20' : 'w-64'"
+          class="hidden shrink-0 flex-col border-r border-line bg-panel/70 px-3 py-6 transition-[width] md:flex"
+          :class="sidebarCollapsed ? 'w-20' : 'w-64'"
       >
         <div class="flex items-center justify-between gap-2 px-1">
           <RouterLink
-            aria-label="Stem VS Studio home"
-            class="flex min-w-0 items-center gap-3 rounded-lg text-primary no-underline"
-            :to="{ name: 'library' }"
+              aria-label="Stem VS Studio home"
+              class="flex min-w-0 items-center gap-3 rounded-lg text-primary no-underline"
+              :to="{ name: 'library' }"
           >
             <span aria-hidden="true" class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent font-bold text-canvas">
               SV
@@ -63,12 +63,12 @@ async function signOut() {
             <span v-if="!sidebarCollapsed" class="truncate font-semibold tracking-tight">Stem VS Studio</span>
           </RouterLink>
           <button
-            aria-controls="primary-navigation"
-            :aria-expanded="!sidebarCollapsed"
-            :aria-label="sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
-            class="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-panel-raised hover:text-primary"
-            type="button"
-            @click="sidebarCollapsed = !sidebarCollapsed"
+              aria-controls="primary-navigation"
+              :aria-expanded="!sidebarCollapsed"
+              :aria-label="sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+              class="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-panel-raised hover:text-primary"
+              type="button"
+              @click="sidebarCollapsed = !sidebarCollapsed"
           >
             <svg aria-hidden="true" class="size-4 transition-transform" :class="sidebarCollapsed ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24">
               <path d="m14 6-6 6 6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" />
@@ -78,12 +78,12 @@ async function signOut() {
 
         <nav id="primary-navigation" aria-label="Primary navigation" class="mt-10 space-y-2">
           <RouterLink
-            aria-current="page"
-            class="flex min-h-11 items-center gap-3 rounded-lg bg-panel-raised px-3 text-sm font-medium text-primary no-underline"
-            :class="sidebarCollapsed ? 'justify-center px-0' : ''"
-            :to="{ name: 'library' }"
-            :title="sidebarCollapsed ? 'Library' : undefined"
-            :aria-label="sidebarCollapsed ? 'Library' : undefined"
+              aria-current="page"
+              class="flex min-h-11 items-center gap-3 rounded-lg bg-panel-raised px-3 text-sm font-medium text-primary no-underline"
+              :class="sidebarCollapsed ? 'justify-center px-0' : ''"
+              :to="{ name: 'library' }"
+              :title="sidebarCollapsed ? 'Library' : undefined"
+              :aria-label="sidebarCollapsed ? 'Library' : undefined"
           >
             <svg aria-hidden="true" class="size-4 shrink-0 text-accent" fill="none" viewBox="0 0 24 24">
               <path d="M4 5.75A1.75 1.75 0 0 1 5.75 4h12.5A1.75 1.75 0 0 1 20 5.75v12.5A1.75 1.75 0 0 1 18.25 20H5.75A1.75 1.75 0 0 1 4 18.25V5.75Z" stroke="currentColor" stroke-width="1.5" />
@@ -92,11 +92,11 @@ async function signOut() {
             <span v-if="!sidebarCollapsed">Library</span>
           </RouterLink>
           <RouterLink
-            class="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted no-underline transition-colors hover:bg-panel-raised hover:text-primary"
-            :class="sidebarCollapsed ? 'justify-center px-0' : ''"
-            :to="{ name: 'separation' }"
-            :title="sidebarCollapsed ? 'Separate stems' : undefined"
-            :aria-label="sidebarCollapsed ? 'Separate stems' : undefined"
+              class="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted no-underline transition-colors hover:bg-panel-raised hover:text-primary"
+              :class="sidebarCollapsed ? 'justify-center px-0' : ''"
+              :to="{ name: 'separation' }"
+              :title="sidebarCollapsed ? 'Separate stems' : undefined"
+              :aria-label="sidebarCollapsed ? 'Separate stems' : undefined"
           >
             <svg aria-hidden="true" class="size-4 shrink-0" fill="none" viewBox="0 0 24 24">
               <path d="M12 4v16M4 12h16M6.34 6.34l11.32 11.32m0-11.32L6.34 17.66" stroke="currentColor" stroke-linecap="round" stroke-width="1.5" />
@@ -111,7 +111,7 @@ async function signOut() {
         </div>
       </aside>
 
-      <div class="flex min-w-0 flex-1 flex-col max-w-screen-2xl">
+      <div class="flex min-w-0 flex-1 flex-col max-w-8xl">
         <header class="border-b border-line px-5 py-4 sm:px-8">
           <div class="flex items-center justify-between md:hidden">
             <RouterLink class="flex items-center gap-2.5 text-sm font-semibold text-primary no-underline" :to="{ name: 'library' }">
@@ -158,8 +158,8 @@ async function signOut() {
             </div>
             <div class="mt-6 grid gap-3 sm:grid-cols-2">
               <RouterLink
-                class="group flex min-h-28 items-center gap-4 rounded-2xl border border-accent/30 bg-accent/[0.08] p-4 text-primary no-underline transition-colors hover:border-accent/70 hover:bg-accent/[0.12] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:p-5"
-                :to="{ name: 'separation' }"
+                  class="group flex min-h-28 items-center gap-4 rounded-2xl border border-accent/30 bg-accent/[0.08] p-4 text-primary no-underline transition-colors hover:border-accent/70 hover:bg-accent/[0.12] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:p-5"
+                  :to="{ name: 'separation' }"
               >
                 <span aria-hidden="true" class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-accent text-canvas">
                   <svg class="size-6" fill="none" viewBox="0 0 24 24">
@@ -175,8 +175,8 @@ async function signOut() {
                 </svg>
               </RouterLink>
               <a
-                class="group flex min-h-28 items-center gap-4 rounded-2xl border border-line bg-canvas/70 p-4 text-primary no-underline transition-colors hover:border-accent/50 hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:p-5"
-                href="#all-projects"
+                  class="group flex min-h-28 items-center gap-4 rounded-2xl border border-line bg-canvas/70 p-4 text-primary no-underline transition-colors hover:border-accent/50 hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:p-5"
+                  href="#all-projects"
               >
                 <span aria-hidden="true" class="flex size-12 shrink-0 items-center justify-center rounded-xl border border-line bg-panel-raised text-accent">
                   <svg class="size-6" fill="none" viewBox="0 0 24 24">
@@ -246,18 +246,18 @@ async function signOut() {
                 </div>
                 <div class="grid gap-3 sm:grid-cols-[minmax(14rem,1fr)_12rem] lg:w-[32rem]">
                   <BaseInput
-                    id="project-search"
-                    v-model="search"
-                    label="Search projects"
-                    placeholder="Search by project name"
-                    type="search"
+                      id="project-search"
+                      v-model="search"
+                      label="Search projects"
+                      placeholder="Search by project name"
+                      type="search"
                   />
                   <label class="grid gap-2 text-sm font-medium text-primary" for="project-status">
                     <span>Filter by status</span>
                     <select
-                      id="project-status"
-                      v-model="statusFilter"
-                      class="min-h-11 rounded-lg border border-line bg-canvas px-3 text-sm text-primary focus:border-accent"
+                        id="project-status"
+                        v-model="statusFilter"
+                        class="min-h-11 rounded-lg border border-line bg-canvas px-3 text-sm text-primary focus:border-accent"
                     >
                       <option value="all">All statuses</option>
                       <option value="draft">Draft</option>
@@ -274,10 +274,10 @@ async function signOut() {
               </p>
               <div v-else class="mt-5 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">
                 <RouterLink
-                  v-for="project in visibleProjects"
-                  :key="project.id"
-                  class="group grid min-w-0 gap-3 p-4 text-primary no-underline transition-colors hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto] sm:items-center sm:gap-5 sm:px-5"
-                  :to="{ name: 'project', params: { projectId: project.id } }"
+                    v-for="project in visibleProjects"
+                    :key="project.id"
+                    class="group grid min-w-0 gap-3 p-4 text-primary no-underline transition-colors hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto] sm:items-center sm:gap-5 sm:px-5"
+                    :to="{ name: 'project', params: { projectId: project.id } }"
                 >
                   <span class="flex min-w-0 items-center gap-3">
                     <span aria-hidden="true" class="flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-panel-raised text-accent">
