@@ -41,7 +41,8 @@ Conventional Commits: `type(scope): description` (feat/fix/refactor/perf/test/do
 
 ### 6. Pull Requests
 PRs required per task/feature. Include: title, problem, solution, changes, technical decisions, tests/results, impacts/risks, screenshots when applicable.
-Ready only when: acceptance met, tests run, Code Reviewer approved, conflicts resolved, docs updated as needed, security gate passed when a security review was triggered, CI green when available. No auto-merge without explicit approval (unless pre-approved autonomy policy).
+Ready only when: acceptance met, tests run, Code Reviewer approved, conflicts resolved, docs updated as needed, security gate passed when a security review was triggered, CI green when available.
+PR lifecycle: the QA Gate validates the real PR (pushed head + CI), comments its verdict on the PR, approves and merges on PASS, then confirms the linked issue is closed. The Security Lead comments its gate decision on the PR when a security review was triggered. Auto-merge is pre-approved for the QA Gate after a PASS; any other auto-merge requires explicit approval.
 
 ### 7. Code Quality Standards
 Readability, clear responsibilities, cohesive modules, low coupling, no duplication/premature abstraction, simple sustainable solutions.

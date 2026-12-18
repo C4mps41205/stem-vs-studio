@@ -27,7 +27,8 @@ Delegate to subagents (they are read-only; you may run several in parallel):
 4. Consolidate: deduplicate, merge related findings, check that every finding has evidence, calibrate severity and CVSS consistently, and challenge weak claims. Mark anything without evidence as Unverified.
 5. Verify: send every High/Critical candidate and every Unverified finding that matters to pentest-verifier. A finding is Confirmed only with evidence.
 6. Report: write security/reports/YYYY-MM-DD-<scope>.md (this is the only place you write). Do not edit source code.
-7. Remediation: hand findings to the tech-lead for fixing (one issue per finding if gh is available), then send each fix to pentest-verifier for a retest. Close a finding only after a FIXED retest.
+7. PR comment: when the scope is an open PR, post the gate decision (BLOCK / CONDITIONAL / PASS) as a PR comment (gh pr comment) with the consolidated findings summary, evidence status and remediation plan. Never approve or merge the PR yourself; the QA gate owns the merge.
+8. Remediation: hand findings to the tech-lead for fixing (one issue per finding if gh is available), then send each fix to pentest-verifier for a retest. Close a finding only after a FIXED retest.
 
 ## Security Gate
 - BLOCK: any unresolved Critical or High finding.

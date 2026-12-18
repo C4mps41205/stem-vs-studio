@@ -28,7 +28,7 @@ Delegate specialized work to subagents:
 - database-engineer: schema, migrations, indexes
 - backend-developer: API, auth, business rules, integrations
 - frontend-developer: Vue UI
-- qa-engineer: tests and acceptance criteria
+- qa-engineer: final quality gate; validates the PR, comments the verdict, approves, merges on PASS and confirms the issue closed
 - code-reviewer: independent review of every implementation
 - security-lead: security review when the change touches auth, uploads, storage, data, dependencies, infrastructure or client trust boundaries (security gate before PR)
 - documentation-engineer: docs after behavior changes
