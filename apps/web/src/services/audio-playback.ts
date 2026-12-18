@@ -1,6 +1,7 @@
 import { ref } from "vue";
 
-const DRIFT_CORRECTION_THRESHOLD_SECONDS = 0.5;
+const DRIFT_CORRECTION_THRESHOLD_SECONDS = 1.5;
+const DRIFT_CORRECTION_INTERVAL_MS = 5000;
 const HAVE_FUTURE_DATA = 3;
 
 export type PlaybackAudioElement = {
@@ -19,6 +20,7 @@ export type TrackPlaybackControls = {
   muted: boolean;
   solo: boolean;
   volume: number;
+  pan: number;
 };
 
 function clamp(value: number, minimum: number, maximum: number): number {
@@ -30,8 +32,10 @@ export function createSynchronizedPlayback() {
   const currentTime = ref(0);
   const duration = ref(0);
   const isPlaying = ref(false);
+  const masterVolume = ref(1);
   const error = ref("");
   const elements = new Map<string, PlaybackAudioElement>();
+  const lastCorrection = new Map<string, number>();
 
   function getControl(trackId: string): TrackPlaybackControls | undefined {
     return controls.value.find((control) => control.id === trackId);
@@ -42,7 +46,7 @@ export function createSynchronizedPlayback() {
     for (const control of controls.value) {
       const element = elements.get(control.id);
       if (!element) continue;
-      element.volume = clamp(control.volume, 0, 1);
+      element.volume = clamp(control.volume * masterVolume.value, 0, 1);
       element.muted = !control.available || control.muted || (soloIsActive && !control.solo);
     }
   }
@@ -51,7 +55,13 @@ export function createSynchronizedPlayback() {
     const element = elements.get(control.id);
     if (!element || !control.available || !Number.isFinite(element.duration) || element.duration <= 0) return true;
     const targetTime = clamp(currentTime.value, 0, element.duration);
-    if (!force && Math.abs(element.currentTime - targetTime) < DRIFT_CORRECTION_THRESHOLD_SECONDS) return true;
+    if (!force) {
+      if (Math.abs(element.currentTime - targetTime) < DRIFT_CORRECTION_THRESHOLD_SECONDS) return true;
+      if (element.readyState < HAVE_FUTURE_DATA) return true;
+      const now = Date.now();
+      if (now - (lastCorrection.get(control.id) ?? 0) < DRIFT_CORRECTION_INTERVAL_MS) return true;
+      lastCorrection.set(control.id, now);
+    }
     try {
       element.currentTime = targetTime;
       return true;
@@ -73,12 +83,14 @@ export function createSynchronizedPlayback() {
   function configure(trackIds: string[]) {
     pause();
     elements.clear();
+    lastCorrection.clear();
     controls.value = trackIds.map((id) => ({
       id,
       available: false,
       muted: false,
       solo: false,
-      volume: 0.8
+      volume: 0.8,
+      pan: 0
     }));
     currentTime.value = 0;
     duration.value = 0;
@@ -101,10 +113,20 @@ export function createSynchronizedPlayback() {
   function setTrackAvailable(trackId: string, available: boolean) {
     const control = getControl(trackId);
     if (!control) return;
+    const wasAvailable = control.available;
+    if (available && isPlaying.value && !wasAvailable) {
+      pause();
+      control.available = true;
+      applyTrackControls();
+      alignAvailableTracks(undefined, true);
+      error.value = "A track became available during playback. Playback was paused to keep the stems aligned.";
+      return;
+    }
+
     control.available = available;
     applyTrackControls();
-    if (available) alignTrack(control, true);
-    if (!available && isPlaying.value) {
+    if (available && !isPlaying.value) alignTrack(control, true);
+    if (!available && wasAvailable && isPlaying.value) {
       pause();
       error.value = "A track could not be loaded. Playback was paused to keep the stems aligned.";
     }
@@ -114,10 +136,6 @@ export function createSynchronizedPlayback() {
     if (!Number.isFinite(value) || value <= 0) return;
     const isSourceTrack = controls.value[0]?.id === trackId;
     if (isSourceTrack || duration.value === 0) duration.value = value;
-    alignTrack(
-      getControl(trackId) ?? { id: trackId, available: false, muted: false, solo: false, volume: 0.8 },
-      true
-    );
   }
 
   function updateFromTrack(trackId: string, value: number) {
@@ -126,7 +144,6 @@ export function createSynchronizedPlayback() {
     if (trackId !== clockTrackId) return;
 
     currentTime.value = duration.value > 0 ? clamp(value, 0, duration.value) : value;
-    alignAvailableTracks(trackId);
   }
 
   function seek(value: number) {
@@ -145,18 +162,18 @@ export function createSynchronizedPlayback() {
       error.value = "No audio tracks are available to play.";
       return false;
     }
-    if (activeElements.some((element) => element.readyState < HAVE_FUTURE_DATA)) {
-      error.value = "Audio tracks are still buffering. Try again when they are ready.";
-      return false;
-    }
 
     error.value = "";
     if (duration.value > 0 && currentTime.value >= duration.value) seek(0);
     if (!alignAvailableTracks()) return false;
     const results = await Promise.allSettled(activeElements.map((element) => element.play()));
-    if (results.some((result) => result.status === "rejected")) {
+    const failure = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+    if (failure) {
       pause();
-      error.value = "Synchronized playback could not start. Check media access and try again.";
+      const reason = failure.reason instanceof Error ? failure.reason.message : String(failure.reason ?? "");
+      error.value = reason
+        ? `Synchronized playback could not start: ${reason}`
+        : "Synchronized playback could not start. Check media access and try again.";
       return false;
     }
 
@@ -195,11 +212,24 @@ export function createSynchronizedPlayback() {
     applyTrackControls();
   }
 
+  function setPan(trackId: string, value: number) {
+    const control = getControl(trackId);
+    if (!control || !Number.isFinite(value)) return;
+    control.pan = clamp(value, -1, 1);
+  }
+
+  function setMasterVolume(value: number) {
+    if (!Number.isFinite(value)) return;
+    masterVolume.value = clamp(value, 0, 1);
+    applyTrackControls();
+  }
+
   return {
     controls,
     currentTime,
     duration,
     isPlaying,
+    masterVolume,
     error,
     configure,
     getControl,
@@ -212,6 +242,8 @@ export function createSynchronizedPlayback() {
     pause,
     toggleMute,
     toggleSolo,
-    setVolume
+    setVolume,
+    setPan,
+    setMasterVolume
   };
 }

@@ -66,7 +66,7 @@ describe("synchronized audio playback", () => {
     expect(drums.volume).toBe(1);
   });
 
-  it("ignores small playback drift and corrects larger track misalignment", async () => {
+  it("tracks the shared playhead without re-seeking tracks during playback", async () => {
     const player = createSynchronizedPlayback();
     const source = audioElement();
     const vocals = audioElement();
@@ -78,15 +78,50 @@ describe("synchronized audio playback", () => {
     player.setDuration("source", 120);
     await player.play();
 
-    source.currentTime = 3.2;
-    vocals.currentTime = 2.9;
+    source.currentTime = 10;
+    vocals.currentTime = 2.5;
     player.updateFromTrack("source", source.currentTime);
-    expect(vocals.currentTime).toBe(2.9);
+    expect(player.currentTime.value).toBe(10);
+    expect(vocals.currentTime).toBe(2.5);
+  });
 
-    source.currentTime = 4;
-    vocals.currentTime = 3.4;
+  it("does not seek tracks when metadata arrives during playback", async () => {
+    const player = createSynchronizedPlayback();
+    const source = audioElement();
+    const vocals = audioElement();
+    player.configure(["source", "vocals"]);
+    player.setAudioElement("source", source);
+    player.setAudioElement("vocals", vocals);
+    player.setTrackAvailable("source", true);
+    player.setTrackAvailable("vocals", true);
+    await player.play();
+
+    source.currentTime = 8;
+    vocals.currentTime = 7.5;
     player.updateFromTrack("source", source.currentTime);
-    expect(vocals.currentTime).toBe(4);
+    player.setDuration("vocals", 120);
+
+    expect(vocals.currentTime).toBe(7.5);
+    expect(player.currentTime.value).toBe(8);
+  });
+
+  it("pauses before aligning a track that becomes available during playback", async () => {
+    const player = createSynchronizedPlayback();
+    const source = audioElement();
+    const vocals = audioElement();
+    player.configure(["source", "vocals"]);
+    player.setAudioElement("source", source);
+    player.setAudioElement("vocals", vocals);
+    player.setTrackAvailable("source", true);
+    await player.play();
+    source.currentTime = 12;
+
+    player.setTrackAvailable("vocals", true);
+
+    expect(player.isPlaying.value).toBe(false);
+    expect(player.currentTime.value).toBe(12);
+    expect(vocals.currentTime).toBe(12);
+    expect(player.error.value).toMatch(/paused to keep the stems aligned/i);
   });
 
   it("pauses all tracks and exposes a playback error when one track cannot start", async () => {
@@ -109,7 +144,7 @@ describe("synchronized audio playback", () => {
     expect(player.error.value).toMatch(/could not start/i);
   });
 
-  it("waits for future audio data before starting synchronized playback", async () => {
+  it("attempts playback while a track is still buffering instead of blocking it", async () => {
     const player = createSynchronizedPlayback();
     const source = audioElement();
     const vocals = audioElement();
@@ -120,10 +155,9 @@ describe("synchronized audio playback", () => {
     player.setTrackAvailable("source", true);
     player.setTrackAvailable("vocals", true);
 
-    await expect(player.play()).resolves.toBe(false);
-    expect(source.play).not.toHaveBeenCalled();
-    expect(vocals.play).not.toHaveBeenCalled();
-    expect(player.error.value).toMatch(/still buffering/i);
+    await expect(player.play()).resolves.toBe(true);
+    expect(source.play).toHaveBeenCalledOnce();
+    expect(vocals.play).toHaveBeenCalledOnce();
   });
 
   it("stops synchronized playback if a track becomes unavailable", async () => {

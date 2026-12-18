@@ -6,7 +6,7 @@ export type WorkspaceTrack = {
   id: string;
   fileId: string | null;
   name: string;
-  kind: "source" | "stem";
+  kind: "source" | "stem" | "metronome";
   stemKind: StemKind | null;
   mediaUrl: string | null;
   mediaState: "loading" | "ready" | "unavailable" | "error";
