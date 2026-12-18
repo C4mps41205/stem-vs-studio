@@ -47,8 +47,15 @@ type ProjectRow = {
   duration_ms: number | null;
   source_file_id: string | null;
   current_timeline_version_id: string | null;
+  original_key: string | null;
+  pitch_offset: number;
   created_at: Date;
   updated_at: Date;
+};
+
+type PlaybackPreferencesRow = {
+  original_key: string | null;
+  pitch_offset: number;
 };
 
 type TimelineRow = {
@@ -128,7 +135,8 @@ async function findOwnedFile(userId: string, fileId: string): Promise<FileObject
 
 export async function findOwnedProject(userId: string, projectId: string): Promise<ProjectRow | null> {
   const result = await pool.query<ProjectRow>(
-    `SELECT id,name,status,duration_ms,source_file_id,current_timeline_version_id,created_at,updated_at
+    `SELECT id,name,status,duration_ms,source_file_id,current_timeline_version_id,
+            original_key,pitch_offset,created_at,updated_at
      FROM projects
      WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL
      LIMIT 1`,
@@ -273,11 +281,48 @@ export async function getProject(userId: string, projectId: string) {
     status: project.status,
     durationMs: project.duration_ms,
     sourceFileId: project.source_file_id,
+    originalKey: project.original_key,
+    pitchOffset: project.pitch_offset,
     createdAt: project.created_at,
     updatedAt: project.updated_at,
     timeline: mapTimeline(timelineResult.rows[0]),
     tracks: tracksResult.rows.map(mapTrack)
   };
+}
+
+export async function updatePlaybackPreferences(
+  userId: string,
+  projectId: string,
+  input: { originalKey?: string | null; pitchOffset?: number }
+): Promise<{ originalKey: string | null; pitchOffset: number }> {
+  const project = await findOwnedProject(userId, projectId);
+  if (!project) fail(404, "project_not_found", "Project not found.");
+
+  const assignments: string[] = [];
+  const values: Array<string | number | null> = [];
+  if (input.originalKey !== undefined) {
+    values.push(input.originalKey);
+    assignments.push(`original_key=$${values.length}`);
+  }
+  if (input.pitchOffset !== undefined) {
+    values.push(input.pitchOffset);
+    assignments.push(`pitch_offset=$${values.length}`);
+  }
+  if (assignments.length === 0) {
+    return { originalKey: project.original_key, pitchOffset: project.pitch_offset };
+  }
+
+  values.push(projectId, userId);
+  const result = await pool.query<PlaybackPreferencesRow>(
+    `UPDATE projects
+     SET ${assignments.join(", ")}
+     WHERE id=$${values.length - 1} AND user_id=$${values.length} AND deleted_at IS NULL
+     RETURNING original_key, pitch_offset`,
+    values
+  );
+  const updated = result.rows[0];
+  if (!updated) fail(404, "project_not_found", "Project not found.");
+  return { originalKey: updated.original_key, pitchOffset: updated.pitch_offset };
 }
 
 export async function getFileDownloadUrl(userId: string, fileId: string) {

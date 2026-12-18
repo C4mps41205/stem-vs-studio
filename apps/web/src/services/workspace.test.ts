@@ -11,6 +11,8 @@ const project: ProjectDetails = {
   sourceFileId: "source-file",
   createdAt: "2026-12-10T10:00:00.000Z",
   updatedAt: "2026-12-12T10:00:00.000Z",
+  originalKey: null,
+  pitchOffset: 0,
   tracks: []
 };
 

@@ -16,7 +16,7 @@
 - **file_objects**: `id`, `owner_user_id` (FK), `bucket`, `object_key`, `purpose` (`source_audio|stem|click_render|guide_render|export_zip|waveform_peaks`), `mime_type`, `size_bytes`, `checksum_sha256`, `duration_ms`, `sample_rate`, `channels`, `deleted_at`. Waveform peak artifacts use the `waveform_peaks` purpose and are stored beside their source/stem audio object with the versioned suffix `.waveform-v1.json`; access is derived from the owned audio file.
 
 ## Project / Editor
-- **projects**: `id`, `user_id` (FK), `name`, `source_file_id` (FK file_objects), `status` (`draft|processing|ready|failed`), `duration_ms`, `current_timeline_version_id` (FK), timestamps, `deleted_at`.
+- **projects**: `id`, `user_id` (FK), `name`, `source_file_id` (FK file_objects), `status` (`draft|processing|ready|failed`), `duration_ms`, `current_timeline_version_id` (FK), `original_key` (nullable, max 8 chars), `pitch_offset` (integer, default `0`, range -12..12), timestamps, `deleted_at`.
 - **timeline_versions**: `id`, `project_id` (FK), `version_number`, `source` (`manual|auto|hybrid`), `bpm_mode` (`fixed|auto_map`), `bpm`, `beat_offset_ms`, `time_signature_num`, `time_signature_den`, `tempo_map_json`, `click_settings_json`, `created_by_user_id` (FK), `created_at`.
 - **timeline_markers**: `id`, `timeline_version_id` (FK), `project_id` (FK), `label`, `position_ms`, `bar`, `beat`, `color`, `sort_order`.
 - **tracks**: `id`, `project_id` (FK), `type` (`stem|click|guide`), `stem_kind` (`vocals|drums|bass|other|piano|null`), `name`, `display_order`, `volume_db`, `pan`, `is_muted`, `is_solo`, `source_file_id` (FK, nullable), timestamps.
