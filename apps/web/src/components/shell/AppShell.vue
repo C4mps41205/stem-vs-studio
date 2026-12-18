@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { authState, logout } from "../../services/auth";
+import { prefetchRoute } from "../../services/route-loaders";
 
 export type ShellNavKey = "library" | "separation" | "project";
 
@@ -26,6 +27,15 @@ const props = withDefaults(defineProps<{ active?: ShellNavKey; collapsedByDefaul
 const router = useRouter();
 const collapsed = ref(props.collapsedByDefault);
 const signingOut = ref(false);
+
+// The shell now survives route changes, so follow the active view's preference
+// (the workspace wants a collapsed sidebar, library/separation an expanded one).
+watch(
+  () => props.collapsedByDefault,
+  (value) => {
+    collapsed.value = value;
+  }
+);
 
 const userEmail = computed(() => authState.user?.email ?? "Signed in");
 const initials = computed(() => {
@@ -90,6 +100,8 @@ async function signOut() {
           aria-label="Stem VS Studio home"
           class="flex min-w-0 items-center gap-3 rounded-lg text-primary no-underline"
           :to="{ name: 'library' }"
+          @focus="prefetchRoute('library')"
+          @mouseenter="prefetchRoute('library')"
         >
           <span aria-hidden="true" class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent font-bold text-canvas">
             SV
@@ -122,11 +134,18 @@ async function signOut() {
               <RouterLink
                 :aria-current="isActive(item) ? 'page' : undefined"
                 :aria-label="collapsed ? item.label : undefined"
-                class="flex min-h-11 items-center justify-center gap-3 rounded-lg px-3 text-sm font-medium no-underline transition-colors md:justify-start"
+                class="relative flex min-h-11 items-center justify-center gap-3 rounded-lg px-3 text-sm font-medium no-underline transition-colors md:justify-start"
                 :class="isActive(item) ? 'bg-panel-raised text-primary' : 'text-muted hover:bg-panel-raised hover:text-primary'"
                 :title="collapsed ? item.label : undefined"
                 :to="item.to"
+                @focus="prefetchRoute(item.to.name)"
+                @mouseenter="prefetchRoute(item.to.name)"
               >
+                <span
+                  aria-hidden="true"
+                  class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-accent transition-[opacity,transform] duration-200 ease-out"
+                  :class="isActive(item) ? 'scale-y-100 opacity-100' : 'scale-y-50 opacity-0'"
+                />
                 <i
                   aria-hidden="true"
                   class="fa-solid text-base shrink-0"
@@ -144,12 +163,16 @@ async function signOut() {
           <RouterLink
             class="block rounded-md px-3 py-1.5 text-xs text-muted no-underline hover:bg-panel-raised hover:text-primary"
             :to="{ name: 'library', hash: '#all-projects' }"
+            @focus="prefetchRoute('library')"
+            @mouseenter="prefetchRoute('library')"
           >
             All projects
           </RouterLink>
           <RouterLink
             class="block rounded-md px-3 py-1.5 text-xs text-muted no-underline hover:bg-panel-raised hover:text-primary"
             :to="{ name: 'separation' }"
+            @focus="prefetchRoute('separation')"
+            @mouseenter="prefetchRoute('separation')"
           >
             Upload audio
           </RouterLink>
@@ -175,7 +198,7 @@ async function signOut() {
               />
             </summary>
             <div
-              class="absolute bottom-full z-20 mb-2 w-56 rounded-xl border border-line bg-panel p-1 shadow-xl shadow-black/30"
+              class="menu-panel menu-panel-up absolute bottom-full z-20 mb-2 w-56 origin-bottom rounded-xl border border-line bg-panel p-1 shadow-xl shadow-black/30"
               :class="collapsed ? 'left-0 md:left-0' : 'left-0'"
             >
               <p class="truncate px-3 py-2 text-xs text-muted">{{ userEmail }}</p>
@@ -194,14 +217,9 @@ async function signOut() {
     </aside>
 
     <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-      <main class="min-h-0 min-w-0 flex-1 overflow-y-auto">
+      <main class="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none" tabindex="-1">
         <slot />
       </main>
-      <div v-if="$slots['action-bar']" class="border-t border-line bg-panel/95 backdrop-blur">
-        <div class="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-8">
-          <slot name="action-bar" />
-        </div>
-      </div>
     </div>
   </div>
 </template>

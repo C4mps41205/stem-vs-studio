@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import AppShell from "../components/shell/AppShell.vue";
+import { computed, onActivated, onMounted, ref } from "vue";
+import ActionBar from "../components/shell/ActionBar.vue";
 import BaseButton from "../components/ui/BaseButton.vue";
 import BaseCard from "../components/ui/BaseCard.vue";
 import BaseInput from "../components/ui/BaseInput.vue";
+import SkeletonBlock from "../components/ui/SkeletonBlock.vue";
 import StatusBadge from "../components/ui/StatusBadge.vue";
 import ProjectCard from "../components/ProjectCard.vue";
+import { staggerStyle } from "../services/motion";
 import { createProjectLibrary, filterProjects, type ProjectFilter } from "../services/projects";
+
+defineOptions({ name: "LibraryView" });
 
 const { projects, status, error, load } = createProjectLibrary();
 const search = ref("");
@@ -15,8 +19,21 @@ const statusFilter = ref<ProjectFilter>("all");
 const orderedProjects = computed(() => filterProjects(projects.value, "", "all"));
 const visibleProjects = computed(() => filterProjects(projects.value, search.value, statusFilter.value));
 const recentProjects = computed(() => orderedProjects.value.slice(0, 3));
+const initialLoading = computed(() => (status.value === "idle" || status.value === "loading") && projects.value.length === 0);
+
+let firstActivation = true;
 
 onMounted(() => {
+  void load();
+});
+
+// Kept alive across routes: refresh data on return without losing search/filter.
+onActivated(() => {
+  if (firstActivation) {
+    firstActivation = false;
+    return;
+  }
+  if (status.value === "loading") return;
   void load();
 });
 
@@ -28,8 +45,8 @@ function formatDuration(durationMs: number | null): string {
 </script>
 
 <template>
-  <AppShell active="library">
-    <div class="mx-auto w-full max-w-7xl px-4 py-6 sm:px-8 sm:py-8">
+  <div class="flex min-h-full flex-col">
+    <div class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-8 sm:py-8">
       <section aria-labelledby="page-title" class="rounded-3xl border border-line bg-panel p-5 shadow-xl shadow-black/10 sm:p-8">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -72,15 +89,34 @@ function formatDuration(durationMs: number | null): string {
         </div>
       </section>
 
-      <section v-if="status === 'idle' || status === 'loading'" aria-live="polite" class="mt-8">
-        <BaseCard class="flex items-center gap-4 p-6">
-          <StatusBadge label="Loading projects" status="running" />
-          <p class="text-sm text-muted">Your library is loading.</p>
-        </BaseCard>
+      <section v-if="initialLoading" aria-busy="true" aria-live="polite" class="mt-8">
+        <span class="sr-only">Loading projects</span>
+        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div v-for="index in 3" :key="index" class="rounded-2xl border border-line bg-panel p-5">
+            <div class="flex items-center justify-between gap-3">
+              <SkeletonBlock class="h-5 w-2/3" />
+              <SkeletonBlock class="h-6 w-16 rounded-full" />
+            </div>
+            <SkeletonBlock class="mt-5 h-3 w-1/2" />
+            <SkeletonBlock class="mt-2 h-3 w-2/5" />
+            <SkeletonBlock class="mt-6 h-10 w-full rounded-lg" />
+          </div>
+        </div>
+        <div class="mt-10 space-y-3">
+          <SkeletonBlock class="h-6 w-40" />
+          <div v-for="index in 4" :key="index" class="flex items-center gap-4 rounded-xl border border-line bg-panel p-4">
+            <SkeletonBlock class="size-10 shrink-0 rounded-xl" />
+            <div class="flex-1 space-y-2">
+              <SkeletonBlock class="h-4 w-1/3" />
+              <SkeletonBlock class="h-3 w-1/5" />
+            </div>
+            <SkeletonBlock class="h-6 w-20 rounded-full" />
+          </div>
+        </div>
       </section>
 
       <section v-else-if="status === 'error'" class="mt-8">
-        <BaseCard class="p-6 sm:p-8">
+        <BaseCard class="state-in p-6 sm:p-8">
           <p class="text-xs font-semibold uppercase tracking-widest text-rose-200">Could not load your library</p>
           <p class="mt-3 text-sm leading-6 text-muted" role="alert">{{ error }}</p>
           <BaseButton class="mt-5" type="button" variant="secondary" @click="load">Try again</BaseButton>
@@ -88,7 +124,7 @@ function formatDuration(durationMs: number | null): string {
       </section>
 
       <template v-else-if="projects.length === 0">
-        <BaseCard class="mt-8 px-6 py-10 sm:px-10 sm:py-14">
+        <BaseCard class="state-in mt-8 px-6 py-10 sm:px-10 sm:py-14">
           <div class="mx-auto flex max-w-xl flex-col items-center text-center">
             <span aria-hidden="true" class="flex size-14 items-center justify-center rounded-2xl border border-line bg-panel-raised text-accent">
               <i class="fa-solid fa-wave-square text-3xl" />
@@ -109,7 +145,13 @@ function formatDuration(durationMs: number | null): string {
             </div>
           </div>
           <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <ProjectCard v-for="project in recentProjects" :key="project.id" :project="project" />
+            <ProjectCard
+              v-for="(project, index) in recentProjects"
+              :key="project.id"
+              class="stagger-item"
+              :project="project"
+              :style="staggerStyle(index)"
+            />
           </div>
         </section>
 
@@ -144,14 +186,15 @@ function formatDuration(durationMs: number | null): string {
             </div>
           </div>
 
-          <p v-if="visibleProjects.length === 0" class="mt-6 text-sm text-muted" role="status">
+          <p v-if="visibleProjects.length === 0" class="state-in mt-6 text-sm text-muted" role="status">
             No projects match your search and status filters.
           </p>
           <div v-else class="mt-5 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">
             <RouterLink
-              v-for="project in visibleProjects"
+              v-for="(project, index) in visibleProjects"
               :key="project.id"
-              class="group grid min-w-0 gap-3 p-4 text-primary no-underline transition-colors hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto] sm:items-center sm:gap-5 sm:px-5"
+              class="group stagger-item grid min-w-0 gap-3 p-4 text-primary no-underline transition-colors hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto] sm:items-center sm:gap-5 sm:px-5"
+              :style="staggerStyle(index)"
               :to="{ name: 'project', params: { projectId: project.id } }"
             >
               <span class="flex min-w-0 items-center gap-3">
@@ -177,12 +220,12 @@ function formatDuration(durationMs: number | null): string {
       </template>
     </div>
 
-    <template #action-bar>
+    <ActionBar>
       <p class="mr-auto hidden text-xs text-muted sm:block">Separate a song into stems and start mixing.</p>
       <BaseButton to="/separate" variant="primary">
         New separation
         <i aria-hidden="true" class="fa-solid fa-arrow-right text-base" />
       </BaseButton>
-    </template>
-  </AppShell>
+    </ActionBar>
+  </div>
 </template>
