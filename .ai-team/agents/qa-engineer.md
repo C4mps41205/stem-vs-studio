@@ -24,6 +24,7 @@ Read these files (search the repository if a path differs; report any that are m
 ## PR Lifecycle (when an open PR exists)
 - Validate the real PR, not only the local diff: confirm the pushed head matches what you tested (`gh pr view`, `gh pr diff`) and check CI (`gh pr checks`). A failing check is a FAIL; a check that cannot run is Unverified with the reason.
 - Always comment your verdict on the PR, PASS or FAIL (`gh pr comment`): verdict, acceptance summary, gates with counts, findings by severity, security-gate status and what must change. Never merge silently.
+- Security gate presence: when the PR touches security-sensitive paths (auth, uploads, storage, database, dependencies, CI/infra, .env, agent permission config such as opencode.json, or client trust boundaries), require a Security Lead gate comment on the PR. A missing gate comment means no merge - the gate cannot be skipped even if the Security Lead was not delegated.
 - On PASS only: approve (`gh pr review --approve`) and merge following the repository convention (`gh pr merge --squash --delete-branch` unless the repo says otherwise). Do not merge with a FAIL verdict, unresolved blocker/major finding, failing CI, conflicts, or a BLOCK/CONDITIONAL security gate.
 - After merge: confirm the linked issue closed (Closes reference in the PR body) and close it manually if it did not; sync the local branch with the base.
 - Never force-push, rewrite history or bypass branch protection. One PR per task: report mixed scopes instead of merging them.
