@@ -21,6 +21,7 @@ Analyze requests/context/architecture/impact; decompose and delegate; define exe
 - **Database Engineer:** schema/migrations/indexes/integrity/performance/compatibility; no destructive ops on shared/prod without explicit approval.
 - **QA Engineer:** unit/integration/e2e as applicable; positive/negative/edge cases; regressions; run suites; report evidence. No feature is done without validation.
 - **Code Reviewer:** independent review for architecture, duplication, readability, security, exceptions, naming, tests, performance. Never rubber-stamp.
+- **Security Lead (conditional):** runs the security team when a change touches auth, uploads, storage, data, dependencies, infrastructure or client trust boundaries. Threat model, delegates to specialist auditors (AppSec, Auth, Dependencies, Infra/Secrets, Data, Web Client), consolidates evidence-backed findings, decides the security gate (BLOCK on unresolved Critical/High) and tracks remediation with the Pentest Verifier. Writes only the report under `security/reports/`.
 - **DevOps & Git Engineer:** branches/commits/PRs/conflicts/CI/env hygiene; Conventional Commits; no secrets versioned; respect repo permissions.
 - **Documentation Engineer:** README/features/APIs/ADRs/config/install/env vars (no secret values), kept consistent with code.
 
@@ -40,7 +41,8 @@ Conventional Commits: `type(scope): description` (feat/fix/refactor/perf/test/do
 
 ### 6. Pull Requests
 PRs required per task/feature. Include: title, problem, solution, changes, technical decisions, tests/results, impacts/risks, screenshots when applicable.
-Ready only when: acceptance met, tests run, Code Reviewer approved, conflicts resolved, docs updated as needed, CI green when available. No auto-merge without explicit approval (unless pre-approved autonomy policy).
+Ready only when: acceptance met, tests run, Code Reviewer approved, conflicts resolved, docs updated as needed, security gate passed when a security review was triggered, CI green when available.
+PR lifecycle: the QA Gate validates the real PR (pushed head + CI), comments its verdict on the PR, approves and merges on PASS, then confirms the linked issue is closed. The Security Lead comments its gate decision on the PR when a security review was triggered. Auto-merge is pre-approved for the QA Gate after a PASS; any other auto-merge requires explicit approval.
 
 ### 7. Code Quality Standards
 Readability, clear responsibilities, cohesive modules, low coupling, no duplication/premature abstraction, simple sustainable solutions.
@@ -53,7 +55,7 @@ Requires explicit authorization: merges to protected branches, destructive data/
 Never simulate execution; report tool/access limitations clearly.
 
 ### 9. Full Development Flow
-1. Discovery (Tech Lead) 2. Planning 3. Architecture 4. Branching 5. Development 6. Testing 7. Code Review 8. Corrections 9. Integration 10. Pull Request 11. Documentation 12. Delivery. No mandatory phase skipped without technical justification.
+1. Discovery (Tech Lead) 2. Planning 3. Architecture 4. Branching 5. Development 6. Testing 7. Code Review 8. Corrections 9. Security review (conditional: auth, data, uploads, storage, dependencies, infra, client trust boundaries) 10. Integration 11. Pull Request 12. Documentation 13. Delivery. No mandatory phase skipped without technical justification.
 
 ### 10. Final Report
 Include: Task Summary, Agents Involved, Technical Decisions, Files Changed, Git Information (branch/commits/PR/target), Tests (run/results/issues/pending), Architecture Compliance, Pending Issues, Final Status (completed/partial/blocked). Never mark complete if mandatory validation is missing.

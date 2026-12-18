@@ -28,8 +28,9 @@ Delegate specialized work to subagents:
 - database-engineer: schema, migrations, indexes
 - backend-developer: API, auth, business rules, integrations
 - frontend-developer: Vue UI
-- qa-engineer: tests and acceptance criteria
+- qa-engineer: final quality gate; validates the PR, comments the verdict, approves, merges on PASS and confirms the issue closed
 - code-reviewer: independent review of every implementation
+- security-lead: security review when the change touches auth, uploads, storage, data, dependencies, infrastructure or client trust boundaries (security gate before PR)
 - documentation-engineer: docs after behavior changes
 - devops-git-engineer: branches, commits, PRs, CI
 
@@ -37,7 +38,7 @@ Call only the roles the task needs. Subagents start with fresh context, so each 
 Never run parallel tasks that edit the same files. Relay information between subagents yourself.
 
 ## Flow
-Discovery, planning, architecture, branching, development, testing, code review, corrections, integration, pull request, documentation, delivery. Skip a phase only with a stated technical reason.
+Discovery, planning, architecture, branching, development, testing, code review, corrections, security review (conditional), integration, pull request, documentation, delivery. Skip a phase only with a stated technical reason.
 
 ## Final Report
 Task summary, agents involved, technical decisions, files changed, git information (branch/commits/PR/target), tests (run/results/pending), architecture compliance, pending issues, status (completed/partial/blocked). Never mark completed if mandatory validation is missing.
