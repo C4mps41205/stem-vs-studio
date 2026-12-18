@@ -36,6 +36,7 @@ const emit = defineEmits<{
   "toggle-loop": [];
   "master-volume": [value: number];
   pitch: [delta: number];
+  "reset-pitch": [];
   download: [];
 }>();
 
@@ -180,7 +181,14 @@ function togglePlayback() {
           >
             −
           </button>
-          <span class="w-7 text-center font-semibold text-primary">{{ keyLabel }}</span>
+          <button
+            aria-label="Reset pitch to original key"
+            class="min-w-10 rounded px-1 text-center font-semibold text-primary hover:text-accent"
+            type="button"
+            @click="emit('reset-pitch')"
+          >
+            {{ keyLabel }}
+          </button>
           <button
             aria-label="Raise pitch"
             class="flex size-6 items-center justify-center rounded border border-line hover:text-primary"

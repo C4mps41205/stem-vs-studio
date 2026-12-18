@@ -9,7 +9,9 @@ import StatusBadge from "../components/ui/StatusBadge.vue";
 import { ApiError, errorMessage } from "../services/api";
 import { downloadAudioFile, getFileMediaUrl, getFileWaveform } from "../services/audio-media";
 import { createSynchronizedPlayback, type TrackPlaybackControls } from "../services/audio-playback";
+import { detectKey, formatKeyLabel } from "../services/key-detection";
 import { createMetronome } from "../services/metronome";
+import { createPitchShift } from "../services/pitch-shift";
 import { getProjectDetails, type ProjectDetails } from "../services/projects";
 import {
   getSeparationJob,
@@ -31,6 +33,7 @@ const timelineViewport = ref<HTMLElement | null>(null);
 const timelineScroll = ref({ canScrollLeft: false, canScrollRight: false });
 const playback = createSynchronizedPlayback();
 const metronome = createMetronome();
+const pitchShift = createPitchShift();
 const objectUrls = new Map<string, string>();
 let metronomeTrackId: string | null = null;
 let requestVersion = 0;
@@ -48,7 +51,7 @@ let playheadFrame = 0;
 const bpm = ref(120);
 const timeSignature = ref("4/4");
 const pitchOffset = ref(0);
-const keyNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const originalKey = ref("C");
 
 type GridUnit = "beats" | "seconds";
 type GridMark = { fraction: number; major: boolean; label: string | null };
@@ -109,7 +112,7 @@ const selectedTrack = computed(
   () => workspaceTracks.value.find((track) => track.id === selectedTrackId.value) ?? null
 );
 const timelineWidthPx = computed(() => Math.round(864 * zoom.value));
-const keyLabel = computed(() => keyNames[((pitchOffset.value % 12) + 12) % 12]);
+const keyLabel = computed(() => formatKeyLabel(originalKey.value, pitchOffset.value));
 const loopSelection = computed(() => {
   const total = playback.duration.value;
   if (!loopEnabled.value || total <= 0 || loopEnd.value <= loopStart.value) return null;
@@ -263,14 +266,24 @@ function releaseAllObjectUrls() {
   objectUrls.clear();
 }
 
-async function preloadAudio(url: string, signal: AbortSignal): Promise<string> {
-  if (typeof fetch !== "function" || typeof URL.createObjectURL !== "function") return url;
+async function preloadAudio(url: string, signal: AbortSignal): Promise<{ url: string; blob: Blob | null }> {
+  if (typeof fetch !== "function" || typeof URL.createObjectURL !== "function") return { url, blob: null };
   const response = await fetch(url, { credentials: "omit", signal });
   if (!response.ok) {
     throw new ApiError(response.status, "audio_preload_failed", `Storage could not download this audio file (HTTP ${response.status}).`);
   }
   const blob = await response.blob();
-  return URL.createObjectURL(blob);
+  return { url: URL.createObjectURL(blob), blob };
+}
+
+async function detectOriginalKey(blob: Blob, version: number) {
+  try {
+    const result = await detectKey(await blob.arrayBuffer());
+    if (version !== requestVersion) return;
+    originalKey.value = result.key;
+  } catch {
+    /* keep the C fallback when detection is unavailable */
+  }
 }
 
 async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, version: number) {
@@ -288,7 +301,8 @@ async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, versio
     try {
       const media = await getFileMediaUrl(fileId, signal);
       if (!stillCurrent()) return;
-      const playableUrl = await preloadAudio(media.url, signal);
+      const preloaded = await preloadAudio(media.url, signal);
+      const playableUrl = preloaded.url;
       if (!stillCurrent()) {
         if (playableUrl !== media.url) URL.revokeObjectURL(playableUrl);
         return;
@@ -298,6 +312,7 @@ async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, versio
         objectUrls.set(track.id, playableUrl);
       }
       track.mediaUrl = playableUrl;
+      if (track.kind === "source" && preloaded.blob) void detectOriginalKey(preloaded.blob, version);
     } catch (caught) {
       if (!stillCurrent() || isAbortError(caught)) return;
       track.mediaState = caught instanceof ApiError && caught.status === 404 ? "unavailable" : "error";
@@ -348,6 +363,7 @@ async function loadProject() {
   currentJob.value = null;
   workspaceTracks.value = [];
   selectedTrackId.value = null;
+  originalKey.value = "C";
   releaseAllObjectUrls();
   playback.configure([]);
 
@@ -441,6 +457,7 @@ function controlsFor(trackId: string): TrackPlaybackControls {
 
 function setAudioElement(trackId: string, element: HTMLAudioElement | null) {
   playback.setAudioElement(trackId, element);
+  pitchShift.attach(trackId, element);
 }
 
 function handleTrackMediaReady(track: WorkspaceTrack) {
@@ -567,7 +584,27 @@ function clearLoop() {
 }
 
 function changePitch(delta: number) {
-  pitchOffset.value = (pitchOffset.value + delta + 12) % 12;
+  setPitch(pitchOffset.value + delta);
+}
+
+function setPitch(value: number) {
+  const next = Math.max(-12, Math.min(12, Math.round(value)));
+  pitchOffset.value = next;
+  void pitchShift.setSemitones(next);
+}
+
+function resetPitch() {
+  setPitch(0);
+}
+
+function startPlayback() {
+  void pitchShift.resume();
+  void playback.play();
+}
+
+function pausePlayback() {
+  playback.pause();
+  pitchShift.suspend();
 }
 
 function onDownloadCurrent() {
@@ -622,6 +659,10 @@ watch(playback.isPlaying, (playing) => {
   }
 });
 
+watch(playback.isPlaying, (playing) => {
+  if (!playing) pitchShift.suspend();
+});
+
 watch(
   () => [route.params.projectId, route.query.jobId] as const,
   () => void loadProject(),
@@ -636,6 +677,7 @@ onBeforeUnmount(() => {
   metronome.stop();
   releaseAllObjectUrls();
   playback.pause();
+  pitchShift.dispose();
 });
 </script>
 
@@ -905,9 +947,10 @@ onBeforeUnmount(() => {
       @download="onDownloadCurrent"
       @forward="seekBy(5)"
       @master-volume="playback.setMasterVolume($event)"
-      @pause="playback.pause()"
+      @pause="pausePlayback"
       @pitch="changePitch"
-      @play="playback.play()"
+      @play="startPlayback"
+      @reset-pitch="resetPitch"
       @rewind="seekBy(-5)"
       @seek="playback.seek($event)"
       @toggle-loop="toggleLoop"

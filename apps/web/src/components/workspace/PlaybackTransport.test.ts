@@ -33,4 +33,25 @@ describe("playback transport", () => {
 
     expect(wrapper.get('input[aria-label="Seek through the song"]').attributes("disabled")).toBeDefined();
   });
+
+  it("emits pitch changes and a reset from the key controls", async () => {
+    const wrapper = mount(PlaybackTransport, {
+      props: {
+        isPlaying: false,
+        currentTime: 0,
+        duration: 120,
+        error: "",
+        canPlay: true,
+        keyLabel: "D (+2)"
+      }
+    });
+
+    await wrapper.get('button[aria-label="Lower pitch"]').trigger("click");
+    await wrapper.get('button[aria-label="Raise pitch"]').trigger("click");
+    await wrapper.get('button[aria-label="Reset pitch to original key"]').trigger("click");
+
+    expect(wrapper.emitted("pitch")).toEqual([[-1], [1]]);
+    expect(wrapper.emitted("reset-pitch")).toHaveLength(1);
+    expect(wrapper.get('button[aria-label="Reset pitch to original key"]').text()).toBe("D (+2)");
+  });
 });
