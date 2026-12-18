@@ -79,7 +79,7 @@
       "prompt": "{file:./.ai-team/agents/documentation-engineer.md}"
     },
     "security-lead": {
-      "mode": "primary",
+      "mode": "all",
       "description": "Runs the security team: threat model, delegation, consolidated findings, security gate, PR gate comment and remediation tracking",
       "prompt": "{file:./.ai-team/agents/security-lead.md}",
       "permission": {
