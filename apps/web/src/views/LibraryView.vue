@@ -46,7 +46,7 @@ async function signOut() {
 
 <template>
   <div class="min-h-screen bg-canvas text-primary">
-    <div class="mx-auto flex min-h-screen max-w-screen-2xl">
+    <div class="flex min-h-screen max-w-screen-3xl">
       <aside
         class="hidden shrink-0 flex-col border-r border-line bg-panel/70 px-3 py-6 transition-[width] md:flex"
         :class="sidebarCollapsed ? 'w-20' : 'w-64'"
@@ -111,7 +111,7 @@ async function signOut() {
         </div>
       </aside>
 
-      <div class="flex min-w-0 flex-1 flex-col">
+      <div class="flex min-w-0 flex-1 flex-col max-w-8xl">
         <header class="border-b border-line px-5 py-4 sm:px-8">
           <div class="flex items-center justify-between md:hidden">
             <RouterLink class="flex items-center gap-2.5 text-sm font-semibold text-primary no-underline" :to="{ name: 'library' }">
