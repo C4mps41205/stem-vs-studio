@@ -32,11 +32,29 @@ vi.mock("../../lib/s3.js", () => ({
   objectExists: mocks.objectExists,
 }));
 
-import { getFileDownloadUrl, getFileWaveform } from "./projects.service.js";
+import {
+  getFileDownloadUrl,
+  getFileWaveform,
+  getProject,
+  updatePlaybackPreferences,
+} from "./projects.service.js";
 
 const userId = "00000000-0000-0000-0000-000000000001";
 const otherUserId = "00000000-0000-0000-0000-000000000002";
+const projectId = "00000000-0000-0000-0000-000000000004";
 const fileId = "00000000-0000-0000-0000-000000000003";
+const projectRow = {
+  id: projectId,
+  name: "Song",
+  status: "draft",
+  duration_ms: null,
+  source_file_id: null,
+  current_timeline_version_id: null,
+  original_key: null,
+  pitch_offset: 0,
+  created_at: new Date("2026-01-01T00:00:00Z"),
+  updated_at: new Date("2026-01-01T00:00:00Z"),
+};
 const objectKey = "users/user-id/uploads/source.wav";
 const audioFile = {
   id: fileId,
@@ -55,6 +73,67 @@ const waveformArtifact = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe("project playback preferences", () => {
+  it("returns the persisted defaults (null key, zero offset) in project details", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [projectRow] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await expect(getProject(userId, projectId)).resolves.toMatchObject({
+      id: projectId,
+      originalKey: null,
+      pitchOffset: 0,
+    });
+  });
+
+  it("hides another user's project behind project_not_found", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [] });
+
+    await expect(
+      updatePlaybackPreferences(otherUserId, projectId, { pitchOffset: 2 })
+    ).rejects.toMatchObject({ status: 404, code: "project_not_found" } satisfies Partial<HttpError>);
+    expect(mocks.query).toHaveBeenCalledWith(
+      expect.stringContaining("id=$1 AND user_id=$2"),
+      [projectId, otherUserId],
+    );
+  });
+
+  it("updates and returns the persisted preferences", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [projectRow] })
+      .mockResolvedValueOnce({ rows: [{ original_key: "C major", pitch_offset: -3 }] });
+
+    await expect(
+      updatePlaybackPreferences(userId, projectId, { originalKey: "C major", pitchOffset: -3 })
+    ).resolves.toEqual({ originalKey: "C major", pitchOffset: -3 });
+    expect(mocks.query).toHaveBeenLastCalledWith(
+      expect.stringContaining("UPDATE projects"),
+      ["C major", -3, projectId, userId],
+    );
+  });
+
+  it("clears the original key and accepts the offset bounds", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [{ ...projectRow, original_key: "G", pitch_offset: 5 }] })
+      .mockResolvedValueOnce({ rows: [{ original_key: null, pitch_offset: 12 }] });
+
+    await expect(
+      updatePlaybackPreferences(userId, projectId, { originalKey: null, pitchOffset: 12 })
+    ).resolves.toEqual({ originalKey: null, pitchOffset: 12 });
+  });
+
+  it("returns current values without writing when no preference is provided", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [projectRow] });
+
+    await expect(updatePlaybackPreferences(userId, projectId, {})).resolves.toEqual({
+      originalKey: null,
+      pitchOffset: 0,
+    });
+    expect(mocks.query).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("file playback and waveform access", () => {
