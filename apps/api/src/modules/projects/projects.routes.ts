@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 import { handleRouteError } from "../../lib/http.js";
 import {
@@ -8,12 +9,32 @@ import {
   playbackPreferencesSchema,
   separationModelSchema
 } from "./projects.schemas.js";
+import {
+  completeRecordedTrackSchema,
+  createRecordedUploadSchema,
+  idParamSchema,
+  updateTrackSchema
+} from "./recorded-tracks.schemas.js";
+import { waveformPeaksSchema } from "./waveform.schemas.js";
 import * as projectService from "./projects.service.js";
+import * as recordedTrackService from "./recorded-tracks.service.js";
 import * as jobService from "./jobs.service.js";
 import * as lyricsService from "./lyrics.service.js";
 import { projectIdParamSchema, upsertLyricsSchema } from "./lyrics.schemas.js";
 
 export const projectsRouter = Router();
+
+const recordingUploadLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  // Runs after requireAuth, so authenticated requests are keyed per user.
+  keyGenerator: (req) => {
+    const userId = (req as AuthenticatedRequest).user?.id;
+    return userId ? `user:${userId}` : ipKeyGenerator(req.ip ?? "");
+  }
+});
 
 projectsRouter.use(requireAuth);
 
@@ -119,5 +140,46 @@ projectsRouter.get("/files/:fileId/url", async (req: AuthenticatedRequest, res) 
 projectsRouter.get("/files/:fileId/waveform", async (req: AuthenticatedRequest, res) => {
   try {
     res.json(await projectService.getFileWaveform(req.user!.id, req.params.fileId));
+  } catch (err) { handleRouteError(err, res); }
+});
+
+projectsRouter.post("/projects/:projectId/recorded-tracks/uploads", recordingUploadLimiter, async (req: AuthenticatedRequest, res) => {
+  try {
+    const projectId = idParamSchema.parse(req.params.projectId);
+    const body = createRecordedUploadSchema.parse(req.body ?? {});
+    res.status(201).json(await recordedTrackService.createRecordedUpload(req.user!.id, projectId, body));
+  } catch (err) { handleRouteError(err, res); }
+});
+
+projectsRouter.post("/projects/:projectId/recorded-tracks/:fileId/complete", recordingUploadLimiter, async (req: AuthenticatedRequest, res) => {
+  try {
+    const projectId = idParamSchema.parse(req.params.projectId);
+    const fileId = idParamSchema.parse(req.params.fileId);
+    const body = completeRecordedTrackSchema.parse(req.body ?? {});
+    res.status(201).json(await recordedTrackService.completeRecordedTrack(req.user!.id, projectId, fileId, body));
+  } catch (err) { handleRouteError(err, res); }
+});
+
+projectsRouter.patch("/tracks/:trackId", async (req: AuthenticatedRequest, res) => {
+  try {
+    const trackId = idParamSchema.parse(req.params.trackId);
+    const body = updateTrackSchema.parse(req.body ?? {});
+    res.json(await recordedTrackService.updateTrack(req.user!.id, trackId, body));
+  } catch (err) { handleRouteError(err, res); }
+});
+
+projectsRouter.delete("/tracks/:trackId", async (req: AuthenticatedRequest, res) => {
+  try {
+    const trackId = idParamSchema.parse(req.params.trackId);
+    await recordedTrackService.deleteRecordedTrack(req.user!.id, trackId);
+    res.status(204).end();
+  } catch (err) { handleRouteError(err, res); }
+});
+
+projectsRouter.post("/files/:fileId/waveform", recordingUploadLimiter, async (req: AuthenticatedRequest, res) => {
+  try {
+    const fileId = idParamSchema.parse(req.params.fileId);
+    const body = waveformPeaksSchema.parse(req.body ?? {});
+    res.status(201).json(await recordedTrackService.storeRecordingWaveform(req.user!.id, fileId, body));
   } catch (err) { handleRouteError(err, res); }
 });

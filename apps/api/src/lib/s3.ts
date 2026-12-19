@@ -35,15 +35,30 @@ function isMissingObjectError(error: unknown): boolean {
   );
 }
 
-export async function createUploadUrl(objectKey: string, contentType: string): Promise<string> {
+export async function createUploadUrl(
+  objectKey: string,
+  contentType: string,
+  contentLength?: number
+): Promise<string> {
   return getSignedUrl(
     client,
     new PutObjectCommand({
       Bucket: env.S3_BUCKET,
       Key: objectKey,
-      ContentType: contentType
+      ContentType: contentType,
+      ...(contentLength === undefined ? {} : { ContentLength: contentLength })
     }),
     { expiresIn: env.UPLOAD_URL_TTL_SECONDS }
+  );
+}
+
+export async function putObjectBytes(
+  objectKey: string,
+  body: Uint8Array | string,
+  contentType: string
+): Promise<void> {
+  await client.send(
+    new PutObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey, Body: body, ContentType: contentType })
   );
 }
 
@@ -90,6 +105,17 @@ export async function objectExists(objectKey: string): Promise<boolean> {
     return true;
   } catch (error) {
     if (isMissingObjectError(error)) return false;
+    throw error;
+  }
+}
+
+/** Returns the stored object size, or null when the object does not exist. */
+export async function getObjectSize(objectKey: string): Promise<number | null> {
+  try {
+    const response = await client.send(new HeadObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey }));
+    return response.ContentLength ?? null;
+  } catch (error) {
+    if (isMissingObjectError(error)) return null;
     throw error;
   }
 }

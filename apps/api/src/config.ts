@@ -25,6 +25,7 @@ const envSchema = z.object({
   EMAIL_VERIFICATION_TTL_HOURS: z.coerce.number().int().positive().default(24),
   PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().positive().default(60),
   MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(104857600),
+  MAX_RECORDING_BYTES: z.coerce.number().int().positive().default(104857600),
   UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   FILE_URL_TTL_SECONDS: z.coerce.number().int().positive().default(3600),
   AUDIO_QUEUE_NAME: z.string().min(1).default("audio"),

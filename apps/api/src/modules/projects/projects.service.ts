@@ -11,11 +11,13 @@ import {
   objectExists
 } from "../../lib/s3.js";
 import { allowedAudioExtensions } from "./projects.schemas.js";
+import {
+  MAX_WAVEFORM_BYTES,
+  MAX_WAVEFORM_PEAKS,
+  WAVEFORM_MIME_TYPE
+} from "./waveform.schemas.js";
 
 const env = loadEnv();
-const MAX_WAVEFORM_BYTES = 32 * 1024;
-const MAX_WAVEFORM_PEAKS = 2048;
-const WAVEFORM_MIME_TYPE = "application/json";
 
 type WaveformPeaks = {
   version: 1;
@@ -71,7 +73,7 @@ type TimelineRow = {
   click_settings_json: unknown;
 };
 
-type TrackRow = {
+export type TrackRow = {
   id: string;
   type: string;
   stem_kind: string | null;
@@ -82,6 +84,7 @@ type TrackRow = {
   is_muted: boolean;
   is_solo: boolean;
   source_file_id: string | null;
+  start_offset_ms: number;
   object_key: string | null;
 };
 
@@ -106,7 +109,7 @@ function mapTimeline(row: TimelineRow | undefined) {
   };
 }
 
-function mapTrack(row: TrackRow) {
+export function mapTrack(row: TrackRow) {
   return {
     id: row.id,
     type: row.type,
@@ -118,6 +121,7 @@ function mapTrack(row: TrackRow) {
     isMuted: row.is_muted,
     isSolo: row.is_solo,
     sourceFileId: row.source_file_id,
+    startOffsetMs: row.start_offset_ms,
     objectKey: row.object_key
   };
 }
@@ -268,7 +272,7 @@ export async function getProject(userId: string, projectId: string) {
   );
   const tracksResult = await pool.query<TrackRow>(
     `SELECT t.id,t.type,t.stem_kind,t.name,t.display_order,t.volume_db,t.pan,t.is_muted,t.is_solo,
-            t.source_file_id,f.object_key
+            t.source_file_id,t.start_offset_ms,f.object_key
      FROM tracks t
      LEFT JOIN file_objects f ON f.id=t.source_file_id
      WHERE t.project_id=$1
@@ -370,7 +374,7 @@ function parseWaveformPeaks(value: unknown): WaveformPeaks | null {
 
 export async function getFileWaveform(userId: string, fileId: string) {
   const audioFile = await findOwnedFile(userId, fileId);
-  if (!audioFile || !["source_audio", "stem"].includes(audioFile.purpose)) {
+  if (!audioFile || !["source_audio", "stem", "recorded_track"].includes(audioFile.purpose)) {
     fail(404, "file_not_found", "Audio file object not found.");
   }
   if (audioFile.upload_status !== "uploaded") {
