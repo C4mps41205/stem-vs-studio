@@ -1,15 +1,25 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProjectWorkspaceView from "./ProjectWorkspaceView.vue";
 
 const mocks = vi.hoisted(() => ({
   route: { params: { projectId: "project-1" }, query: { jobId: "job-1" } },
   getProjectDetails: vi.fn(),
+  updatePlaybackPreferences: vi.fn(),
   getSeparationJob: vi.fn(),
   getFileMediaUrl: vi.fn(),
-  getFileWaveform: vi.fn()
+  getFileWaveform: vi.fn(),
+  detectKey: vi.fn(),
+  pitchShift: {
+    attach: vi.fn(),
+    setSemitones: vi.fn(() => Promise.resolve()),
+    resume: vi.fn(() => Promise.resolve()),
+    suspend: vi.fn(() => Promise.resolve()),
+    dispose: vi.fn(),
+    latencySeconds: vi.fn(() => 0)
+  }
 }));
 
 vi.mock("vue-router", () => ({
@@ -22,7 +32,8 @@ vi.mock("vue-router", () => ({
 }));
 
 vi.mock("../services/projects", () => ({
-  getProjectDetails: mocks.getProjectDetails
+  getProjectDetails: mocks.getProjectDetails,
+  updatePlaybackPreferences: mocks.updatePlaybackPreferences
 }));
 
 vi.mock("../services/separation", () => ({
@@ -37,14 +48,55 @@ vi.mock("../services/audio-media", () => ({
   getFileWaveform: mocks.getFileWaveform
 }));
 
-describe("project workspace timeline navigation", () => {
+vi.mock("../services/pitch-shift", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/pitch-shift")>();
+  return { ...actual, createPitchShift: () => mocks.pitchShift };
+});
+
+vi.mock("../services/key-detection", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/key-detection")>();
+  return { ...actual, detectKey: mocks.detectKey };
+});
+
+/** jsdom has no object-URL support: install it for media preloading and restore it afterwards. */
+function stubObjectUrls(): () => void {
+  const target = URL as unknown as Record<string, unknown>;
+  const originalCreate = target.createObjectURL;
+  const originalRevoke = target.revokeObjectURL;
+  target.createObjectURL = vi.fn(() => "blob:test");
+  target.revokeObjectURL = vi.fn();
+  return () => {
+    if (originalCreate === undefined) Reflect.deleteProperty(URL, "createObjectURL");
+    else target.createObjectURL = originalCreate;
+    if (originalRevoke === undefined) Reflect.deleteProperty(URL, "revokeObjectURL");
+    else target.revokeObjectURL = originalRevoke;
+  };
+}
+
+describe("project workspace", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
+    // jsdom does not implement media playback; unmounting the view calls pause().
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+    mocks.pitchShift.setSemitones.mockResolvedValue(undefined);
+    mocks.pitchShift.resume.mockResolvedValue(undefined);
+    mocks.pitchShift.suspend.mockResolvedValue(undefined);
+    mocks.pitchShift.latencySeconds.mockReturnValue(0);
+    mocks.detectKey.mockResolvedValue({ key: "C", confidence: 0 });
+    mocks.updatePlaybackPreferences.mockImplementation(
+      async (_projectId: string, update: { originalKey?: string | null; pitchOffset?: number }) => ({
+        originalKey: update.originalKey ?? null,
+        pitchOffset: update.pitchOffset ?? 0
+      })
+    );
     mocks.getProjectDetails.mockResolvedValue({
       id: "project-1",
       name: "Test project",
       status: "ready",
       durationMs: 6000,
       sourceFileId: "source-file",
+      originalKey: null,
+      pitchOffset: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
       tracks: []
@@ -76,6 +128,12 @@ describe("project workspace timeline navigation", () => {
         peaks: [0.5]
       }
     }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("exposes keyboard-focusable scroll controls for an overflowing timeline", async () => {
@@ -113,5 +171,125 @@ describe("project workspace timeline navigation", () => {
     await flushPromises();
 
     expect(wrapper.get('button[aria-label="Unmute Original mix"]').attributes("aria-pressed")).toBe("true");
+  });
+
+  it("routes transport pitch changes to the shifter", async () => {
+    const wrapper = mount(ProjectWorkspaceView);
+    await flushPromises();
+
+    await wrapper.get('button[aria-label="Raise pitch"]').trigger("click");
+    expect(mocks.pitchShift.setSemitones).toHaveBeenLastCalledWith(1);
+  });
+
+  it("resets the pitch offset from the transport", async () => {
+    mocks.getProjectDetails.mockResolvedValue({
+      id: "project-1",
+      name: "Test project",
+      status: "ready",
+      durationMs: 6000,
+      sourceFileId: "source-file",
+      originalKey: "D",
+      pitchOffset: -3,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      tracks: []
+    });
+
+    const wrapper = mount(ProjectWorkspaceView);
+    await flushPromises();
+    expect(wrapper.get('button[aria-label^="Reset pitch"]').text()).toBe("B (-3)");
+
+    await wrapper.get('button[aria-label^="Reset pitch"]').trigger("click");
+    expect(mocks.pitchShift.setSemitones).toHaveBeenLastCalledWith(0);
+  });
+
+  it("applies the detected key only when the project has no saved key", async () => {
+    const blob = {
+      size: 8,
+      arrayBuffer: vi.fn(async () => new ArrayBuffer(8)),
+      slice: vi.fn()
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, blob: async () => blob })));
+    const restoreObjectUrls = stubObjectUrls();
+    mocks.detectKey.mockResolvedValue({ key: "G", confidence: 0.8 });
+
+    try {
+      const wrapper = mount(ProjectWorkspaceView);
+      await flushPromises();
+      await vi.waitFor(() => {
+        expect(wrapper.get('button[aria-label^="Reset pitch"]').text()).toBe("G");
+      });
+      expect(mocks.detectKey).toHaveBeenCalled();
+      wrapper.unmount();
+    } finally {
+      restoreObjectUrls();
+    }
+  });
+
+  it("keeps a saved key when detection finds a different one", async () => {
+    const blob = {
+      size: 8,
+      arrayBuffer: vi.fn(async () => new ArrayBuffer(8)),
+      slice: vi.fn()
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, blob: async () => blob })));
+    const restoreObjectUrls = stubObjectUrls();
+    mocks.getProjectDetails.mockResolvedValue({
+      id: "project-1",
+      name: "Test project",
+      status: "ready",
+      durationMs: 6000,
+      sourceFileId: "source-file",
+      originalKey: "Bb",
+      pitchOffset: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      tracks: []
+    });
+    mocks.detectKey.mockResolvedValue({ key: "G", confidence: 0.8 });
+
+    try {
+      const wrapper = mount(ProjectWorkspaceView);
+      await flushPromises();
+      await vi.waitFor(() => expect(mocks.detectKey).toHaveBeenCalled());
+      await flushPromises();
+      expect(wrapper.get('button[aria-label^="Reset pitch"]').text()).toBe("Bb");
+      wrapper.unmount();
+    } finally {
+      restoreObjectUrls();
+    }
+  });
+
+  it("restores the saved pitch offset and persists changes after the debounce", async () => {
+    mocks.getProjectDetails.mockResolvedValue({
+      id: "project-1",
+      name: "Test project",
+      status: "ready",
+      durationMs: 6000,
+      sourceFileId: "source-file",
+      originalKey: "D",
+      pitchOffset: 2,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      tracks: []
+    });
+
+    const wrapper = mount(ProjectWorkspaceView);
+    await flushPromises();
+
+    expect(mocks.pitchShift.setSemitones).toHaveBeenCalledWith(2);
+    expect(wrapper.get('button[aria-label^="Reset pitch"]').text()).toBe("E (+2)");
+
+    vi.useFakeTimers();
+    await wrapper.get('button[aria-label="Raise pitch"]').trigger("click");
+    expect(mocks.pitchShift.setSemitones).toHaveBeenLastCalledWith(3);
+    expect(mocks.updatePlaybackPreferences).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(700);
+    expect(mocks.updatePlaybackPreferences).toHaveBeenCalledWith("project-1", {
+      originalKey: "D",
+      pitchOffset: 3
+    });
+    wrapper.unmount();
   });
 });

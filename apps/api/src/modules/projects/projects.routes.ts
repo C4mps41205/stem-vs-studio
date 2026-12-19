@@ -5,6 +5,7 @@ import {
   completeUploadSchema,
   createProjectSchema,
   createUploadSchema,
+  playbackPreferencesSchema,
   separationModelSchema
 } from "./projects.schemas.js";
 import * as projectService from "./projects.service.js";
@@ -61,6 +62,13 @@ projectsRouter.put("/projects/:projectId/lyrics", async (req: AuthenticatedReque
     const projectId = projectIdParamSchema.parse(req.params.projectId);
     const body = upsertLyricsSchema.parse(req.body ?? {});
     res.json(await lyricsService.upsertLyrics(req.user!.id, projectId, body));
+  } catch (err) { handleRouteError(err, res); }
+});
+
+projectsRouter.patch("/projects/:projectId/playback-preferences", async (req: AuthenticatedRequest, res) => {
+  try {
+    const body = playbackPreferencesSchema.parse(req.body ?? {});
+    res.json(await projectService.updatePlaybackPreferences(req.user!.id, req.params.projectId, body));
   } catch (err) { handleRouteError(err, res); }
 });
 

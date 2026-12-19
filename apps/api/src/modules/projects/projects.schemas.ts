@@ -18,3 +18,8 @@ export const createProjectSchema = z.object({
 });
 
 export const separationModelSchema = z.enum(["2stems", "4stems", "5stems"]);
+
+export const playbackPreferencesSchema = z.object({
+  originalKey: z.string().trim().max(8).nullable().optional(),
+  pitchOffset: z.number().int().min(-12).max(12).optional()
+});

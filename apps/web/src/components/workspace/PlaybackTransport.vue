@@ -13,6 +13,7 @@ const props = withDefaults(
     bpm?: number;
     timeSignature?: string;
     keyLabel?: string;
+    pitchOffset?: number;
     masterVolume?: number;
     gridUnit?: "beats" | "seconds";
   }>(),
@@ -22,6 +23,7 @@ const props = withDefaults(
     bpm: 120,
     timeSignature: "4/4",
     keyLabel: "C",
+    pitchOffset: 0,
     masterVolume: 1,
     gridUnit: "beats"
   }
@@ -36,6 +38,7 @@ const emit = defineEmits<{
   "toggle-loop": [];
   "master-volume": [value: number];
   pitch: [delta: number];
+  "reset-pitch": [];
   download: [];
 }>();
 
@@ -174,16 +177,25 @@ function togglePlayback() {
           <span class="uppercase tracking-wider">Key</span>
           <button
             aria-label="Lower pitch"
-            class="flex size-6 items-center justify-center rounded border border-line hover:text-primary"
+            class="flex size-6 items-center justify-center rounded border border-line hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            :disabled="pitchOffset <= -12"
             type="button"
             @click="emit('pitch', -1)"
           >
             −
           </button>
-          <span class="w-7 text-center font-semibold text-primary">{{ keyLabel }}</span>
+          <button
+            :aria-label="`Reset pitch to ${keyLabel}`"
+            class="min-w-10 rounded px-1 text-center font-semibold text-primary hover:text-accent"
+            type="button"
+            @click="emit('reset-pitch')"
+          >
+            <span aria-live="polite">{{ keyLabel }}</span>
+          </button>
           <button
             aria-label="Raise pitch"
-            class="flex size-6 items-center justify-center rounded border border-line hover:text-primary"
+            class="flex size-6 items-center justify-center rounded border border-line hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            :disabled="pitchOffset >= 12"
             type="button"
             @click="emit('pitch', 1)"
           >
