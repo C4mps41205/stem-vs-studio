@@ -23,7 +23,18 @@ export type ProjectTrack = {
   displayOrder: number;
 };
 
-export type ProjectDetails = ProjectSummary & {
+/** Persisted playback key/transpose preferences for a project. */
+export type PlaybackPreferences = {
+  originalKey: string | null;
+  pitchOffset: number;
+};
+
+export type PlaybackPreferencesUpdate = {
+  originalKey?: string | null;
+  pitchOffset?: number;
+};
+
+export type ProjectDetails = ProjectSummary & PlaybackPreferences & {
   tracks: ProjectTrack[];
 };
 
@@ -67,6 +78,23 @@ function parseProjectSummary(value: unknown): ProjectSummary {
   };
 }
 
+function parsePlaybackPreferences(value: Record<string, unknown>): PlaybackPreferences {
+  const originalKey = value.originalKey;
+  const pitchOffset = value.pitchOffset;
+  if (!(originalKey === null || typeof originalKey === "string")) {
+    throw new ApiError(502, "invalid_project_response", "The API returned an invalid original key.");
+  }
+  if (
+    typeof pitchOffset !== "number" ||
+    !Number.isInteger(pitchOffset) ||
+    pitchOffset < -12 ||
+    pitchOffset > 12
+  ) {
+    throw new ApiError(502, "invalid_project_response", "The API returned an invalid pitch offset.");
+  }
+  return { originalKey, pitchOffset };
+}
+
 export async function listProjects(): Promise<ProjectSummary[]> {
   const response = await authenticatedRequest<ProjectListResponse>("/api/projects");
   if (!Array.isArray(response.items)) {
@@ -82,6 +110,7 @@ export async function getProjectDetails(projectId: string, signal?: AbortSignal)
   }
 
   const summary = parseProjectSummary(response);
+  const preferences = parsePlaybackPreferences(response);
   const tracks = response.tracks.map((value): ProjectTrack => {
     if (
       !isRecord(value) ||
@@ -103,7 +132,26 @@ export async function getProjectDetails(projectId: string, signal?: AbortSignal)
     };
   });
 
-  return { ...summary, tracks };
+  return { ...summary, ...preferences, tracks };
+}
+
+/**
+ * Persists the project's playback key/transpose preferences. Returns the values
+ * the API stored so callers can keep their local baseline in sync.
+ */
+export async function updatePlaybackPreferences(
+  projectId: string,
+  update: PlaybackPreferencesUpdate,
+  signal?: AbortSignal
+): Promise<PlaybackPreferences> {
+  const response = await authenticatedRequest<unknown>(
+    `/api/projects/${encodeURIComponent(projectId)}/playback-preferences`,
+    { method: "PATCH", body: update, signal }
+  );
+  if (!isRecord(response)) {
+    throw new ApiError(502, "invalid_project_response", "The API returned invalid playback preferences.");
+  }
+  return parsePlaybackPreferences(response);
 }
 
 export function filterProjects(

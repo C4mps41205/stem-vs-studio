@@ -3,9 +3,29 @@ export type MetronomeConfig = {
   beatsPerBar: number;
   volume: number;
   muted: boolean;
+  /**
+   * Delay applied to every click so it follows the latency-compensated music
+   * (the pitch-shift worklet buffers audio before it is audible).
+   */
+  latencySeconds?: number;
 };
 
 const SCHEDULE_AHEAD_SECONDS = 0.12;
+
+/**
+ * Converts a beat position (in song time) to the AudioContext time at which the
+ * click should sound. `latencySeconds` delays the click so it lines up with the
+ * audible, pitch-shifted music instead of the media element clock.
+ */
+export function beatScheduleTime(
+  beatSongTime: number,
+  anchorSongTime: number,
+  anchorContextTime: number,
+  latencySeconds = 0
+): number {
+  const latency = Number.isFinite(latencySeconds) && latencySeconds > 0 ? latencySeconds : 0;
+  return anchorContextTime + (beatSongTime - anchorSongTime) + latency;
+}
 
 export function createMetronome() {
   let context: AudioContext | null = null;
@@ -18,7 +38,13 @@ export function createMetronome() {
 
   function ensureContext(): AudioContext | null {
     if (typeof AudioContext === "undefined") return null;
-    if (!context) context = new AudioContext();
+    if (!context) {
+      try {
+        context = new AudioContext();
+      } catch {
+        return null;
+      }
+    }
     return context;
   }
 
@@ -44,7 +70,12 @@ export function createMetronome() {
     const horizon = context.currentTime + SCHEDULE_AHEAD_SECONDS;
     for (let guard = 0; guard < 64; guard += 1) {
       const beatSongTime = nextBeat * beatSeconds;
-      const scheduledTime = anchorContextTime + (beatSongTime - anchorSongTime);
+      const scheduledTime = beatScheduleTime(
+        beatSongTime,
+        anchorSongTime,
+        anchorContextTime,
+        config.latencySeconds
+      );
       if (scheduledTime > horizon) break;
       if (scheduledTime >= context.currentTime - 0.05) {
         const accent = nextBeat % Math.max(1, config.beatsPerBar) === 0;
