@@ -76,16 +76,34 @@ beforeEach(() => {
 });
 
 describe("project playback preferences", () => {
-  it("returns the persisted defaults (null key, zero offset) in project details", async () => {
+  it("returns the persisted defaults (null key, zero offset) and track offsets in project details", async () => {
     mocks.query
       .mockResolvedValueOnce({ rows: [projectRow] })
       .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [] });
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "00000000-0000-0000-0000-000000000009",
+            type: "recorded",
+            stem_kind: null,
+            name: "Recording",
+            display_order: 6,
+            volume_db: "0",
+            pan: "0",
+            is_muted: false,
+            is_solo: false,
+            source_file_id: null,
+            start_offset_ms: 4200,
+            object_key: null,
+          }
+        ]
+      });
 
     await expect(getProject(userId, projectId)).resolves.toMatchObject({
       id: projectId,
       originalKey: null,
       pitchOffset: 0,
+      tracks: [expect.objectContaining({ type: "recorded", startOffsetMs: 4200 })]
     });
   });
 
