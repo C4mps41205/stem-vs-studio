@@ -1,5 +1,6 @@
 import type { Response } from "express";
 import { ZodError } from "zod";
+import { getLogger } from "./logger.js";
 
 export class HttpError extends Error {
   status: number;
@@ -32,6 +33,6 @@ export function handleRouteError(err: unknown, res: Response): void {
     res.status(409).json({ error: "conflict", message: "Resource already exists or limit reached." });
     return;
   }
-  console.error("[api] unhandled route error", err);
+  getLogger().error({ err }, "unhandled route error");
   res.status(500).json({ error: "internal_error" });
 }

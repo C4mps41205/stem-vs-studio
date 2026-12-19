@@ -8,6 +8,7 @@ import {
 import * as authService from "./auth.service.js";
 import { AuthError } from "./auth.service.js";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
+import { getLogger } from "../../lib/logger.js";
 
 export const authRouter = Router();
 
@@ -44,7 +45,7 @@ function clearRefreshCookie(res: any) {
 function handleError(err: unknown, res: any) {
   if (err instanceof AuthError) return res.status(err.status).json({ error: err.code, message: err.message });
   if (err instanceof z.ZodError) return res.status(400).json({ error: "validation_error", issues: err.issues.map(i => ({ path: i.path.join("."), message: i.message })) });
-  console.error("[auth] unexpected error", err);
+  getLogger().error({ err }, "unexpected auth error");
   return res.status(500).json({ error: "internal_error" });
 }
 
