@@ -4,7 +4,7 @@ import { useRouter } from "vue-router";
 import { authState, logout } from "../../services/auth";
 import { prefetchRoute } from "../../services/route-loaders";
 
-export type ShellNavKey = "library" | "separation" | "project";
+export type ShellNavKey = "library" | "separation" | "logs" | "project";
 
 type NavItem = {
   key: string;
@@ -45,7 +45,8 @@ const initials = computed(() => {
 
 const icons: Record<string, string> = {
   library: "fa-book-open",
-  separation: "fa-scissors"
+  separation: "fa-scissors",
+  logs: "fa-terminal"
 };
 
 const navGroups: NavGroup[] = [
@@ -54,7 +55,8 @@ const navGroups: NavGroup[] = [
     label: "Workspace",
     items: [
       { key: "library", label: "Library", icon: "library", to: { name: "library" } },
-      { key: "separation", label: "Separate stems", icon: "separation", to: { name: "separation" } }
+      { key: "separation", label: "Separate stems", icon: "separation", to: { name: "separation" } },
+      { key: "logs", label: "Logs", icon: "logs", to: { name: "logs" } }
     ]
   }
 ];
