@@ -15,7 +15,7 @@ export type RouteTransitionName = "page" | "workspace" | "auth";
  */
 export function routeTransitionName(routeName: unknown): RouteTransitionName {
   if (routeName === "project") return "workspace";
-  if (routeName === "library" || routeName === "separation") return "page";
+  if (routeName === "library" || routeName === "separation" || routeName === "logs") return "page";
   return "auth";
 }
 

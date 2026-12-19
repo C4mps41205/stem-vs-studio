@@ -20,6 +20,7 @@ const router = createRouter({
         { path: "", redirect: { name: "library" } },
         { path: "library", name: "library", component: routeLoaders.library },
         { path: "separate", name: "separation", component: routeLoaders.separation },
+        { path: "logs", name: "logs", component: routeLoaders.logs },
         { path: "projects/:projectId", name: "project", component: routeLoaders.project }
       ]
     },

@@ -23,6 +23,7 @@
     "dependencies": {
         "@fortawesome/fontawesome-free": "^7.3.1",
         "@soundtouchjs/audio-worklet": "^2.1.1",
+        "loglevel": "^1.9.2",
         "vue-router": "^5.7.3"
     }
 }

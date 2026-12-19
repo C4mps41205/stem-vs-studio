@@ -48,6 +48,12 @@ The project workspace uses the authenticated `GET /api/files/:fileId/url` endpoi
 
 Each stem download requests a fresh signed URL and transfers that file only after the user activates its download action. Storage requests omit API credentials; the storage bucket must allow browser `GET` requests from the configured web origin. Loading, processing, missing-media, waveform, and playback failures remain visible in the workspace.
 
+## System logs
+
+The authenticated `/logs` page reads `GET /api/system/logs` and shows front-end (`web`) and API (`api`) entries with source and minimum-level filters, text search over the loaded messages, expandable JSON context, and manual or automatic refresh. Auto-refresh polls every few seconds and pauses while the browser tab is hidden. The API answers 404 when the logs viewer is disabled in the environment; the page explains that state instead of showing a generic error.
+
+`src/services/logger.ts` keeps a bounded in-memory buffer, captures `window.onerror`, unhandled promise rejections, and Vue render errors, and ships entries in batches of at most 20 to `POST /api/system/logs/client` every few seconds and on errors. Shipping only happens for signed-in users and fails silently. Failed API requests are recorded with method, path, and status only - never request bodies, headers, or tokens. Messages are capped at 2,000 characters and contexts at 8 KB before buffering, mirroring the API limits so one oversized entry cannot reject a batch. The logger uses `loglevel` for leveled browser logging (the logging library requested for the project), and pending entries are dropped when the signed-in user changes.
+
 ## Build
 
 From this directory, run:

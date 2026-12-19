@@ -12,6 +12,7 @@ describe("route transitions", () => {
     expect(routeTransitionName("project")).toBe("workspace");
     expect(routeTransitionName("library")).toBe("page");
     expect(routeTransitionName("separation")).toBe("page");
+    expect(routeTransitionName("logs")).toBe("page");
     expect(routeTransitionName("login")).toBe("auth");
     expect(routeTransitionName(undefined)).toBe("auth");
   });
