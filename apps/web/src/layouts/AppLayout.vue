@@ -20,6 +20,7 @@ let lastRouteName: unknown = route.name;
 
 const activeNav = computed(() => {
   if (route.name === "separation") return "separation";
+  if (route.name === "logs") return "logs";
   if (route.name === "project") return "project";
   return "library";
 });

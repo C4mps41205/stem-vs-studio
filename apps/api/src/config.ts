@@ -34,7 +34,10 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional().default(""),
   SMTP_PASS: z.string().optional().default(""),
   SMTP_FROM: z.string().optional().default("no-reply@stem-vs-studio.local"),
-  APP_NAME: z.string().default("Stem VS Studio")
+  APP_NAME: z.string().default("Stem VS Studio"),
+  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  LOGS_VIEWER_ENABLED: z.enum(["true", "false"]).optional(),
+  LOGS_VIEWER_ALLOWED_EMAILS: z.string().optional()
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
@@ -48,4 +51,24 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     throw new Error(`Invalid environment configuration: ${issues}`);
   }
   return parsed.data;
+}
+
+/**
+ * The system logs viewer is opt-in: it is only served when
+ * `LOGS_VIEWER_ENABLED` is explicitly "true". Production must keep it disabled
+ * unless the deployment intentionally exposes it.
+ */
+export function isLogsViewerEnabled(env: AppEnv): boolean {
+  return env.LOGS_VIEWER_ENABLED === "true";
+}
+
+/**
+ * Parses `LOGS_VIEWER_ALLOWED_EMAILS` (comma-separated, case-insensitive).
+ * An empty list means no allowlist restriction.
+ */
+export function parseLogsViewerAllowedEmails(env: AppEnv): string[] {
+  return (env.LOGS_VIEWER_ALLOWED_EMAILS ?? "")
+    .split(",")
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
 }

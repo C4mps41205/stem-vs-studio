@@ -11,6 +11,7 @@ export const routeLoaders = {
   "reset-password": () => import("../views/ResetPasswordView.vue"),
   library: () => import("../views/LibraryView.vue"),
   separation: () => import("../views/SeparationView.vue"),
+  logs: () => import("../views/LogsView.vue"),
   project: () => import("../views/ProjectWorkspaceView.vue"),
   layout: () => import("../layouts/AppLayout.vue")
 } as const;

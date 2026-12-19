@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AppLayout from "./AppLayout.vue";
 
-const mounts = { library: 0, separation: 0, project: 0 };
+const mounts = { library: 0, separation: 0, logs: 0, project: 0 };
 
 function viewStub(key: keyof typeof mounts, name: string) {
   return defineComponent({
@@ -24,6 +24,7 @@ function createTestRouter(): Router {
       { path: "/", redirect: "/library" },
       { path: "/library", name: "library", component: viewStub("library", "LibraryView") },
       { path: "/separate", name: "separation", component: viewStub("separation", "SeparationView") },
+      { path: "/logs", name: "logs", component: viewStub("logs", "LogsView") },
       { path: "/projects/:projectId", name: "project", component: viewStub("project", "ProjectWorkspaceView") }
     ]
   });
@@ -49,6 +50,7 @@ async function mountLayout() {
 beforeEach(() => {
   mounts.library = 0;
   mounts.separation = 0;
+  mounts.logs = 0;
   mounts.project = 0;
   Element.prototype.scrollTo = vi.fn() as unknown as typeof Element.prototype.scrollTo;
   Element.prototype.scrollIntoView = vi.fn() as unknown as typeof Element.prototype.scrollIntoView;
