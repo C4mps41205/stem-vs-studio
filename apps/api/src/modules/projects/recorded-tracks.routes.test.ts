@@ -157,20 +157,6 @@ describe("recorded track routes", () => {
     expect(res.body).toMatchObject({ id: trackId, type: "recorded", startOffsetMs: 0 });
   });
 
-  it("returns 404 when completing an unknown recording file", async () => {
-    mocks.query
-      .mockResolvedValueOnce({ rows: [{ id: projectId }] })
-      .mockResolvedValueOnce({ rows: [] });
-
-    const res = await request(app)
-      .post(`/api/projects/${projectId}/recorded-tracks/${fileId}/complete`)
-      .set(auth)
-      .send({});
-
-    expect(res.status).toBe(404);
-    expect(res.body.error).toBe("file_not_found");
-  });
-
   it("hides another user's recording file behind 404 on complete", async () => {
     mocks.query
       .mockResolvedValueOnce({ rows: [{ id: projectId }] })

@@ -251,6 +251,24 @@ describe("file playback and waveform access", () => {
     });
   });
 
+  it("serves waveform artifacts for recorded tracks", async () => {
+    const recordedFile = { ...audioFile, purpose: "recorded_track" };
+    const waveform = {
+      version: 1,
+      algorithm: "ffmpeg-mono-peak-v1",
+      durationMs: 1000,
+      normalization: "global_peak",
+      peaks: [0.5, 1],
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(waveform));
+    mocks.query
+      .mockResolvedValueOnce({ rows: [recordedFile] })
+      .mockResolvedValueOnce({ rows: [{ ...waveformArtifact, size_bytes: String(bytes.byteLength) }] });
+    mocks.getObjectBytes.mockResolvedValueOnce(bytes);
+
+    await expect(getFileWaveform(userId, fileId)).resolves.toEqual({ fileId, waveform });
+  });
+
   it("rejects malformed or non-normalized waveform artifacts", async () => {
     const bytes = new TextEncoder().encode(JSON.stringify({
       version: 1,
