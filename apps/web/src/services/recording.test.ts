@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   countIn,
@@ -33,6 +34,14 @@ function createFakeAudioContext(sampleRate = 48000) {
   return { context, processors };
 }
 
+function installFakeAudioContext(sampleRate = 48000) {
+  const fake = createFakeAudioContext(sampleRate);
+  vi.stubGlobal("AudioContext", function () {
+    return fake.context;
+  });
+  return fake;
+}
+
 function fakeStream() {
   const track = { stop: vi.fn() };
   const stream = { getTracks: () => [track] } as unknown as MediaStream;
@@ -45,22 +54,23 @@ function emitBlock(processor: FakeProcessor, samples: number[]) {
 }
 
 async function readBlob(blob: Blob): Promise<DataView> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  return new DataView(bytes.buffer);
+  const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
+  return new DataView(buffer);
 }
 
 function setMediaDevices(value: unknown) {
   Object.defineProperty(navigator, "mediaDevices", { value, configurable: true });
 }
 
-function clearMediaDevices() {
-  Reflect.deleteProperty(navigator, "mediaDevices");
-}
-
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
-  clearMediaDevices();
+  Reflect.deleteProperty(navigator, "mediaDevices");
 });
 
 describe("encodeWav", () => {
@@ -76,9 +86,13 @@ describe("encodeWav", () => {
     expect(text(8, 4)).toBe("WAVE");
     expect(text(12, 4)).toBe("fmt ");
     expect(text(36, 4)).toBe("data");
+    expect(view.getUint32(4, true)).toBe(36 + 8);
+    expect(view.getUint32(16, true)).toBe(16);
     expect(view.getUint16(20, true)).toBe(1);
     expect(view.getUint16(22, true)).toBe(1);
     expect(view.getUint32(24, true)).toBe(44100);
+    expect(view.getUint32(28, true)).toBe(44100 * 2);
+    expect(view.getUint16(32, true)).toBe(2);
     expect(view.getUint16(34, true)).toBe(16);
     expect(view.getUint32(40, true)).toBe(8);
     expect(view.getInt16(44, true)).toBe(0);
@@ -100,15 +114,20 @@ describe("encodeWav", () => {
     );
 
     expect(view.getUint16(22, true)).toBe(2);
+    expect(view.getUint16(32, true)).toBe(4);
     expect(view.getInt16(44, true)).toBe(0x7fff);
     expect(view.getInt16(46, true)).toBe(0);
     expect(view.getInt16(48, true)).toBe(0);
     expect(view.getInt16(50, true)).toBe(0x7fff);
   });
 
-  it("rejects empty captures", () => {
+  it("rejects empty captures, invalid rates and mismatched channels", () => {
     expect(() => encodeWav([], 44100)).toThrow(RecordingError);
     expect(() => encodeWav([new Float32Array([])], 44100)).toThrow(RecordingError);
+    expect(() => encodeWav([new Float32Array([0])], 0)).toThrow(RecordingError);
+    expect(() => encodeWav([new Float32Array([0]), new Float32Array([0, 1])], 44100)).toThrow(
+      RecordingError
+    );
   });
 });
 
@@ -134,6 +153,16 @@ describe("countIn", () => {
   it("resolves immediately for zero beats", async () => {
     await expect(countIn(0, 120)).resolves.toBeUndefined();
   });
+
+  it("falls back to 120 bpm for invalid tempos", async () => {
+    vi.useFakeTimers();
+    const beats: number[] = [];
+    const done = countIn(1, Number.NaN, (beat) => beats.push(beat));
+
+    await vi.advanceTimersByTimeAsync(501);
+    expect(beats).toEqual([1]);
+    await expect(done).resolves.toBeUndefined();
+  });
 });
 
 describe("listInputDevices", () => {
@@ -149,6 +178,12 @@ describe("listInputDevices", () => {
       { deviceId: "mic-1", label: "USB Mic" },
       { deviceId: "mic-2", label: "Microphone 2" }
     ]);
+  });
+
+  it("maps enumerate failures to a recording error", async () => {
+    setMediaDevices({ enumerateDevices: vi.fn().mockRejectedValue(new Error("boom")) });
+
+    await expect(listInputDevices()).rejects.toMatchObject({ code: "capture_failed" });
   });
 
   it("throws unsupported without mediaDevices", async () => {
@@ -214,30 +249,23 @@ describe("requestMicrophone", () => {
 });
 
 describe("createRecorder", () => {
-  it("throws unsupported without AudioContext", () => {
+  it("rejects unsupported browsers without AudioContext", async () => {
     const recorder = createRecorder();
-    const { stream } = fakeStream();
 
-    expect(() => recorder.start(stream)).toThrow(RecordingError);
+    await expect(recorder.start(fakeStream().stream)).rejects.toMatchObject({ code: "unsupported" });
   });
 
   it("captures samples, reports levels and returns a WAV", async () => {
-    const fake = createFakeAudioContext();
-    vi.stubGlobal("AudioContext", function () {
-      return fake.context;
-    });
+    const fake = installFakeAudioContext();
     const { stream, track } = fakeStream();
     const levels: InputLevel[] = [];
-    const recorder = createRecorder({ bufferSize: 4 });
+    const recorder = createRecorder();
 
-    recorder.start(stream, (level) => levels.push(level));
+    await recorder.start(stream, (level) => levels.push(level));
     emitBlock(fake.processors[0], [0, 0.5, -0.5, 0]);
 
-    await expect(recorder.stop()).resolves.toMatchObject({
-      sampleRate: 48000,
-      durationMs: 0
-    });
     const result = await recorder.stop();
+    expect(result.sampleRate).toBe(48000);
     expect(result.blob.type).toBe("audio/wav");
     expect(result.blob.size).toBe(44 + 4 * 2);
     const view = await readBlob(result.blob);
@@ -250,30 +278,72 @@ describe("createRecorder", () => {
     expect(fake.context.close).toHaveBeenCalled();
   });
 
-  it("flags clipping", () => {
-    const fake = createFakeAudioContext();
-    vi.stubGlobal("AudioContext", function () {
-      return fake.context;
-    });
+  it("merges multiple blocks in order", async () => {
+    const fake = installFakeAudioContext();
+    const recorder = createRecorder();
+
+    await recorder.start(fakeStream().stream);
+    emitBlock(fake.processors[0], [0.25, -0.25]);
+    emitBlock(fake.processors[0], [0.5, -0.5]);
+
+    const view = await readBlob((await recorder.stop()).blob);
+    expect(view.getInt16(44, true)).toBe(Math.trunc(0.25 * 0x7fff));
+    expect(view.getInt16(46, true)).toBe(-0.25 * 0x8000);
+    expect(view.getInt16(48, true)).toBe(Math.trunc(0.5 * 0x7fff));
+    expect(view.getInt16(50, true)).toBe(-0.5 * 0x8000);
+  });
+
+  it("flags clipping", async () => {
+    const fake = installFakeAudioContext();
     const levels: InputLevel[] = [];
     const recorder = createRecorder();
 
-    recorder.start(fakeStream().stream, (level) => levels.push(level));
+    await recorder.start(fakeStream().stream, (level) => levels.push(level));
     emitBlock(fake.processors[0], [1, 0.2]);
 
     expect(levels[0].clipping).toBe(true);
     recorder.cancel();
   });
 
-  it("auto-finalizes at the maximum duration", async () => {
-    const fake = createFakeAudioContext(1000);
-    vi.stubGlobal("AudioContext", function () {
-      return fake.context;
-    });
-    const onAutoStop = vi.fn();
-    const recorder = createRecorder({ maxDurationMs: 2, bufferSize: 1, onAutoStop });
+  it("keeps the monitor gain at zero and normalizes invalid buffer sizes", async () => {
+    const fake = installFakeAudioContext();
+    const recorder = createRecorder({ bufferSize: 4 });
 
-    recorder.start(fakeStream().stream);
+    await recorder.start(fakeStream().stream);
+
+    expect(fake.context.createScriptProcessor).toHaveBeenCalledWith(4096, 1, 1);
+    const gain = fake.context.createGain.mock.results[0].value;
+    expect(gain.gain.value).toBe(0);
+    recorder.cancel();
+  });
+
+  it("accepts a valid power-of-two buffer size", async () => {
+    const fake = installFakeAudioContext();
+    const recorder = createRecorder({ bufferSize: 512 });
+
+    await recorder.start(fakeStream().stream);
+
+    expect(fake.context.createScriptProcessor).toHaveBeenCalledWith(512, 1, 1);
+    recorder.cancel();
+  });
+
+  it("rejects a second start while recording", async () => {
+    installFakeAudioContext();
+    const recorder = createRecorder();
+    await recorder.start(fakeStream().stream);
+
+    await expect(recorder.start(fakeStream().stream)).rejects.toMatchObject({
+      code: "capture_failed"
+    });
+    recorder.cancel();
+  });
+
+  it("auto-finalizes at the maximum duration only", async () => {
+    const fake = installFakeAudioContext(1000);
+    const onAutoStop = vi.fn();
+    const recorder = createRecorder({ maxDurationMs: 2, onAutoStop });
+
+    await recorder.start(fakeStream().stream);
     emitBlock(fake.processors[0], [0.1]);
     expect(recorder.isRecording()).toBe(true);
     emitBlock(fake.processors[0], [0.2]);
@@ -282,17 +352,52 @@ describe("createRecorder", () => {
     expect(onAutoStop).toHaveBeenCalledTimes(1);
     const result = await recorder.stop();
     expect(result.durationMs).toBe(2);
+    recorder.cancel();
+    await expect(recorder.stop()).rejects.toMatchObject({ code: "capture_failed" });
   });
 
-  it("cancel discards the capture and releases the microphone", () => {
-    const fake = createFakeAudioContext();
-    vi.stubGlobal("AudioContext", function () {
-      return fake.context;
-    });
+  it("does not call onAutoStop on a manual stop", async () => {
+    const fake = installFakeAudioContext();
+    const onAutoStop = vi.fn();
+    const recorder = createRecorder({ onAutoStop });
+
+    await recorder.start(fakeStream().stream);
+    emitBlock(fake.processors[0], [0.1]);
+    await recorder.stop();
+
+    expect(onAutoStop).not.toHaveBeenCalled();
+  });
+
+  it("stops the mic and rejects when nothing was captured", async () => {
+    const fake = installFakeAudioContext();
     const { stream, track } = fakeStream();
     const recorder = createRecorder();
 
-    recorder.start(stream);
+    await recorder.start(stream);
+
+    await expect(recorder.stop()).rejects.toMatchObject({ code: "capture_failed" });
+    expect(track.stop).toHaveBeenCalled();
+    expect(fake.context.close).toHaveBeenCalled();
+    expect(recorder.isRecording()).toBe(false);
+  });
+
+  it("keeps the stream when stopTracksOnStop is false", async () => {
+    installFakeAudioContext();
+    const { stream, track } = fakeStream();
+    const recorder = createRecorder({ stopTracksOnStop: false });
+
+    await recorder.start(stream);
+    recorder.cancel();
+
+    expect(track.stop).not.toHaveBeenCalled();
+  });
+
+  it("cancel discards the capture and releases the microphone", async () => {
+    const fake = installFakeAudioContext();
+    const { stream, track } = fakeStream();
+    const recorder = createRecorder();
+
+    await recorder.start(stream);
     recorder.cancel();
 
     expect(recorder.isRecording()).toBe(false);

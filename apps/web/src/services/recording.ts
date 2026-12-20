@@ -8,8 +8,7 @@ export type RecordingErrorCode =
   | "permission_denied"
   | "device_not_found"
   | "device_busy"
-  | "capture_failed"
-  | "canceled";
+  | "capture_failed";
 
 export class RecordingError extends Error {
   code: RecordingErrorCode;
@@ -37,11 +36,14 @@ export type RecorderOptions = {
   /** Hard cap; capture finalizes automatically when reached (default 10 min). */
   maxDurationMs?: number;
   bufferSize?: number;
+  /** Stop the microphone tracks when the take ends (default true). */
+  stopTracksOnStop?: boolean;
+  /** Called only when the capture stopped because of `maxDurationMs`. */
   onAutoStop?: (result: CaptureResult) => void;
 };
 
 export type Recorder = {
-  start(stream: MediaStream, onLevel?: (level: InputLevel) => void): void;
+  start(stream: MediaStream, onLevel?: (level: InputLevel) => void): Promise<void>;
   stop(): Promise<CaptureResult>;
   cancel(): void;
   isRecording(): boolean;
@@ -49,6 +51,8 @@ export type Recorder = {
 
 const DEFAULT_MAX_DURATION_MS = 10 * 60_000;
 const DEFAULT_BUFFER_SIZE = 4096;
+const MIN_BUFFER_SIZE = 256;
+const MAX_BUFFER_SIZE = 16384;
 const CLIPPING_THRESHOLD = 0.99;
 
 function mediaDevices(): MediaDevices | null {
@@ -61,7 +65,12 @@ export async function listInputDevices(): Promise<InputDevice[]> {
   if (!devices || typeof devices.enumerateDevices !== "function") {
     throw new RecordingError("unsupported", "Audio input is not available in this browser.");
   }
-  const all = await devices.enumerateDevices();
+  let all: MediaDeviceInfo[];
+  try {
+    all = await devices.enumerateDevices();
+  } catch {
+    throw new RecordingError("capture_failed", "Audio input devices could not be listed.");
+  }
   return all
     .filter((device) => device.kind === "audioinput")
     .map((device, index) => ({
@@ -109,12 +118,23 @@ function writeString(view: DataView, offset: number, value: string): void {
   }
 }
 
+function toInt16(sample: number): number {
+  const clamped = Math.max(-1, Math.min(1, sample));
+  return Math.trunc(clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff);
+}
+
 /** Encodes Float32 PCM channels as a 16-bit PCM WAV blob. */
 export function encodeWav(channels: Float32Array[], sampleRate: number): Blob {
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
+    throw new RecordingError("capture_failed", "Invalid sample rate.");
+  }
   if (channels.length === 0 || channels[0].length === 0) {
     throw new RecordingError("capture_failed", "No audio was captured.");
   }
   const length = channels[0].length;
+  if (channels.some((channel) => channel.length !== length)) {
+    throw new RecordingError("capture_failed", "Audio channels must have the same length.");
+  }
   const channelCount = channels.length;
   const bytesPerSample = 2;
   const dataSize = length * channelCount * bytesPerSample;
@@ -138,19 +158,19 @@ export function encodeWav(channels: Float32Array[], sampleRate: number): Blob {
   let offset = 44;
   for (let index = 0; index < length; index += 1) {
     for (let channel = 0; channel < channelCount; channel += 1) {
-      const sample = Math.max(-1, Math.min(1, channels[channel][index] ?? 0));
-      view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+      view.setInt16(offset, toInt16(channels[channel][index]), true);
       offset += 2;
     }
   }
   return new Blob([buffer], { type: "audio/wav" });
 }
 
-/** Waits one bar of clicks before the capture starts. */
+/** Waits `beats` clicks before the capture starts. */
 export function countIn(beats: number, bpm: number, onBeat?: (beat: number) => void): Promise<void> {
   const totalBeats = Math.max(0, Math.floor(beats));
   if (totalBeats === 0) return Promise.resolve();
-  const beatMs = 60_000 / Math.max(1, bpm);
+  const safeBpm = Number.isFinite(bpm) && bpm > 0 ? bpm : 120;
+  const beatMs = 60_000 / safeBpm;
   return new Promise((resolve) => {
     for (let beat = 0; beat < totalBeats; beat += 1) {
       setTimeout(() => onBeat?.(beat + 1), beat * beatMs);
@@ -159,16 +179,27 @@ export function countIn(beats: number, bpm: number, onBeat?: (beat: number) => v
   });
 }
 
+function normalizeBufferSize(value: number | undefined): number {
+  const candidate = value ?? DEFAULT_BUFFER_SIZE;
+  const valid =
+    Number.isInteger(candidate) &&
+    candidate >= MIN_BUFFER_SIZE &&
+    candidate <= MAX_BUFFER_SIZE &&
+    (candidate & (candidate - 1)) === 0;
+  return valid ? candidate : DEFAULT_BUFFER_SIZE;
+}
+
 export function createRecorder(options: RecorderOptions = {}): Recorder {
   const maxDurationMs = options.maxDurationMs ?? DEFAULT_MAX_DURATION_MS;
-  const bufferSize = options.bufferSize ?? DEFAULT_BUFFER_SIZE;
+  const stopTracksOnStop = options.stopTracksOnStop ?? true;
 
   let context: AudioContext | null = null;
   let source: MediaStreamAudioSourceNode | null = null;
   let processor: ScriptProcessorNode | null = null;
   let silentGain: GainNode | null = null;
   let stream: MediaStream | null = null;
-  let chunks: Float32Array[] = [];
+  // Growable mono buffer: one copy instead of a chunk list plus a merged copy.
+  let samples = new Float32Array(0);
   let sampleCount = 0;
   let sampleRate = 44100;
   let recording = false;
@@ -190,7 +221,9 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
       silentGain = null;
     }
     if (stream) {
-      for (const track of stream.getTracks()) track.stop();
+      if (stopTracksOnStop) {
+        for (const track of stream.getTracks()) track.stop();
+      }
       stream = null;
     }
     if (context) {
@@ -200,32 +233,47 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
     levelListener = null;
   }
 
-  function finalize() {
-    if (!recording) return;
-    recording = false;
-    const merged = new Float32Array(sampleCount);
-    let offset = 0;
-    for (const chunk of chunks) {
-      merged.set(chunk, offset);
-      offset += chunk.length;
+  function append(channel: Float32Array) {
+    if (sampleCount + channel.length > samples.length) {
+      const capacity = Math.max(samples.length * 2, sampleCount + channel.length, 4096);
+      const grown = new Float32Array(capacity);
+      grown.set(samples.subarray(0, sampleCount));
+      samples = grown;
     }
+    samples.set(channel, sampleCount);
+    sampleCount += channel.length;
+  }
+
+  function buildResult(): CaptureResult {
+    const captured = samples.subarray(0, sampleCount);
+    const durationMs = Math.round((sampleCount / sampleRate) * 1000);
     const result: CaptureResult = {
-      blob: encodeWav([merged], sampleRate),
-      durationMs: Math.round((sampleCount / sampleRate) * 1000),
+      blob: encodeWav([captured], sampleRate),
+      durationMs,
       sampleRate
     };
-    chunks = [];
+    samples = new Float32Array(0);
     sampleCount = 0;
+    return result;
+  }
+
+  function finalizeAuto() {
+    if (!recording) return;
+    recording = false;
+    let result: CaptureResult | null = null;
+    try {
+      result = buildResult();
+    } finally {
+      teardown();
+    }
     finalResult = result;
-    teardown();
     options.onAutoStop?.(result);
   }
 
   function handleProcess(event: AudioProcessingEvent) {
     if (!recording) return;
     const channel = event.inputBuffer.getChannelData(0);
-    chunks.push(new Float32Array(channel));
-    sampleCount += channel.length;
+    append(channel);
     if (levelListener) {
       let sum = 0;
       let peak = 0;
@@ -241,49 +289,80 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
         clipping: peak >= CLIPPING_THRESHOLD
       });
     }
-    if ((sampleCount / sampleRate) * 1000 >= maxDurationMs) finalize();
+    if ((sampleCount / sampleRate) * 1000 >= maxDurationMs) finalizeAuto();
   }
 
-  function start(input: MediaStream, onLevel?: (level: InputLevel) => void) {
+  async function start(input: MediaStream, onLevel?: (level: InputLevel) => void): Promise<void> {
     if (recording) {
       throw new RecordingError("capture_failed", "A recording is already in progress.");
     }
     if (typeof AudioContext === "undefined") {
       throw new RecordingError("unsupported", "Audio capture is not supported in this browser.");
     }
-    context = new AudioContext();
-    void context.resume().catch(() => undefined);
-    sampleRate = context.sampleRate;
-    stream = input;
-    levelListener = onLevel ?? null;
-    chunks = [];
-    sampleCount = 0;
-    finalResult = null;
-    source = context.createMediaStreamSource(input);
-    processor = context.createScriptProcessor(bufferSize, 1, 1);
-    // A zero-gain path keeps the processor pulling without monitoring the mic.
-    silentGain = context.createGain();
-    silentGain.gain.value = 0;
-    processor.onaudioprocess = handleProcess;
-    source.connect(processor);
-    processor.connect(silentGain);
-    silentGain.connect(context.destination);
-    recording = true;
+    let ctx: AudioContext;
+    try {
+      ctx = new AudioContext();
+    } catch {
+      throw new RecordingError("unsupported", "Audio capture is not supported in this browser.");
+    }
+    try {
+      await ctx.resume();
+      const inputSource = ctx.createMediaStreamSource(input);
+      const inputProcessor = ctx.createScriptProcessor(normalizeBufferSize(options.bufferSize), 1, 1);
+      // A zero-gain path keeps the processor pulling without monitoring the mic.
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      inputProcessor.onaudioprocess = handleProcess;
+      inputSource.connect(inputProcessor);
+      inputProcessor.connect(gain);
+      gain.connect(ctx.destination);
+
+      context = ctx;
+      source = inputSource;
+      processor = inputProcessor;
+      silentGain = gain;
+      stream = input;
+      levelListener = onLevel ?? null;
+      sampleRate = ctx.sampleRate;
+      samples = new Float32Array(0);
+      sampleCount = 0;
+      finalResult = null;
+      recording = true;
+    } catch (error) {
+      void ctx.close().catch(() => undefined);
+      if (stopTracksOnStop) {
+        for (const track of input.getTracks()) track.stop();
+      }
+      if (error instanceof RecordingError) throw error;
+      throw new RecordingError("capture_failed", "The audio input could not be opened.");
+    }
   }
 
-  function stop(): Promise<CaptureResult> {
+  async function stop(): Promise<CaptureResult> {
     if (!recording) {
-      if (finalResult) return Promise.resolve(finalResult);
-      return Promise.reject(new RecordingError("capture_failed", "No recording is in progress."));
+      if (finalResult) return finalResult;
+      throw new RecordingError("capture_failed", "No recording is in progress.");
     }
-    finalize();
-    return Promise.resolve(finalResult!);
+    recording = false;
+    try {
+      if (sampleCount === 0) {
+        throw new RecordingError("capture_failed", "No audio was captured.");
+      }
+      const result = buildResult();
+      finalResult = result;
+      return result;
+    } finally {
+      teardown();
+    }
   }
 
   function cancel() {
-    if (!recording) return;
+    if (!recording) {
+      finalResult = null;
+      return;
+    }
     recording = false;
-    chunks = [];
+    samples = new Float32Array(0);
     sampleCount = 0;
     finalResult = null;
     teardown();
