@@ -14,6 +14,7 @@ import {
   computeWaveformPeaks,
   deleteRecordedTrack,
   initiateRecordedUpload,
+  padWavWithSilence,
   saveRecording,
   updateRecordedTrack,
   uploadRecordingBlob,
@@ -161,6 +162,27 @@ describe("recorded tracks client", () => {
       body: expect.objectContaining({ durationMs: 10, peaks: [1] }),
       signal: undefined
     });
+  });
+});
+
+describe("padWavWithSilence", () => {
+  it("prepends silence so the take aligns with the playhead", async () => {
+    const wav = await encodeWav([new Float32Array(8).fill(1)], 8000).arrayBuffer();
+
+    const padded = await padWavWithSilence(wav, 1).arrayBuffer();
+
+    const view = new DataView(padded);
+    expect(view.getUint32(40, true)).toBe((8 + 8) * 2);
+    expect(view.getInt16(44, true)).toBe(0);
+    expect(view.getInt16(44 + 8 * 2, true)).toBeGreaterThan(32000);
+  });
+
+  it("returns the original bytes without an offset", async () => {
+    const wav = await encodeWav([new Float32Array([0.5])], 8000).arrayBuffer();
+
+    const padded = await padWavWithSilence(wav, 0).arrayBuffer();
+
+    expect(new Uint8Array(padded)).toEqual(new Uint8Array(wav));
   });
 });
 

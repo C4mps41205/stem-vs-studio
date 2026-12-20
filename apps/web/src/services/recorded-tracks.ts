@@ -1,5 +1,6 @@
 import { ApiError } from "./api";
 import { authenticatedRequest } from "./auth";
+import { encodeWav } from "./recording";
 
 export type WaveformPeaksPayload = {
   version: 1;
@@ -169,11 +170,12 @@ export async function deleteRecordedTrack(trackId: string, signal?: AbortSignal)
   });
 }
 
-/**
- * Computes normalized waveform peaks from a 16-bit PCM WAV buffer (the format
- * produced by the recording engine) without decoding it through Web Audio.
- */
-export function computeWaveformPeaks(wav: ArrayBuffer, bucketCount = 1024): WaveformPeaksPayload {
+type ParsedWav = {
+  samples: Float32Array;
+  sampleRate: number;
+};
+
+function parseWav(wav: ArrayBuffer): ParsedWav {
   const view = new DataView(wav);
   const readId = (offset: number) =>
     String.fromCharCode(
@@ -213,15 +215,28 @@ export function computeWaveformPeaks(wav: ArrayBuffer, bucketCount = 1024): Wave
     throw new ApiError(400, "invalid_wav", "The recorded audio is not a valid 16-bit PCM WAV file.");
   }
 
-  const buckets = Math.max(1, Math.min(bucketCount, MAX_WAVEFORM_BUCKETS, frames));
-  const peaks = new Array<number>(buckets).fill(0);
+  const samples = new Float32Array(frames);
   for (let frame = 0; frame < frames; frame += 1) {
     let sum = 0;
     for (let channel = 0; channel < channels; channel += 1) {
-      const sample = view.getInt16(dataOffset + (frame * channels + channel) * 2, true);
-      sum += Math.abs(sample / 0x8000);
+      sum += view.getInt16(dataOffset + (frame * channels + channel) * 2, true) / 0x8000;
     }
-    const value = sum / channels;
+    samples[frame] = sum / channels;
+  }
+  return { samples, sampleRate };
+}
+
+/**
+ * Computes normalized waveform peaks from a 16-bit PCM WAV buffer (the format
+ * produced by the recording engine) without decoding it through Web Audio.
+ */
+export function computeWaveformPeaks(wav: ArrayBuffer, bucketCount = 1024): WaveformPeaksPayload {
+  const { samples, sampleRate } = parseWav(wav);
+  const frames = samples.length;
+  const buckets = Math.max(1, Math.min(bucketCount, MAX_WAVEFORM_BUCKETS, frames));
+  const peaks = new Array<number>(buckets).fill(0);
+  for (let frame = 0; frame < frames; frame += 1) {
+    const value = Math.abs(samples[frame]);
     const bucket = Math.min(buckets - 1, Math.floor((frame / frames) * buckets));
     if (value > peaks[bucket]) peaks[bucket] = value;
   }
@@ -237,6 +252,19 @@ export function computeWaveformPeaks(wav: ArrayBuffer, bucketCount = 1024): Wave
   };
 }
 
+/**
+ * Prepends silence so a take recorded at a playhead offset lines up with the
+ * project timeline when played back. Returns a mono WAV.
+ */
+export function padWavWithSilence(wav: ArrayBuffer, silenceMs: number): Blob {
+  const { samples, sampleRate } = parseWav(wav);
+  const silenceFrames = Math.max(0, Math.round((silenceMs / 1000) * sampleRate));
+  if (silenceFrames === 0) return new Blob([wav], { type: "audio/wav" });
+  const padded = new Float32Array(samples.length + silenceFrames);
+  padded.set(samples, silenceFrames);
+  return encodeWav([padded], sampleRate);
+}
+
 export type SaveRecordingInput = {
   blob: Blob;
   startOffsetMs: number;
@@ -244,25 +272,24 @@ export type SaveRecordingInput = {
 };
 
 /**
- * Uploads a take and registers it as a recorded track. The waveform artifact is
- * best effort: failing to store it must not lose the take.
+ * Uploads a take and registers it as a recorded track. The take is padded with
+ * silence up to the playhead offset so it lines up with the project timeline on
+ * playback. The waveform artifact is best effort: failing to store it must not
+ * lose the take.
  */
 export async function saveRecording(
   projectId: string,
   input: SaveRecordingInput,
   signal?: AbortSignal
 ): Promise<RecordedTrack> {
-  const upload = await initiateRecordedUpload(projectId, { sizeBytes: input.blob.size }, signal);
-  await uploadRecordingBlob(upload, input.blob, signal);
-  const track = await completeRecordedTrack(
-    projectId,
-    upload.fileId,
-    { name: input.name, startOffsetMs: input.startOffsetMs },
-    signal
-  );
+  const wav = await input.blob.arrayBuffer();
+  const aligned = padWavWithSilence(wav, input.startOffsetMs);
+  const upload = await initiateRecordedUpload(projectId, { sizeBytes: aligned.size }, signal);
+  await uploadRecordingBlob(upload, aligned, signal);
+  const track = await completeRecordedTrack(projectId, upload.fileId, { name: input.name }, signal);
   try {
-    const wav = await input.blob.arrayBuffer();
-    await uploadRecordingWaveform(upload.fileId, computeWaveformPeaks(wav), signal);
+    const alignedWav = await aligned.arrayBuffer();
+    await uploadRecordingWaveform(upload.fileId, computeWaveformPeaks(alignedWav), signal);
   } catch {
     // Waveform is optional; the audio and the track are already stored.
   }
