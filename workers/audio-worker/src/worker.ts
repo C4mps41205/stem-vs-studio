@@ -4,6 +4,9 @@ import { Redis } from "ioredis";
 import { Pool } from "pg";
 import {
   getQueueRecoveryRows,
+  getStemsForExport,
+  getTimelineVersionForExport,
+  markExportJobSucceeded,
   markJobFailed,
   markJobRunning,
   markJobSucceeded,
@@ -12,7 +15,9 @@ import {
 } from "./db.js";
 import {
   requestAudioProcessor,
+  requestRenderExport,
   requestTempoAnalysis,
+  type RenderExportPayload,
   type SeparationPayload,
   type TempoAnalysisPayload,
 } from "./processor-client.js";
@@ -20,6 +25,7 @@ import {
 const QUEUE_NAME = "audio";
 const JOB_NAME = "separate";
 const TEMPO_JOB_NAME = "analyze_tempo";
+const RENDER_EXPORT_JOB_NAME = "render_export";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function requireEnv(name: string): string {
@@ -84,6 +90,21 @@ function isTempoPayload(value: unknown): value is TempoAnalysisPayload {
     UUID_PATTERN.test(v.userId) &&
     typeof v.sourceObjectKey === "string" &&
     v.sourceObjectKey.trim().length > 0
+  );
+}
+
+function isRenderExportPayload(value: unknown): value is RenderExportPayload {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.jobId === "string" &&
+    UUID_PATTERN.test(v.jobId) &&
+    typeof v.projectId === "string" &&
+    UUID_PATTERN.test(v.projectId) &&
+    typeof v.userId === "string" &&
+    UUID_PATTERN.test(v.userId) &&
+    typeof v.timelineVersionId === "string" &&
+    UUID_PATTERN.test(v.timelineVersionId)
   );
 }
 
@@ -212,17 +233,137 @@ async function processTempoJob(pool: Pool, job: Job): Promise<void> {
   }
 }
 
+async function processExportJob(pool: Pool, job: Job): Promise<void> {
+  const payload = isRenderExportPayload(job.data) ? job.data : undefined;
+  try {
+    if (job.name !== RENDER_EXPORT_JOB_NAME) {
+      throw new UnrecoverableError(`Unsupported job name: ${job.name}`);
+    }
+    if (!payload) {
+      throw new UnrecoverableError("Invalid render_export job payload");
+    }
+
+    log("export_job_received", {
+      queue: QUEUE_NAME,
+      jobName: job.name,
+      bullmqJobId: job.id,
+      jobId: payload.jobId,
+    });
+    const started = await markJobRunning(pool, {
+      jobId: payload.jobId,
+      projectId: payload.projectId,
+      userId: payload.userId,
+    });
+    if (!started) {
+      log("export_job_already_succeeded", { jobId: payload.jobId });
+      return;
+    }
+
+    const timeline = await getTimelineVersionForExport(
+      pool,
+      payload.projectId,
+      payload.timelineVersionId
+    );
+    if (!timeline) {
+      throw new UnrecoverableError("Timeline version not found for export");
+    }
+
+    const stems = await getStemsForExport(pool, payload.projectId);
+    if (stems.length === 0) {
+      throw new UnrecoverableError("No stems available for export");
+    }
+
+    const clickSettings = (timeline.click_settings_json as Record<string, unknown> | null) ?? {};
+    const bpm = timeline.bpm ?? 120;
+    const tsNum = timeline.time_signature_num ?? 4;
+    const tsDen = timeline.time_signature_den ?? 4;
+    const durationMs = 900_000; // 15 minutes max
+    const bucket = requireEnv("S3_BUCKET");
+    const outputObjectKey = `users/${payload.userId}/projects/${payload.projectId}/exports/${payload.jobId}.zip`;
+
+    const processorPayload: RenderExportPayload = {
+      jobId: payload.jobId,
+      projectId: payload.projectId,
+      userId: payload.userId,
+      timelineVersionId: payload.timelineVersionId,
+      outputObjectKey,
+      bucket,
+      stems: stems.map((s) => ({
+        name: s.name,
+        objectKey: s.object_key,
+        stemKind: s.stem_kind,
+      })),
+      click: {
+        bpm,
+        timeSignatureNum: tsNum,
+        timeSignatureDen: tsDen,
+        durationMs,
+        beatOffsetMs: timeline.beat_offset_ms ?? 0,
+        timbre: (clickSettings.timbre as string) ?? "click",
+        subdivision: (clickSettings.subdivision as number) ?? 1,
+        accent: (clickSettings.accent as boolean) ?? true,
+        countInBars: (clickSettings.countInBars as number) ?? 0,
+      },
+    };
+
+    const output = await requestRenderExport(processorPayload, {
+      url: requireEnv("PROCESSOR_URL"),
+      token: requireEnv("PROCESSOR_API_TOKEN"),
+      timeoutMs: parsePositiveInteger(process.env.PROCESSOR_TIMEOUT_SECONDS, 900) * 1000 + 300_000,
+    });
+
+    await markExportJobSucceeded(pool, payload, output);
+    log("export_job_succeeded", {
+      jobId: payload.jobId,
+      projectId: payload.projectId,
+      objectKey: output.objectKey,
+      sizeBytes: output.sizeBytes,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const terminal =
+      error instanceof UnrecoverableError || job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+    const failedJobId = payload?.jobId ?? getJobId(job.data);
+    if (terminal) {
+      if (failedJobId) {
+        await markJobFailed(
+          pool,
+          { jobId: failedJobId, projectId: payload?.projectId },
+          "export_render_failed",
+          message
+        );
+      }
+      log("export_job_failed", {
+        bullmqJobId: job.id,
+        jobId: failedJobId,
+        projectId: payload?.projectId,
+        error: message.slice(0, 1000),
+      });
+    } else {
+      log("export_job_retrying", {
+        jobId: failedJobId,
+        projectId: payload?.projectId,
+        failedAttempt: job.attemptsMade + 1,
+        maxAttempts: job.opts.attempts ?? 1,
+        error: message.slice(0, 1000),
+      });
+    }
+    throw error;
+  }
+}
+
 async function recoverJobs(pool: Pool, queue: Queue, staleRunningSeconds: number): Promise<void> {
-  const rows = await getQueueRecoveryRows(pool, staleRunningSeconds);
+    const rows = await getQueueRecoveryRows(pool, staleRunningSeconds);
   for (const row of rows) {
     const isTempo = row.type === TEMPO_JOB_NAME;
+    const isExport = row.type === RENDER_EXPORT_JOB_NAME;
     if (row.status === "running") {
       await markJobFailed(
         pool,
         { jobId: row.id, projectId: row.project_id },
         "worker_lost",
         "The worker did not complete this job before its recovery deadline.",
-        { touchProject: !isTempo }
+        { touchProject: !isTempo && !isExport }
       );
       log("stale_job_failed", { jobId: row.id, projectId: row.project_id });
       continue;
@@ -234,8 +375,16 @@ async function recoverJobs(pool: Pool, queue: Queue, staleRunningSeconds: number
       userId: row.user_id,
       sourceObjectKey: row.source_object_key,
     };
-    const payload: unknown = isTempo ? base : { ...base, model: row.model };
-    const valid = isTempo ? isTempoPayload(payload) : isPayload(payload);
+    const payload: unknown = isTempo
+      ? base
+      : isExport
+        ? { ...base, timelineVersionId: row.timeline_version_id }
+        : { ...base, model: row.model };
+    const valid = isTempo
+      ? isTempoPayload(payload)
+      : isExport
+        ? isRenderExportPayload(payload)
+        : isPayload(payload);
     if (!valid || row.upload_status !== "uploaded") {
       await markJobFailed(
         pool,
@@ -284,6 +433,7 @@ async function main(): Promise<void> {
     QUEUE_NAME,
     async (job) => {
       if (job.name === TEMPO_JOB_NAME) return processTempoJob(pool, job);
+      if (job.name === RENDER_EXPORT_JOB_NAME) return processExportJob(pool, job);
       return processSeparationJob(pool, job);
     },
     {
@@ -316,6 +466,18 @@ async function main(): Promise<void> {
       void markJobFailed(pool, job.data, "tempo_analysis_failed", err.message, {
         touchProject: false,
       }).catch((failure) => {
+        log("job_failure_persist_failed", {
+          jobId: job.data.jobId,
+          error: failure instanceof Error ? failure.message : String(failure),
+        });
+      });
+    } else if (isRenderExportPayload(job.data)) {
+      void markJobFailed(
+        pool,
+        { jobId: job.data.jobId, projectId: job.data.projectId },
+        "export_render_failed",
+        err.message
+      ).catch((failure) => {
         log("job_failure_persist_failed", {
           jobId: job.data.jobId,
           error: failure instanceof Error ? failure.message : String(failure),

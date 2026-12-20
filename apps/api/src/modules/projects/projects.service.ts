@@ -699,11 +699,73 @@ export async function listTimelineVersions(userId: string, projectId: string, li
   }));
 }
 
-export async function exportProject(userId: string, projectId: string): Promise<never> {
+export async function getExportDownloadUrl(userId: string, exportId: string) {
+  const result = await pool.query<{
+    id: string;
+    file_object_id: string;
+    object_key: string;
+    upload_status: string;
+    expires_at: Date | null;
+  }>(
+    `SELECT e.id, e.file_object_id, fo.object_key, fo.upload_status, e.expires_at
+     FROM exports e
+     JOIN projects p ON p.id = e.project_id
+     JOIN file_objects fo ON fo.id = e.file_object_id
+     WHERE e.id=$1 AND p.user_id=$2 AND p.deleted_at IS NULL AND fo.owner_user_id=$2 AND fo.deleted_at IS NULL
+     LIMIT 1`,
+    [exportId, userId]
+  );
+  const row = result.rows[0];
+  if (!row) fail(404, "export_not_found", "Export not found.");
+  if (row.expires_at && row.expires_at.getTime() <= Date.now()) {
+    fail(410, "export_expired", "This export has expired. Request a new export.");
+  }
+  if (row.upload_status !== "uploaded" || !(await objectExists(row.object_key))) {
+    fail(404, "export_not_found", "Export file is not available.");
+  }
+  const url = await createDownloadUrl(row.object_key);
+  return {
+    exportId: row.id,
+    fileId: row.file_object_id,
+    url,
+    expiresInSeconds: env.FILE_URL_TTL_SECONDS,
+    expiresAt: row.expires_at,
+  };
+}
+
+export async function getLatestExport(userId: string, projectId: string) {
   const project = await findOwnedProject(userId, projectId);
   if (!project) fail(404, "project_not_found", "Project not found.");
-  // Implemented in M1 together with click rendering and ZIP export.
-  fail(501, "not_implemented", "Project export is not implemented yet.");
+  const result = await pool.query<{
+    id: string;
+    project_id: string;
+    timeline_version_id: string;
+    job_id: string;
+    file_object_id: string;
+    format: string;
+    created_at: Date;
+    expires_at: Date | null;
+  }>(
+    `SELECT e.id,e.project_id,e.timeline_version_id,e.job_id,e.file_object_id,e.format,e.created_at,e.expires_at
+     FROM exports e
+     WHERE e.project_id=$1
+     ORDER BY e.created_at DESC
+     LIMIT 1`,
+    [projectId]
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    timelineVersionId: row.timeline_version_id,
+    jobId: row.job_id,
+    fileObjectId: row.file_object_id,
+    format: row.format,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    expired: row.expires_at ? row.expires_at.getTime() <= Date.now() : false,
+  };
 }
 
 export function isMissingProjectError(err: unknown): boolean {

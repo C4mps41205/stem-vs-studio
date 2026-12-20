@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   listTimelineVersions: vi.fn(),
   createTimelineVersion: vi.fn(),
   setCurrentTimelineVersion: vi.fn(),
-  exportProject: vi.fn(),
+  createRenderExportJob: vi.fn(),
   createTempoAnalysisJob: vi.fn(),
 }));
 
@@ -31,7 +31,8 @@ vi.mock("./projects.service.js", () => ({
   listTimelineVersions: mocks.listTimelineVersions,
   createTimelineVersion: mocks.createTimelineVersion,
   setCurrentTimelineVersion: mocks.setCurrentTimelineVersion,
-  exportProject: mocks.exportProject,
+  getExportDownloadUrl: vi.fn(),
+  getLatestExport: vi.fn(),
   getFileDownloadUrl: vi.fn(),
   getFileWaveform: vi.fn(),
   updatePlaybackPreferences: mocks.updatePlaybackPreferences,
@@ -41,6 +42,7 @@ vi.mock("./jobs.service.js", () => ({
   getProjectJobs: vi.fn(),
   createSeparationJob: vi.fn(),
   createTempoAnalysisJob: mocks.createTempoAnalysisJob,
+  createRenderExportJob: mocks.createRenderExportJob,
   getJob: vi.fn(),
 }));
 
@@ -152,7 +154,7 @@ describe("timeline routes", () => {
     mocks.listTimelineVersions.mockReset();
     mocks.createTimelineVersion.mockReset();
     mocks.setCurrentTimelineVersion.mockReset();
-    mocks.exportProject.mockReset();
+    mocks.createRenderExportJob.mockReset();
     mocks.createTempoAnalysisJob.mockReset();
   });
 
@@ -289,19 +291,22 @@ describe("timeline routes", () => {
     expect(res.body.error).toBe("active_job_exists");
   });
 
-  it("returns 501 for POST /api/projects/:projectId/export until M1 export lands", async () => {
-    mocks.exportProject.mockRejectedValue(
-      new HttpError(501, "not_implemented", "Project export is not implemented yet.")
-    );
+  it("returns 202 for POST /api/projects/:projectId/export with a render_export job", async () => {
+    const job = {
+      id: "job-1",
+      projectId,
+      userId,
+      type: "render_export",
+      status: "queued",
+    };
+    mocks.createRenderExportJob.mockResolvedValue(job);
 
     const res = await request(app)
       .post(`/api/projects/${projectId}/export`)
       .set("Authorization", `Bearer ${token}`);
 
-    expect(res.status).toBe(501);
-    expect(res.body).toEqual({
-      error: "not_implemented",
-      message: "Project export is not implemented yet.",
-    });
+    expect(res.status).toBe(202);
+    expect(res.body).toEqual(job);
+    expect(mocks.createRenderExportJob).toHaveBeenCalledWith(userId, projectId);
   });
 });
