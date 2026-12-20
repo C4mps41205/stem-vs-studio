@@ -21,11 +21,11 @@
 - **timeline_markers**: `id`, `timeline_version_id` (FK), `project_id` (FK), `label`, `position_ms`, `bar`, `beat`, `color`, `sort_order`.
 - **tracks**: `id`, `project_id` (FK), `type` (`stem|click|guide|recorded`), `stem_kind` (`vocals|drums|bass|other|piano|null`), `name`, `display_order`, `volume_db`, `pan`, `is_muted`, `is_solo`, `source_file_id` (FK, nullable), `start_offset_ms` (playhead position for recorded tracks), timestamps.
 - **project_lyrics**: `id`, `project_id` (FK, unique), `content`, `language` (nullable), `source` (`manual|ai`), `segments_json` (nullable), timestamps.
-- **cue_assets**: `id`, `slug` (unique), `language` (`en|pt|es|fr|none`), `category` (`song_section|dynamic_cue|click`), `name`, `file_object_id`/`storage_key`, `duration_ms`, `is_active`.
-- **guide_cues**: `id`, `project_id` (FK), `timeline_version_id` (FK), `track_id` (FK), `cue_asset_id` (FK), `start_ms` (or bar/beat), `gain_db`, timestamps.
+- **cue_assets**: `id`, `slug` (unique), `language` (`en|pt|es|fr|none`), `category` (`song_section|dynamic_cue|click`), `name`, `file_object_id`, `duration_ms`, `is_active`.
+- **guide_cues**: `id`, `project_id` (FK), `timeline_version_id` (FK), `track_id` (FK), `cue_asset_id` (FK), `start_ms`, `gain_db`, timestamps.
 
 ## Jobs / Exports
-- **jobs**: `id`, `user_id` (FK), `project_id` (FK), `timeline_version_id` (nullable FK), `type` (`separate|analyze_tempo|render_export`), `status` (`queued|running|succeeded|failed|canceled`), `idempotency_key` (unique per user+type+target), `input_json`, `output_json`, `error_code`, `error_message`, `attempts`, `started_at`, `finished_at`, timestamps.
+- **jobs**: `id`, `user_id` (FK), `project_id` (FK), `timeline_version_id` (nullable FK), `type` (`separate|analyze_tempo|render_export`), `status` (`queued|running|succeeded|failed|canceled`), `idempotency_key` (unique per user and type), `input_json`, `output_json`, `error_code`, `error_message`, `attempts`, `started_at`, `finished_at`, timestamps.
 - **exports**: `id`, `project_id` (FK), `timeline_version_id` (FK), `job_id` (FK), `file_object_id` (FK), `format` (`wav48_24_zip`), `expires_at`, `created_at`.
 
 ## Key Constraints

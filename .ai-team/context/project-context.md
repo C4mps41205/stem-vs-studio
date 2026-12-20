@@ -14,7 +14,7 @@
 ## Product Decisions (confirmed)
 - Split: 2/4/5 stems (Spleeter).
 - Tempo: fixed BPM+offset+manual markers AND auto downbeat/tempo-map (both editable), versioned timeline JSON as canonical source.
-- VS: click track (timbre/subdivision/accent/count-in) + guide cues (EN/PT/ES/FR; sections + dynamic cues) from RavenSamples; drag/snap timeline.
+- VS: click track (timbre/subdivision/accent/count-in) + guide cues (EN/PT/ES/FR; sections + dynamic cues); synthesized click and `cue_assets` ready for user-provided samples; drag/snap timeline.
 - Export: ZIP, WAV 48 kHz/24-bit (stems + click + guide). Preview via streaming.
 - Auth: multi-user email/password, email verification, strong password, reset, optional TOTP 2FA + recovery codes.
 - Limits: 100 MB upload, 1 active job per user (extras queued).

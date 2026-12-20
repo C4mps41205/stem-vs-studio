@@ -115,10 +115,10 @@ Jobs:
 - `POST /api/projects/:projectId/separation-jobs`
 - `GET /api/jobs/:jobId`
 
-Timeline and export (temporary `501 not_implemented` until M1):
-- `POST /api/projects/:projectId/timeline`
-- `GET /api/projects/:projectId/timeline`
-- `POST /api/projects/:projectId/export`
+Timeline and export:
+- `POST /api/projects/:projectId/timeline` (sets the current timeline version)
+- `GET /api/projects/:projectId/timeline` (temporary `501 not_implemented` until M1)
+- `POST /api/projects/:projectId/export` (temporary `501 not_implemented` until M1)
 
 Lyrics:
 - `GET /api/projects/:projectId/lyrics`
@@ -173,4 +173,4 @@ See [`docs/data-model.md`](docs/data-model.md).
 - Project technical context (living): [`.ai-team/context/project-context.md`](.ai-team/context/project-context.md)
 
 ## Local Assets (reference)
-- Guide/click samples available at: `C:\Users\Lucas\Music\Click and Guide RavenSamples\Click and Guide RavenSamples` (license must be validated before bundling/distributing).
+- Guide/click samples at `C:\Users\Lucas\Music\Click and Guide RavenSamples\Click and Guide RavenSamples` are reference only: they are NOT committed or bundled (license pending). The click is synthesized and `cue_assets` is ready for user-provided samples later.
