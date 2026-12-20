@@ -110,6 +110,25 @@ secrets. Request URLs are logged without their query string, and error objects
 are reduced to `{ type, message, stack, status/statusCode, code }` so
 credentials carried in extra error properties are never logged.
 
+## Recorded tracks
+
+User-recorded overdubs are stored as `file_objects` with purpose
+`recorded_track` and linked to `tracks` rows of type `recorded`
+(`start_offset_ms` = playhead position when the capture started). All routes
+require authentication and project ownership; uploads are rate limited per
+user.
+
+| Route | Description |
+| --- | --- |
+| `POST /api/projects/:projectId/recorded-tracks/uploads` | Creates a pending recording object and returns a presigned `PUT` URL (`contentType`: `audio/wav` \| `audio/webm`, `sizeBytes`). The declared size is signed into the URL. |
+| `POST /api/projects/:projectId/recorded-tracks/:fileId/complete` | Verifies the uploaded object size, marks it uploaded and creates the track (idempotent; optional `checksumSha256`, `name`, `startOffsetMs`). |
+| `PATCH /api/tracks/:trackId` | Updates a recorded track (`name`, `startOffsetMs`, `volumeDb`, `pan`, `isMuted`, `isSolo`). |
+| `DELETE /api/tracks/:trackId` | Deletes a recorded track and soft deletes its audio and waveform objects. |
+| `POST /api/files/:fileId/waveform` | Stores client-computed waveform peaks (`ffmpeg-mono-peak-v1` format, max 32 KiB) beside the recording; `GET /api/files/:fileId/waveform` then serves them. |
+
+Limits: `MAX_RECORDING_BYTES` (default 100 MB) per recording and at most 20
+recorded tracks per project (enforced again at completion).
+
 ## Environment
 
 Copy `.env.example` to `.env` and fill in the required values (`DATABASE_URL`,
