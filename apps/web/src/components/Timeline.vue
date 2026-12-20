@@ -20,6 +20,7 @@
 </template>
 
 <script setup lang="ts">
+// M0 placeholder: replaced by the real timeline editor in M1. Intentionally unreferenced until then.
 import { ref } from 'vue';
 
 const bpm = ref(120);
