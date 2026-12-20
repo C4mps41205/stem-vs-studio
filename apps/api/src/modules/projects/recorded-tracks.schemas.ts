@@ -3,7 +3,7 @@ import { z } from "zod";
 export const recordingContentTypes = ["audio/wav", "audio/webm"] as const;
 export type RecordingContentType = (typeof recordingContentTypes)[number];
 
-export const idParamSchema = z.string().uuid();
+export const idParamSchema = z.uuid();
 
 /** Upper bound for offsets/durations stored in INTEGER columns (~24h in ms). */
 export const MAX_OFFSET_MS = 86_400_000;

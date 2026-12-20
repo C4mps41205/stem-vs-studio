@@ -46,7 +46,7 @@ app.use("/api", projectsRouter);
 
 const userId = "00000000-0000-0000-0000-000000000001";
 const otherUserId = "00000000-0000-0000-0000-000000000002";
-const projectId = "00000000-0000-0000-0000-000000000003";
+const projectId = "00000000-0000-4000-8000-000000000003";
 const lyricsPath = `/api/projects/${projectId}/lyrics`;
 
 function authenticateAs(id: string): void {

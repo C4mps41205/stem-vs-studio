@@ -3,7 +3,7 @@ import { z } from "zod";
 export const MAX_LYRICS_CONTENT_LENGTH = 50000;
 export const MAX_LYRICS_LANGUAGE_LENGTH = 35;
 
-export const projectIdParamSchema = z.string().uuid();
+export const projectIdParamSchema = z.uuid();
 
 export const lyricsSegmentSchema = z
   .object({

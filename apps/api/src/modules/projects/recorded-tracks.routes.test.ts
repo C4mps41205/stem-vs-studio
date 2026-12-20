@@ -52,9 +52,9 @@ app.use(express.json());
 app.use("/api", projectsRouter);
 
 const userId = "00000000-0000-0000-0000-000000000001";
-const projectId = "00000000-0000-0000-0000-000000000003";
-const fileId = "00000000-0000-0000-0000-000000000004";
-const trackId = "00000000-0000-0000-0000-000000000005";
+const projectId = "00000000-0000-4000-8000-000000000003";
+const fileId = "00000000-0000-4000-8000-000000000004";
+const trackId = "00000000-0000-4000-8000-000000000005";
 const objectKey = `users/${userId}/projects/${projectId}/recordings/take.wav`;
 const auth = { Authorization: "Bearer access-token" };
 

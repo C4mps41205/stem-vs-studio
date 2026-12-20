@@ -50,8 +50,15 @@ describe("lyrics schemas", () => {
   });
 
   it("validates project id parameters", () => {
-    const projectId = "00000000-0000-0000-0000-000000000003";
+    const projectId = "00000000-0000-4000-8000-000000000003";
     expect(projectIdParamSchema.parse(projectId)).toBe(projectId);
     expect(() => projectIdParamSchema.parse("not-a-uuid")).toThrow();
+  });
+
+  it("rejects uuid-like strings that are not RFC 9562 (zod 4 strictness)", () => {
+    expect(() => projectIdParamSchema.parse("00000000-0000-0000-0000-000000000003")).toThrow();
+    expect(projectIdParamSchema.parse("00000000-0000-4000-8000-000000000000")).toBe(
+      "00000000-0000-4000-8000-000000000000"
+    );
   });
 });
