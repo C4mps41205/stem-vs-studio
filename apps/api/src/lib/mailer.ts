@@ -37,8 +37,8 @@ export async function sendMail(payload: MailPayload): Promise<void> {
       { to: payload.to, subject: payload.subject },
       "mail fallback: SMTP not configured"
     );
-    if (env.NODE_ENV !== "production") {
-      getLogger().debug({ text: payload.text }, "mail fallback body (non-production only)");
+    if (env.NODE_ENV === "development") {
+      getLogger().debug({ text: payload.text }, "mail fallback body (development only)");
     }
     return;
   }
