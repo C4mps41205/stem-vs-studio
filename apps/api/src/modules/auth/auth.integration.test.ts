@@ -37,7 +37,7 @@ vi.mock("../../lib/mailer.js", () => ({
 const meta = { ip: "127.0.0.1", userAgent: "vitest-integration" };
 
 suite("auth integration against disposable Postgres", () => {
-  let admin: Client;
+  let admin: Client | undefined;
   let pool: import("pg").Pool;
   let auth: typeof import("./auth.service.js");
   let dbName: string;
@@ -62,8 +62,10 @@ suite("auth integration against disposable Postgres", () => {
 
   afterAll(async () => {
     await pool?.end();
-    await admin?.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
-    await admin?.end();
+    if (admin) {
+      if (dbName) await admin.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+      await admin.end();
+    }
   }, 60_000);
 
   function lastMailFor(to: string, subject: string): { token: string } {
@@ -75,6 +77,14 @@ suite("auth integration against disposable Postgres", () => {
   async function registerAndVerify(email: string, password = "Password123!"): Promise<void> {
     await auth.register({ email, password }, meta);
     await auth.verifyEmail(lastMailFor(email, "verify").token, meta);
+  }
+
+  /** Generates a TOTP code, waiting out a step boundary so the code cannot expire mid-assertion. */
+  async function totpFor(secret: string): Promise<string> {
+    const { generateSync } = await import("otplib");
+    const remaining = 30_000 - (Date.now() % 30_000);
+    if (remaining < 3_000) await new Promise((resolve) => setTimeout(resolve, remaining + 50));
+    return generateSync({ secret });
   }
 
   it("registers, verifies, logs in, rotates refresh tokens and detects reuse", async () => {
@@ -146,14 +156,13 @@ suite("auth integration against disposable Postgres", () => {
   });
 
   it("completes a real TOTP enrollment, login, recovery code use and disable", async () => {
-    const { generateSync } = await import("otplib");
     const email = `totp-${Date.now()}@example.com`;
     await registerAndVerify(email);
     const user = await pool.query<{ id: string }>("SELECT id FROM users WHERE email=$1", [email]);
     const userId = user.rows[0].id;
 
     const setup = await auth.setupTotp(userId, meta);
-    const confirm = await auth.confirmTotp(userId, generateSync({ secret: setup.secret }), meta);
+    const confirm = await auth.confirmTotp(userId, (await totpFor(setup.secret)), meta);
     expect(confirm.recoveryCodes).toHaveLength(10);
 
     await expect(auth.login({ email, password: "Password123!" }, meta)).resolves.toEqual({
@@ -164,7 +173,7 @@ suite("auth integration against disposable Postgres", () => {
     ).rejects.toMatchObject({ status: 401, code: "invalid_two_factor_code" });
 
     await expect(
-      auth.login({ email, password: "Password123!", totpCode: generateSync({ secret: setup.secret }) }, meta)
+      auth.login({ email, password: "Password123!", totpCode: (await totpFor(setup.secret)) }, meta)
     ).resolves.toMatchObject({ accessToken: expect.any(String) });
 
     const recoveryCode = confirm.recoveryCodes[0];
@@ -176,7 +185,7 @@ suite("auth integration against disposable Postgres", () => {
       code: "invalid_two_factor_code"
     });
 
-    await auth.disableTotp(userId, generateSync({ secret: setup.secret }), meta);
+    await auth.disableTotp(userId, (await totpFor(setup.secret)), meta);
     await expect(auth.login({ email, password: "Password123!" }, meta)).resolves.toMatchObject({
       accessToken: expect.any(String)
     });
@@ -212,3 +221,4 @@ suite("auth integration against disposable Postgres", () => {
     expect(refreshRows.rows[0].user_agent).toBe(meta.userAgent);
   });
 });
+

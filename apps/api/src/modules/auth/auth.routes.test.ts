@@ -27,7 +27,7 @@ vi.mock("../../config.js", () => ({
   })
 }));
 
-// Rate limiting is exercised in its own configuration, not in route contract tests.
+// Rate limiting is not part of this route contract test.
 vi.mock("express-rate-limit", () => ({
   default: () => (_req: unknown, _res: unknown, next: () => void) => next()
 }));
@@ -259,6 +259,17 @@ describe("two-factor routes", () => {
       const res = await request(app).post(`/api/auth/two-factor/totp/${path}`).send({ code: "123456" });
       expect(res.status).toBe(401);
     }
+  });
+
+  it("dispatches setup with the authenticated user", async () => {
+    mocks.setupTotp.mockResolvedValue({ secret: "SECRET", otpauthUrl: "otpauth://totp/example" });
+
+    const res = await request(app)
+      .post("/api/auth/two-factor/totp/setup")
+      .set("Authorization", `Bearer ${accessToken}`);
+
+    expect(res.status).toBe(200);
+    expect(mocks.setupTotp).toHaveBeenCalledWith(userId, expect.any(Object));
   });
 
   it("dispatches confirm and disable with the authenticated user", async () => {
