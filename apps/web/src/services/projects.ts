@@ -320,3 +320,38 @@ export async function getExportDownloadUrl(
     expiresAt: response.expiresAt as string | null,
   };
 }
+
+/** Tempo analysis job service functions. */
+export type TempoAnalysisJob = {
+  id: string;
+  projectId: string;
+  userId: string;
+  type: string;
+  status: string;
+  sourceObjectKey: string;
+};
+
+export async function createTempoAnalysisJob(
+  projectId: string,
+  signal?: AbortSignal
+): Promise<TempoAnalysisJob> {
+  const response = await authenticatedRequest<unknown>(
+    `/api/projects/${encodeURIComponent(projectId)}/tempo-analysis`,
+    { method: "POST", signal }
+  );
+  if (!isRecord(response) || typeof response.id !== "string") {
+    throw new ApiError(
+      502,
+      "invalid_tempo_response",
+      "The API returned an invalid tempo analysis job."
+    );
+  }
+  return {
+    id: response.id as string,
+    projectId: response.projectId as string,
+    userId: response.userId as string,
+    type: response.type as string,
+    status: response.status as string,
+    sourceObjectKey: response.sourceObjectKey as string,
+  };
+}

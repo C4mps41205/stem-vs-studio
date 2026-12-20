@@ -18,6 +18,7 @@ import {
   type ExportSummary,
   type ProjectDetails,
 } from "../services/projects";
+import { createTempoAnalysisJob, type TempoAnalysisJob } from "../services/projects";
 import {
   getSeparationJob,
   listProjectSeparationJobs,
@@ -105,6 +106,11 @@ const exportError = ref("");
 const exportNotice = ref("");
 let exportPollTimer: number | null = null;
 
+const tempoAnalysisJob = ref<TempoAnalysisJob | null>(null);
+const tempoAnalysisLoading = ref(false);
+const tempoAnalysisError = ref("");
+const tempoAnalysisNotice = ref("");
+
 async function createExport() {
   const projectId = route.params.projectId;
   if (typeof projectId !== "string" || !projectId) return;
@@ -119,6 +125,22 @@ async function createExport() {
   } catch (caught) {
     exportError.value = errorMessage(caught, "Unable to start export.");
     exportLoading.value = false;
+  }
+}
+
+async function createTempoAnalysis() {
+  const projectId = route.params.projectId;
+  if (typeof projectId !== "string" || !projectId) return;
+  tempoAnalysisLoading.value = true;
+  tempoAnalysisError.value = "";
+  tempoAnalysisNotice.value = "";
+  try {
+    const job = await createTempoAnalysisJob(projectId);
+    tempoAnalysisJob.value = job;
+    tempoAnalysisNotice.value = "Tempo analysis job created. Detecting tempo…";
+  } catch (caught) {
+    tempoAnalysisError.value = errorMessage(caught, "Unable to start tempo analysis.");
+    tempoAnalysisLoading.value = false;
   }
 }
 
@@ -505,9 +527,13 @@ onBeforeUnmount(() => {
       :timeline-error="timeline.error.value"
       :timeline-notice="timeline.notice.value"
       :timeline-saving="timeline.saving.value"
+      :tempo-analysis-loading="tempoAnalysisLoading"
+      :tempo-analysis-error="tempoAnalysisError"
+      :tempo-analysis-notice="tempoAnalysisNotice"
       :workspace-notice="workspaceNotice"
       :zoom="zoom"
       @clear-loop="clearLoop"
+      @create-tempo-analysis="createTempoAnalysis()"
       @reload="loadProject"
       @save-timeline="void timeline.saveSettings()"
       @update:click-settings="(value) => (timeline.clickSettings.value = value)"
