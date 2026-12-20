@@ -32,7 +32,7 @@ export async function runMigrations(): Promise<void> {
   const applied = await getApplied();
   for (const file of files) {
     if (applied.has(file)) continue;
-    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
+    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8").replace(/^\uFEFF/, "");
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
