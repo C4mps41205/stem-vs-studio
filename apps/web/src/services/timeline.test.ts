@@ -158,4 +158,66 @@ describe("timeline data layer", () => {
       code: "timeline_not_found",
     });
   });
+
+  it("rejects corrupt click settings instead of silently defaulting them", async () => {
+    requestMock.mockResolvedValueOnce({
+      ...versionRecord,
+      clickSettings: { timbre: "gong", countInBars: 9 },
+      markers: [],
+      guideCues: [],
+    });
+
+    await expect(getTimeline(projectId)).rejects.toMatchObject({
+      status: 502,
+      code: "invalid_timeline_response",
+    } satisfies Partial<ApiError>);
+  });
+
+  it("rejects malformed marker and tempo map entries", async () => {
+    requestMock.mockResolvedValueOnce({
+      ...versionRecord,
+      markers: [{ ...markerRecord, positionMs: -1 }],
+      guideCues: [],
+    });
+    await expect(getTimeline(projectId)).rejects.toMatchObject({ status: 502 });
+
+    requestMock.mockResolvedValueOnce({
+      ...versionRecord,
+      tempoMap: [{ positionMs: 0 }],
+      markers: [],
+      guideCues: [],
+    });
+    await expect(getTimeline(projectId)).rejects.toMatchObject({ status: 502 });
+  });
+
+  it("rejects a non-ISO createdAt", async () => {
+    requestMock.mockResolvedValueOnce({
+      ...versionRecord,
+      createdAt: "2026",
+      markers: [],
+      guideCues: [],
+    });
+
+    await expect(getTimeline(projectId)).rejects.toMatchObject({ status: 502 });
+  });
+
+  it("uses the default limit and forwards the abort signal", async () => {
+    requestMock.mockResolvedValueOnce([]);
+    const controller = new AbortController();
+
+    await listTimelineVersions(projectId, 20, controller.signal);
+    expect(requestMock).toHaveBeenCalledWith("/api/projects/project-1/timeline/versions?limit=20", {
+      signal: controller.signal,
+    });
+  });
+
+  it("encodes the project id in the URL", async () => {
+    requestMock.mockResolvedValueOnce({ ...versionRecord, markers: [], guideCues: [] });
+
+    await getTimeline("project/with spaces");
+
+    expect(requestMock).toHaveBeenCalledWith("/api/projects/project%2Fwith%20spaces/timeline", {
+      signal: undefined,
+    });
+  });
 });

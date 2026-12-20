@@ -106,8 +106,12 @@ function invalidResponse(detail: string): ApiError {
   return new ApiError(502, "invalid_timeline_response", `The API returned ${detail}.`);
 }
 
+const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
 function isDateString(value: unknown): value is string {
-  return typeof value === "string" && Number.isFinite(Date.parse(value));
+  return (
+    typeof value === "string" && ISO_DATE_TIME.test(value) && Number.isFinite(Date.parse(value))
+  );
 }
 
 function isInt(value: unknown): value is number {
@@ -115,19 +119,27 @@ function isInt(value: unknown): value is number {
 }
 
 function parseClickSettings(value: unknown): ClickSettings {
-  if (!isRecord(value)) return { ...defaultClickSettings };
+  // Legacy versions stored `{}` before click settings existed: fall back to defaults.
+  if (value === undefined || value === null) return { ...defaultClickSettings };
+  if (!isRecord(value)) throw invalidResponse("invalid click settings");
+  const { timbre, subdivision, accent, countInBars } = value;
+  if (timbre !== undefined && !clickTimbres.includes(timbre as ClickTimbre)) {
+    throw invalidResponse("invalid click timbre");
+  }
+  if (subdivision !== undefined && !clickSubdivisions.includes(subdivision as ClickSubdivision)) {
+    throw invalidResponse("invalid click subdivision");
+  }
+  if (accent !== undefined && typeof accent !== "boolean") {
+    throw invalidResponse("invalid click accent");
+  }
+  if (countInBars !== undefined && (!isInt(countInBars) || countInBars < 0 || countInBars > 4)) {
+    throw invalidResponse("invalid click count-in");
+  }
   return {
-    timbre: clickTimbres.includes(value.timbre as ClickTimbre)
-      ? (value.timbre as ClickTimbre)
-      : defaultClickSettings.timbre,
-    subdivision: clickSubdivisions.includes(value.subdivision as ClickSubdivision)
-      ? (value.subdivision as ClickSubdivision)
-      : defaultClickSettings.subdivision,
-    accent: typeof value.accent === "boolean" ? value.accent : defaultClickSettings.accent,
-    countInBars:
-      isInt(value.countInBars) && value.countInBars >= 0 && value.countInBars <= 4
-        ? value.countInBars
-        : defaultClickSettings.countInBars,
+    timbre: (timbre as ClickTimbre | undefined) ?? defaultClickSettings.timbre,
+    subdivision: (subdivision as ClickSubdivision | undefined) ?? defaultClickSettings.subdivision,
+    accent: (accent as boolean | undefined) ?? defaultClickSettings.accent,
+    countInBars: (countInBars as number | undefined) ?? defaultClickSettings.countInBars,
   };
 }
 
@@ -135,7 +147,14 @@ function parseTempoMap(value: unknown): TempoMapEntry[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw invalidResponse("an invalid tempo map");
   return value.map((entry) => {
-    if (!isRecord(entry) || !isInt(entry.positionMs) || typeof entry.bpm !== "number") {
+    if (
+      !isRecord(entry) ||
+      !isInt(entry.positionMs) ||
+      entry.positionMs < 0 ||
+      typeof entry.bpm !== "number" ||
+      entry.bpm < 40 ||
+      entry.bpm > 240
+    ) {
       throw invalidResponse("an invalid tempo map entry");
     }
     return {
@@ -186,10 +205,12 @@ function parseMarker(value: unknown): TimelineMarker {
     typeof value.id !== "string" ||
     typeof value.label !== "string" ||
     !isInt(value.positionMs) ||
-    !(value.bar === null || isInt(value.bar)) ||
-    !(value.beat === null || isInt(value.beat)) ||
+    value.positionMs < 0 ||
+    !(value.bar === null || (isInt(value.bar) && value.bar > 0)) ||
+    !(value.beat === null || (isInt(value.beat) && value.beat >= 0)) ||
     !(value.color === null || typeof value.color === "string") ||
-    !isInt(value.sortOrder)
+    !isInt(value.sortOrder) ||
+    value.sortOrder < 0
   ) {
     throw invalidResponse("an invalid timeline marker");
   }
@@ -211,6 +232,7 @@ function parseGuideCue(value: unknown): GuideCue {
     typeof value.trackId !== "string" ||
     typeof value.cueAssetId !== "string" ||
     !isInt(value.startMs) ||
+    value.startMs < 0 ||
     typeof value.gainDb !== "number"
   ) {
     throw invalidResponse("an invalid guide cue");
