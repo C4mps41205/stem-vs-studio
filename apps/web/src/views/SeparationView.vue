@@ -20,7 +20,7 @@ import {
   validateAudioFile,
   type SeparationJob,
   type SeparationModel,
-  type UploadTicket
+  type UploadTicket,
 } from "../services/separation";
 
 defineOptions({ name: "SeparationView" });
@@ -58,13 +58,13 @@ const connection = ref<"checking" | "connected" | "offline">("checking");
 const modelTags: Record<SeparationModel, string[]> = {
   "2stems": ["Vocals", "Accompaniment"],
   "4stems": ["Vocals", "Drums", "Bass", "Other"],
-  "5stems": ["Vocals", "Drums", "Bass", "Piano", "Other"]
+  "5stems": ["Vocals", "Drums", "Bass", "Piano", "Other"],
 };
 
 const modelStemCounts: Record<SeparationModel, number> = {
   "2stems": 2,
   "4stems": 4,
-  "5stems": 5
+  "5stems": 5,
 };
 
 const estimatedTracks = computed(() => modelStemCounts[selectedModel.value]);
@@ -81,10 +81,14 @@ async function checkConnection() {
 const acceptedExtensions = AUDIO_FILE_EXTENSIONS.join(", ");
 const maxFileSizeLabel = `${MAX_AUDIO_FILE_BYTES / (1024 * 1024)} MB`;
 const modelDetails = computed(
-  () => SEPARATION_MODELS.find((model) => model.value === selectedModel.value) ?? SEPARATION_MODELS[0]
+  () =>
+    SEPARATION_MODELS.find((model) => model.value === selectedModel.value) ?? SEPARATION_MODELS[0]
 );
 const badgeStatus = computed(() => {
-  if (job.value && ["queued", "running", "poll_error", "failed", "succeeded"].includes(stage.value)) {
+  if (
+    job.value &&
+    ["queued", "running", "poll_error", "failed", "succeeded"].includes(stage.value)
+  ) {
     return job.value.status;
   }
   if (stage.value === "error" || stage.value === "failed") return "failed";
@@ -104,16 +108,23 @@ const badgeLabel = computed(() => {
   return "Ready to upload";
 });
 const stageMessage = computed(() => {
-  if (stage.value === "uploading") return "Uploading your audio file to private storage. This may take a few minutes.";
-  if (stage.value === "confirming") return "The upload is complete; confirming the file with the API.";
+  if (stage.value === "uploading")
+    return "Uploading your audio file to private storage. This may take a few minutes.";
+  if (stage.value === "confirming")
+    return "The upload is complete; confirming the file with the API.";
   if (stage.value === "creating_project") return "Creating your project from the uploaded source.";
-  if (stage.value === "submitting_job") return `Submitting the ${modelDetails.value.label} Spleeter job.`;
+  if (stage.value === "submitting_job")
+    return `Submitting the ${modelDetails.value.label} Spleeter job.`;
   if (stage.value === "queued") return "The API reports that your job is queued.";
   if (stage.value === "running") return "The API reports that Spleeter is processing your audio.";
-  if (stage.value === "poll_error") return "The last reported job state is shown below. The job may still be processing.";
-  if (stage.value === "failed") return "The API reported that this separation failed. You can retry without uploading the file again.";
-  if (stage.value === "succeeded") return "The API reported success. Opening the project workspace.";
-  if (stage.value === "error") return "This step did not complete. Retry it or start a fresh upload.";
+  if (stage.value === "poll_error")
+    return "The last reported job state is shown below. The job may still be processing.";
+  if (stage.value === "failed")
+    return "The API reported that this separation failed. You can retry without uploading the file again.";
+  if (stage.value === "succeeded")
+    return "The API reported success. Opening the project workspace.";
+  if (stage.value === "error")
+    return "This step did not complete. Retry it or start a fresh upload.";
   return "Your source is not uploaded until you start the separation.";
 });
 const jobStatusLabel = computed(() => {
@@ -195,10 +206,11 @@ async function openWorkspace() {
       await router.replace({
         name: "project",
         params: { projectId: projectId.value },
-        query: job.value ? { jobId: job.value.id } : undefined
+        query: job.value ? { jobId: job.value.id } : undefined,
       });
     } catch {
-      error.value = "Your separation succeeded, but the project workspace could not be opened. Use the project library to continue.";
+      error.value =
+        "Your separation succeeded, but the project workspace could not be opened. Use the project library to continue.";
     }
   }
 }
@@ -214,7 +226,7 @@ async function watchJob(signal: AbortSignal) {
         if (updatedJob.status === "queued" || updatedJob.status === "running") {
           stage.value = updatedJob.status;
         }
-      }
+      },
     });
     job.value = finishedJob;
     if (finishedJob.status === "succeeded") {
@@ -246,7 +258,11 @@ async function submitJob(signal: AbortSignal) {
       throw creationError;
     }
 
-    const resumableJob = await findResumableSeparationJob(projectId.value, selectedModel.value, signal);
+    const resumableJob = await findResumableSeparationJob(
+      projectId.value,
+      selectedModel.value,
+      signal
+    );
     if (!resumableJob) throw creationError;
     createdJob = resumableJob;
   }
@@ -302,7 +318,11 @@ async function startSeparation() {
     if (!projectId.value) {
       stage.value = "creating_project";
       try {
-        const project = await createProject(projectName.value.trim(), sourceFileId.value, controller.signal);
+        const project = await createProject(
+          projectName.value.trim(),
+          sourceFileId.value,
+          controller.signal
+        );
         projectId.value = project.id;
       } catch (creationError) {
         const recoveredProjectId = await findProjectForUploadedFile(sourceFileId.value);
@@ -347,7 +367,14 @@ onBeforeUnmount(() => {
   activeRequest?.abort();
 });
 
-const IN_FLIGHT_STAGES: WorkflowStage[] = ["uploading", "confirming", "creating_project", "submitting_job", "queued", "running"];
+const IN_FLIGHT_STAGES: WorkflowStage[] = [
+  "uploading",
+  "confirming",
+  "creating_project",
+  "submitting_job",
+  "queued",
+  "running",
+];
 
 // Kept alive across routes: leaving must not keep an upload/poll running in the
 // background (it could navigate away unexpectedly), matching the old unmount behavior.
@@ -370,8 +397,12 @@ onActivated(() => {
     <div class="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-8">
       <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div class="min-w-0">
-          <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">New separation</p>
-          <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Separate a song into stems</h1>
+          <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">
+            New separation
+          </p>
+          <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
+            Separate a song into stems
+          </h1>
           <p class="mt-2 hidden max-w-xl text-sm leading-6 text-muted sm:block">
             Upload one audio file, choose a separation model and follow the job status.
           </p>
@@ -382,9 +413,21 @@ onActivated(() => {
           <span
             aria-hidden="true"
             class="size-1.5 rounded-full"
-            :class="connection === 'connected' ? 'bg-emerald-400' : connection === 'checking' ? 'bg-amber-300' : 'bg-rose-400'"
+            :class="
+              connection === 'connected'
+                ? 'bg-emerald-400'
+                : connection === 'checking'
+                  ? 'bg-amber-300'
+                  : 'bg-rose-400'
+            "
           />
-          {{ connection === "connected" ? "Connected" : connection === "checking" ? "Checking…" : "Offline" }}
+          {{
+            connection === "connected"
+              ? "Connected"
+              : connection === "checking"
+                ? "Checking…"
+                : "Offline"
+          }}
         </span>
       </header>
 
@@ -414,7 +457,9 @@ onActivated(() => {
               for="audio-file"
               class="flex cursor-pointer flex-col items-center rounded-lg px-2 py-6 text-center focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-accent sm:py-8"
             >
-              <span class="flex size-12 items-center justify-center rounded-xl border border-line bg-panel-raised text-accent">
+              <span
+                class="flex size-12 items-center justify-center rounded-xl border border-line bg-panel-raised text-accent"
+              >
                 <i aria-hidden="true" class="fa-solid fa-upload text-xl" />
               </span>
               <span class="mt-4 text-sm font-medium">
@@ -423,7 +468,9 @@ onActivated(() => {
               <span class="mt-1.5 break-words px-2 text-xs text-muted">
                 {{ acceptedExtensions.toUpperCase() }} · up to {{ maxFileSizeLabel }}
               </span>
-              <span class="mt-5 inline-flex min-h-9 w-full items-center justify-center rounded-md border border-line px-4 text-xs font-semibold text-primary transition-colors hover:border-accent/50 sm:w-auto">
+              <span
+                class="mt-5 inline-flex min-h-9 w-full items-center justify-center rounded-md border border-line px-4 text-xs font-semibold text-primary transition-colors hover:border-accent/50 sm:w-auto"
+              >
                 Choose an audio file
               </span>
             </label>
@@ -433,7 +480,10 @@ onActivated(() => {
           </div>
 
           <div>
-            <label for="project-name" class="text-xs font-semibold uppercase tracking-wider text-muted">
+            <label
+              for="project-name"
+              class="text-xs font-semibold uppercase tracking-wider text-muted"
+            >
               Project name
             </label>
             <input
@@ -466,7 +516,10 @@ onActivated(() => {
               <span v-if="job" class="text-xs text-muted">Job status: {{ jobStatusLabel }}</span>
             </div>
             <p class="mt-3 break-words text-sm leading-6 text-muted">{{ stageMessage }}</p>
-            <p v-if="stage === 'failed' && job?.errorMessage" class="mt-2 break-words text-sm text-rose-200">
+            <p
+              v-if="stage === 'failed' && job?.errorMessage"
+              class="mt-2 break-words text-sm text-rose-200"
+            >
               {{ job.errorMessage }}
             </p>
             <div class="mt-3 flex flex-wrap items-center gap-2">
@@ -490,11 +543,12 @@ onActivated(() => {
               </BaseButton>
             </div>
           </section>
-
         </div>
 
         <div class="min-w-0 space-y-4 lg:sticky lg:top-6">
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-muted">Separation model</h2>
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-muted">
+            Separation model
+          </h2>
           <div class="space-y-2" role="radiogroup" aria-label="Separation model">
             <button
               v-for="model in SEPARATION_MODELS"
@@ -502,7 +556,11 @@ onActivated(() => {
               :aria-checked="selectedModel === model.value"
               :disabled="busy"
               class="relative w-full rounded-lg border px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
-              :class="selectedModel === model.value ? 'border-accent/60 bg-accent/[0.04]' : 'border-line bg-panel hover:border-accent/30'"
+              :class="
+                selectedModel === model.value
+                  ? 'border-accent/60 bg-accent/[0.04]'
+                  : 'border-line bg-panel hover:border-accent/30'
+              "
               role="radio"
               type="button"
               @click="selectedModel = model.value"
@@ -528,14 +586,24 @@ onActivated(() => {
               </p>
             </button>
           </div>
-          <p class="text-[11px] text-muted sm:text-xs">Estimated: ~45s · {{ estimatedTracks }} individual tracks</p>
+          <p class="text-[11px] text-muted sm:text-xs">
+            Estimated: ~45s · {{ estimatedTracks }} individual tracks
+          </p>
           <BaseButton
             class="w-full"
             :disabled="busy || !selectedFile"
             type="submit"
             variant="primary"
           >
-            {{ busy ? "Working..." : projectId ? "Retry separation" : stage === "error" ? "Retry this step" : "Upload and separate" }}
+            {{
+              busy
+                ? "Working..."
+                : projectId
+                  ? "Retry separation"
+                  : stage === "error"
+                    ? "Retry this step"
+                    : "Upload and separate"
+            }}
             <i aria-hidden="true" class="fa-solid fa-arrow-right text-base" />
           </BaseButton>
         </div>

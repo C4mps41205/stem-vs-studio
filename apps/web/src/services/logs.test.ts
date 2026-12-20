@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
 
 const mocks = vi.hoisted(() => ({
-  authenticatedRequest: vi.fn()
+  authenticatedRequest: vi.fn(),
 }));
 
 vi.mock("./auth", () => ({
-  authenticatedRequest: mocks.authenticatedRequest
+  authenticatedRequest: mocks.authenticatedRequest,
 }));
 
 import { buildLogQuery, isLogsAccessRestricted, isLogsViewerDisabled, listLogs } from "./logs";
@@ -17,7 +17,7 @@ const entry = {
   level: "warn",
   source: "api",
   message: "GET /api/projects failed with HTTP 429",
-  context: { status: 429 }
+  context: { status: 429 },
 };
 
 beforeEach(() => {
@@ -27,7 +27,9 @@ beforeEach(() => {
 describe("logs service", () => {
   it("builds query strings from the supported filters", () => {
     expect(buildLogQuery()).toBe("");
-    expect(buildLogQuery({ level: "warn", source: "api", limit: 50 })).toBe("?level=warn&source=api&limit=50");
+    expect(buildLogQuery({ level: "warn", source: "api", limit: 50 })).toBe(
+      "?level=warn&source=api&limit=50"
+    );
     expect(buildLogQuery({ since: "2026-12-18T10:00:00.000Z" })).toBe(
       "?since=2026-12-18T10%3A00%3A00.000Z"
     );
@@ -37,7 +39,9 @@ describe("logs service", () => {
     mocks.authenticatedRequest.mockResolvedValue({ entries: [entry] });
     const signal = new AbortController().signal;
 
-    await expect(listLogs({ level: "warn", source: "api", limit: 20 }, signal)).resolves.toEqual([entry]);
+    await expect(listLogs({ level: "warn", source: "api", limit: 20 }, signal)).resolves.toEqual([
+      entry,
+    ]);
     expect(mocks.authenticatedRequest).toHaveBeenCalledWith(
       "/api/system/logs?level=warn&source=api&limit=20",
       { signal }
@@ -49,23 +53,25 @@ describe("logs service", () => {
 
     await expect(listLogs()).rejects.toMatchObject({
       status: 502,
-      code: "invalid_logs_response"
+      code: "invalid_logs_response",
     });
   });
 
   it("rejects invalid log entries", async () => {
     mocks.authenticatedRequest.mockResolvedValue({
-      entries: [{ ...entry, level: "trace" }]
+      entries: [{ ...entry, level: "trace" }],
     });
 
     await expect(listLogs()).rejects.toMatchObject({
       status: 502,
-      code: "invalid_logs_response"
+      code: "invalid_logs_response",
     });
   });
 
   it("recognizes the disabled viewer response", () => {
-    expect(isLogsViewerDisabled(new ApiError(404, "not_found", "Logs viewer disabled."))).toBe(true);
+    expect(isLogsViewerDisabled(new ApiError(404, "not_found", "Logs viewer disabled."))).toBe(
+      true
+    );
     expect(isLogsViewerDisabled(new ApiError(403, "forbidden", "Forbidden."))).toBe(false);
     expect(isLogsViewerDisabled(new ApiError(500, "internal_error", "Boom."))).toBe(false);
     expect(isLogsViewerDisabled(new Error("offline"))).toBe(false);
@@ -73,7 +79,9 @@ describe("logs service", () => {
 
   it("recognizes the restricted access response", () => {
     expect(isLogsAccessRestricted(new ApiError(403, "forbidden", "Forbidden."))).toBe(true);
-    expect(isLogsAccessRestricted(new ApiError(404, "not_found", "Logs viewer disabled."))).toBe(false);
+    expect(isLogsAccessRestricted(new ApiError(404, "not_found", "Logs viewer disabled."))).toBe(
+      false
+    );
     expect(isLogsAccessRestricted(new ApiError(500, "internal_error", "Boom."))).toBe(false);
     expect(isLogsAccessRestricted(new Error("offline"))).toBe(false);
   });

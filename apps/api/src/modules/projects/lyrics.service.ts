@@ -21,7 +21,7 @@ const EMPTY_LYRICS: LyricsDocument = {
   content: "",
   language: null,
   source: "manual",
-  segments: []
+  segments: [],
 };
 
 function mapLyrics(row: LyricsRow | undefined): LyricsDocument {
@@ -30,7 +30,7 @@ function mapLyrics(row: LyricsRow | undefined): LyricsDocument {
     content: row.content,
     language: row.language,
     source: row.source === "ai" ? "ai" : "manual",
-    segments: Array.isArray(row.segments_json) ? (row.segments_json as LyricsSegment[]) : []
+    segments: Array.isArray(row.segments_json) ? (row.segments_json as LyricsSegment[]) : [],
   };
 }
 
@@ -72,7 +72,7 @@ export async function upsertLyrics(
       projectId,
       input.content,
       input.language ?? null,
-      segments === null ? null : JSON.stringify(segments)
+      segments === null ? null : JSON.stringify(segments),
     ]
   );
   return mapLyrics(result.rows[0]);

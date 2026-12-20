@@ -4,7 +4,7 @@ import { authenticatedRequest } from "./auth";
 import { downloadAudioFile, getFileMediaUrl, getFileWaveform } from "./audio-media";
 
 vi.mock("./auth", () => ({
-  authenticatedRequest: vi.fn()
+  authenticatedRequest: vi.fn(),
 }));
 
 const request = vi.mocked(authenticatedRequest);
@@ -19,12 +19,12 @@ describe("secure audio media API", () => {
     request.mockResolvedValueOnce({
       fileId: "file-1",
       url: "https://storage.example/audio.wav?signature=temporary",
-      expiresInSeconds: 3600
+      expiresInSeconds: 3600,
     } as never);
 
     await expect(getFileMediaUrl("file-1")).resolves.toMatchObject({
       fileId: "file-1",
-      url: expect.stringContaining("storage.example/audio.wav")
+      url: expect.stringContaining("storage.example/audio.wav"),
     });
     expect(request).toHaveBeenCalledWith("/api/files/file-1/url", { signal: undefined });
   });
@@ -33,11 +33,11 @@ describe("secure audio media API", () => {
     request.mockResolvedValueOnce({
       fileId: "file-1",
       url: "javascript:alert(1)",
-      expiresInSeconds: 3600
+      expiresInSeconds: 3600,
     } as never);
 
     await expect(getFileMediaUrl("file-1")).rejects.toMatchObject({
-      code: "invalid_file_url_response"
+      code: "invalid_file_url_response",
     });
   });
 
@@ -49,13 +49,13 @@ describe("secure audio media API", () => {
         algorithm: "ffmpeg-mono-peak-v1",
         durationMs: 2000,
         normalization: "global_peak",
-        peaks: [0, 0.5, 1]
-      }
+        peaks: [0, 0.5, 1],
+      },
     } as never);
 
     await expect(getFileWaveform("file-1")).resolves.toMatchObject({
       durationMs: 2000,
-      peaks: [0, 0.5, 1]
+      peaks: [0, 0.5, 1],
     });
     expect(request).toHaveBeenCalledWith("/api/files/file-1/waveform", { signal: undefined });
   });
@@ -64,17 +64,19 @@ describe("secure audio media API", () => {
     request.mockResolvedValueOnce({
       fileId: "file-1",
       url: "https://storage.example/audio.wav?signature=temporary",
-      expiresInSeconds: 3600
+      expiresInSeconds: 3600,
     } as never);
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      blob: async () => new Blob(["audio"])
+      blob: async () => new Blob(["audio"]),
     });
     vi.stubGlobal("fetch", fetchMock);
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:stem-download");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
     vi.useFakeTimers();
 
     await downloadAudioFile("file-1", "Vocals stem.wav");
@@ -94,13 +96,13 @@ describe("secure audio media API", () => {
     request.mockResolvedValueOnce({
       fileId: "file-1",
       url: "https://storage.example/audio.wav?signature=temporary",
-      expiresInSeconds: 3600
+      expiresInSeconds: 3600,
     } as never);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 403 }));
 
     await expect(downloadAudioFile("file-1", "vocals.wav")).rejects.toMatchObject({
       status: 403,
-      code: "audio_download_failed"
+      code: "audio_download_failed",
     });
   });
 });

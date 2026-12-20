@@ -16,7 +16,7 @@ const props = withDefaults(
   }>(),
   {
     pan: 0,
-    gridMarks: () => []
+    gridMarks: () => [],
   }
 );
 
@@ -134,7 +134,9 @@ function showStatusLine(): boolean {
           >
             <i aria-hidden="true" class="fa-solid fa-ellipsis-vertical text-base" />
           </summary>
-          <div class="absolute right-0 top-full z-20 mt-1 w-44 rounded-lg border border-line bg-panel p-1 shadow-xl shadow-black/30">
+          <div
+            class="absolute right-0 top-full z-20 mt-1 w-44 rounded-lg border border-line bg-panel p-1 shadow-xl shadow-black/30"
+          >
             <button
               v-if="track.kind !== 'metronome'"
               :aria-label="`Download ${track.name} stem`"
@@ -146,7 +148,9 @@ function showStatusLine(): boolean {
               {{ downloadBusy ? "Preparing..." : "Download stem" }}
             </button>
             <button
-              v-if="track.fileId && (track.mediaState === 'unavailable' || track.mediaState === 'error')"
+              v-if="
+                track.fileId && (track.mediaState === 'unavailable' || track.mediaState === 'error')
+              "
               class="flex w-full items-center rounded-md px-3 py-2 text-left text-xs font-medium text-muted hover:bg-panel-raised hover:text-primary"
               type="button"
               @click="emit('retry')"
@@ -197,7 +201,11 @@ function showStatusLine(): boolean {
       <div class="flex items-center gap-1.5">
         <button
           class="flex size-7 items-center justify-center rounded-md border text-[11px] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-accent"
-          :class="muted ? 'border-rose-300/50 bg-rose-300/10 text-rose-200' : 'border-line text-muted hover:text-primary'"
+          :class="
+            muted
+              ? 'border-rose-300/50 bg-rose-300/10 text-rose-200'
+              : 'border-line text-muted hover:text-primary'
+          "
           :aria-label="`${muted ? 'Unmute' : 'Mute'} ${track.name}`"
           :aria-pressed="muted"
           type="button"
@@ -207,7 +215,11 @@ function showStatusLine(): boolean {
         </button>
         <button
           class="flex size-7 items-center justify-center rounded-md border text-[11px] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-accent"
-          :class="solo ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-primary'"
+          :class="
+            solo
+              ? 'border-accent bg-accent/10 text-accent'
+              : 'border-line text-muted hover:text-primary'
+          "
           :aria-label="`${solo ? 'Unsolo' : 'Solo'} ${track.name}`"
           :aria-pressed="solo"
           type="button"
@@ -237,13 +249,21 @@ function showStatusLine(): boolean {
           :interactive="true"
           :label="track.name"
           :peaks="track.waveform?.peaks ?? null"
-          :unavailable-message="track.waveformState === 'loading' ? 'Loading waveform…' : track.waveformError || 'Waveform unavailable; playback can still work.'"
+          :unavailable-message="
+            track.waveformState === 'loading'
+              ? 'Loading waveform…'
+              : track.waveformError || 'Waveform unavailable; playback can still work.'
+          "
           @seek="emit('seek', $event)"
           @select-commit="(start, end) => emit('select-commit', start, end)"
           @select-move="emit('select-move', $event)"
           @select-start="emit('select-start', $event)"
         />
-        <div v-if="gridMarks.length" aria-hidden="true" class="pointer-events-none absolute inset-0">
+        <div
+          v-if="gridMarks.length"
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-0"
+        >
           <span
             v-for="(mark, index) in gridMarks"
             :key="index"
@@ -253,17 +273,18 @@ function showStatusLine(): boolean {
           />
         </div>
       </div>
-      <div v-if="showStatusLine()" class="flex min-h-4 items-center justify-between gap-3 px-2 text-[11px] text-muted">
-        <p
-          v-if="track.mediaState === 'error'"
-          class="truncate text-rose-200"
-          role="alert"
-        >
+      <div
+        v-if="showStatusLine()"
+        class="flex min-h-4 items-center justify-between gap-3 px-2 text-[11px] text-muted"
+      >
+        <p v-if="track.mediaState === 'error'" class="truncate text-rose-200" role="alert">
           {{ track.mediaError || "Audio could not be loaded." }}
         </p>
         <p v-else-if="track.mediaState === 'loading'" class="truncate">Loading audio…</p>
         <p v-else-if="track.mediaState === 'unavailable'" class="truncate">Audio unavailable</p>
-        <p v-if="track.downloadError" class="truncate text-rose-200" role="alert">{{ track.downloadError }}</p>
+        <p v-if="track.downloadError" class="truncate text-rose-200" role="alert">
+          {{ track.downloadError }}
+        </p>
       </div>
     </div>
 

@@ -79,7 +79,8 @@ export function createMetronome() {
       if (scheduledTime > horizon) break;
       if (scheduledTime >= context.currentTime - 0.05) {
         const accent = nextBeat % Math.max(1, config.beatsPerBar) === 0;
-        if (!config.muted) scheduleClick(Math.max(scheduledTime, context.currentTime), accent, config.volume);
+        if (!config.muted)
+          scheduleClick(Math.max(scheduledTime, context.currentTime), accent, config.volume);
       }
       nextBeat += 1;
     }
@@ -95,7 +96,8 @@ export function createMetronome() {
 
   function scheduleLoop() {
     tick();
-    frame = typeof requestAnimationFrame === "function" ? requestAnimationFrame(scheduleLoop) : null;
+    frame =
+      typeof requestAnimationFrame === "function" ? requestAnimationFrame(scheduleLoop) : null;
   }
 
   function start(songTime: number, songClock: () => number, config: () => MetronomeConfig) {

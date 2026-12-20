@@ -10,13 +10,13 @@ import {
   listLogs,
   type LogEntry,
   type LogLevel,
-  type LogSource
+  type LogSource,
 } from "../services/logs";
 
 defineOptions({ name: "LogsView" });
 
 const props = withDefaults(defineProps<{ refreshIntervalMs?: number }>(), {
-  refreshIntervalMs: 3_000
+  refreshIntervalMs: 3_000,
 });
 
 const LOG_LIMIT = 200;
@@ -42,25 +42,25 @@ const levelOptions: Array<{ value: "all" | LogLevel; label: string }> = [
   { value: "error", label: "Error" },
   { value: "warn", label: "Warn" },
   { value: "info", label: "Info" },
-  { value: "debug", label: "Debug" }
+  { value: "debug", label: "Debug" },
 ];
 
 const sourceOptions: Array<{ value: "all" | LogSource; label: string }> = [
   { value: "all", label: "All sources" },
   { value: "api", label: "API" },
-  { value: "web", label: "Web" }
+  { value: "web", label: "Web" },
 ];
 
 const levelClasses: Record<LogLevel, string> = {
   error: "border-rose-300/30 bg-rose-300/10 text-rose-200",
   warn: "border-amber-300/30 bg-amber-300/10 text-amber-200",
   info: "border-sky-300/30 bg-sky-300/10 text-sky-200",
-  debug: "border-line bg-panel-raised text-muted"
+  debug: "border-line bg-panel-raised text-muted",
 };
 
 const sourceClasses: Record<LogSource, string> = {
   api: "border-violet-300/30 bg-violet-300/10 text-violet-200",
-  web: "border-accent/30 bg-accent/10 text-accent"
+  web: "border-accent/30 bg-accent/10 text-accent",
 };
 
 const visibleEntries = computed(() => {
@@ -119,7 +119,7 @@ async function load(): Promise<void> {
       {
         ...(levelFilter.value === "all" ? {} : { level: levelFilter.value }),
         ...(sourceFilter.value === "all" ? {} : { source: sourceFilter.value }),
-        limit: LOG_LIMIT
+        limit: LOG_LIMIT,
       },
       activeController.signal
     );
@@ -187,22 +187,30 @@ onBeforeUnmount(() => {
 <template>
   <div class="flex min-h-full flex-col">
     <div class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-8 sm:py-8">
-      <section aria-labelledby="logs-title" class="rounded-3xl border border-line bg-panel p-5 shadow-xl shadow-black/10 sm:p-8">
+      <section
+        aria-labelledby="logs-title"
+        class="rounded-3xl border border-line bg-panel p-5 shadow-xl shadow-black/10 sm:p-8"
+      >
         <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p class="text-xs font-semibold uppercase tracking-widest text-accent">Diagnostics</p>
-            <h1 id="logs-title" class="mt-2 flex items-center gap-3 text-2xl font-semibold tracking-tight sm:text-3xl">
+            <h1
+              id="logs-title"
+              class="mt-2 flex items-center gap-3 text-2xl font-semibold tracking-tight sm:text-3xl"
+            >
               <i aria-hidden="true" class="fa-solid fa-terminal text-accent" />
               System logs
             </h1>
           </div>
           <p class="max-w-xl text-sm leading-6 text-muted">
-            Application events from the browser front end and the Node API. Source and level filters are applied by
-            the API; search narrows the entries already loaded.
+            Application events from the browser front end and the Node API. Source and level filters
+            are applied by the API; search narrows the entries already loaded.
           </p>
         </div>
 
-        <div class="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-[10rem_10rem_minmax(12rem,1fr)_auto_auto] xl:items-end">
+        <div
+          class="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-[10rem_10rem_minmax(12rem,1fr)_auto_auto] xl:items-end"
+        >
           <label class="grid gap-2 text-sm font-medium text-primary" for="log-source">
             <span>Source</span>
             <select
@@ -237,13 +245,19 @@ onBeforeUnmount(() => {
             type="search"
           />
 
-          <label class="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-line bg-canvas px-3 text-sm font-medium text-primary">
+          <label
+            class="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-line bg-canvas px-3 text-sm font-medium text-primary"
+          >
             <input v-model="autoRefresh" class="size-4 accent-accent" type="checkbox" />
             <span>Auto-refresh</span>
           </label>
 
           <BaseButton :disabled="refreshing" type="button" variant="secondary" @click="load()">
-            <i aria-hidden="true" class="fa-solid fa-rotate" :class="refreshing ? 'animate-spin' : ''" />
+            <i
+              aria-hidden="true"
+              class="fa-solid fa-rotate"
+              :class="refreshing ? 'animate-spin' : ''"
+            />
             Refresh
           </BaseButton>
         </div>
@@ -279,8 +293,8 @@ onBeforeUnmount(() => {
           </span>
           <h2 class="mt-4 text-lg font-semibold tracking-tight">Logs viewer disabled</h2>
           <p class="mt-2 max-w-xl text-sm leading-6 text-muted">
-            The API has the system logs viewer turned off in this environment. Enable it on the server to inspect
-            front-end and API events here.
+            The API has the system logs viewer turned off in this environment. Enable it on the
+            server to inspect front-end and API events here.
           </p>
         </div>
 
@@ -295,20 +309,32 @@ onBeforeUnmount(() => {
           >
             <i class="fa-solid fa-lock text-xl" />
           </span>
-          <h2 class="mt-4 text-lg font-semibold tracking-tight">Logs are restricted to authorized accounts</h2>
+          <h2 class="mt-4 text-lg font-semibold tracking-tight">
+            Logs are restricted to authorized accounts
+          </h2>
           <p class="mt-2 max-w-xl text-sm leading-6 text-muted">
-            Your account is signed in but is not on the allowlist for the system logs viewer. Ask a maintainer to add
-            your email if you need access.
+            Your account is signed in but is not on the allowlist for the system logs viewer. Ask a
+            maintainer to add your email if you need access.
           </p>
         </div>
 
-        <div v-else-if="status === 'error'" class="state-in rounded-2xl border border-line bg-panel p-6 sm:p-8">
-          <p class="text-xs font-semibold uppercase tracking-widest text-rose-200">Could not load logs</p>
+        <div
+          v-else-if="status === 'error'"
+          class="state-in rounded-2xl border border-line bg-panel p-6 sm:p-8"
+        >
+          <p class="text-xs font-semibold uppercase tracking-widest text-rose-200">
+            Could not load logs
+          </p>
           <p class="mt-3 text-sm leading-6 text-muted" role="alert">{{ error }}</p>
-          <BaseButton class="mt-5" type="button" variant="secondary" @click="load()">Try again</BaseButton>
+          <BaseButton class="mt-5" type="button" variant="secondary" @click="load()"
+            >Try again</BaseButton
+          >
         </div>
 
-        <div v-else-if="entries.length === 0" class="state-in rounded-2xl border border-line bg-panel p-6 sm:p-8">
+        <div
+          v-else-if="entries.length === 0"
+          class="state-in rounded-2xl border border-line bg-panel p-6 sm:p-8"
+        >
           <span
             aria-hidden="true"
             class="flex size-12 items-center justify-center rounded-xl border border-line bg-panel-raised text-accent"
@@ -353,13 +379,19 @@ onBeforeUnmount(() => {
                 </span>
               </div>
 
-              <p class="mt-2 whitespace-pre-wrap break-words font-mono text-sm leading-6 text-primary">
+              <p
+                class="mt-2 whitespace-pre-wrap break-words font-mono text-sm leading-6 text-primary"
+              >
                 {{ entry.message }}
               </p>
 
               <details v-if="entry.context" class="mt-2">
-                <summary class="cursor-pointer text-xs font-medium text-muted hover:text-primary">Context</summary>
-                <pre class="mt-2 max-h-72 overflow-auto rounded-lg border border-line bg-canvas p-3 text-xs text-muted">{{ formatContext(entry.context) }}</pre>
+                <summary class="cursor-pointer text-xs font-medium text-muted hover:text-primary">
+                  Context
+                </summary>
+                <pre
+                  class="mt-2 max-h-72 overflow-auto rounded-lg border border-line bg-canvas p-3 text-xs text-muted"
+                  >{{ formatContext(entry.context) }}</pre>
               </details>
             </li>
           </ol>

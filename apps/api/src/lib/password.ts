@@ -4,7 +4,7 @@ export async function hashPassword(password: string): Promise<string> {
   return hash(password, {
     memoryCost: 19456,
     timeCost: 2,
-    parallelism: 1
+    parallelism: 1,
   });
 }
 

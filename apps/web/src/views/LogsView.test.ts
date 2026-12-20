@@ -19,13 +19,13 @@ const mocks = vi.hoisted(() => ({
       error !== null &&
       "status" in error &&
       (error as { status?: unknown }).status === 403
-  )
+  ),
 }));
 
 vi.mock("../services/logs", () => ({
   listLogs: mocks.listLogs,
   isLogsViewerDisabled: mocks.isLogsViewerDisabled,
-  isLogsAccessRestricted: mocks.isLogsAccessRestricted
+  isLogsAccessRestricted: mocks.isLogsAccessRestricted,
 }));
 
 const entries = [
@@ -35,15 +35,15 @@ const entries = [
     level: "error",
     source: "api",
     message: "POST /api/projects failed with HTTP 500",
-    context: { method: "POST", status: 500 }
+    context: { method: "POST", status: 500 },
   },
   {
     id: "log-2",
     timestamp: "2026-12-18T10:01:00.000Z",
     level: "info",
     source: "web",
-    message: "Session restored"
-  }
+    message: "Session restored",
+  },
 ];
 
 let wrapper: VueWrapper | null = null;
@@ -54,7 +54,9 @@ function mountLogs(props: { refreshIntervalMs?: number } = {}) {
 }
 
 function refreshButton(current: VueWrapper) {
-  const button = current.findAll("button").find((candidate) => candidate.text().includes("Refresh"));
+  const button = current
+    .findAll("button")
+    .find((candidate) => candidate.text().includes("Refresh"));
   if (!button) throw new Error("Refresh button not found");
   return button;
 }
@@ -200,7 +202,10 @@ describe("logs view", () => {
     await flushPromises();
 
     expect(current.get('[role="alert"]').text()).toContain("Network down");
-    await current.findAll("button").find((button) => button.text().includes("Try again"))?.trigger("click");
+    await current
+      .findAll("button")
+      .find((button) => button.text().includes("Try again"))
+      ?.trigger("click");
     await flushPromises();
 
     expect(current.text()).toContain("Session restored");

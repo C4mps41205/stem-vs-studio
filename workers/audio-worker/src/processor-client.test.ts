@@ -102,10 +102,11 @@ test("sends a private processor request and accepts valid stem metadata", async 
 });
 
 test("rejects incomplete or out-of-scope processor output without retrying", async () => {
-  globalThis.fetch = (async () => Response.json({
-    ...validResponse,
-    output: { ...validResponse.output, stems: [validResponse.output.stems[0]] },
-  })) as typeof fetch;
+  globalThis.fetch = (async () =>
+    Response.json({
+      ...validResponse,
+      output: { ...validResponse.output, stems: [validResponse.output.stems[0]] },
+    })) as typeof fetch;
 
   await assert.rejects(
     requestAudioProcessor(payload, {
@@ -114,18 +115,19 @@ test("rejects incomplete or out-of-scope processor output without retrying", asy
       timeoutMs: 1000,
       bucket: "stem-vs-studio",
     }),
-    UnrecoverableError,
+    UnrecoverableError
   );
 });
 
 test("rejects incomplete or oversized waveform metadata without retrying", async () => {
-  globalThis.fetch = (async () => Response.json({
-    ...validResponse,
-    output: {
-      ...validResponse.output,
-      waveforms: validResponse.output.waveforms.slice(0, 2),
-    },
-  })) as typeof fetch;
+  globalThis.fetch = (async () =>
+    Response.json({
+      ...validResponse,
+      output: {
+        ...validResponse.output,
+        waveforms: validResponse.output.waveforms.slice(0, 2),
+      },
+    })) as typeof fetch;
   await assert.rejects(
     requestAudioProcessor(payload, {
       url: "http://audio-processor:8000",
@@ -133,18 +135,19 @@ test("rejects incomplete or oversized waveform metadata without retrying", async
       timeoutMs: 1000,
       bucket: "stem-vs-studio",
     }),
-    UnrecoverableError,
+    UnrecoverableError
   );
 
-  globalThis.fetch = (async () => Response.json({
-    ...validResponse,
-    output: {
-      ...validResponse.output,
-      waveforms: validResponse.output.waveforms.map((waveform, index) =>
-        index === 0 ? { ...waveform, sizeBytes: 32 * 1024 + 1 } : waveform,
-      ),
-    },
-  })) as typeof fetch;
+  globalThis.fetch = (async () =>
+    Response.json({
+      ...validResponse,
+      output: {
+        ...validResponse.output,
+        waveforms: validResponse.output.waveforms.map((waveform, index) =>
+          index === 0 ? { ...waveform, sizeBytes: 32 * 1024 + 1 } : waveform
+        ),
+      },
+    })) as typeof fetch;
   await assert.rejects(
     requestAudioProcessor(payload, {
       url: "http://audio-processor:8000",
@@ -152,15 +155,16 @@ test("rejects incomplete or oversized waveform metadata without retrying", async
       timeoutMs: 1000,
       bucket: "stem-vs-studio",
     }),
-    UnrecoverableError,
+    UnrecoverableError
   );
 });
 
 test("retries transient processor errors and treats request validation as permanent", async () => {
-  globalThis.fetch = (async () => Response.json(
-    { errorCode: "processor_failed", errorMessage: "temporary failure" },
-    { status: 503 },
-  )) as typeof fetch;
+  globalThis.fetch = (async () =>
+    Response.json(
+      { errorCode: "processor_failed", errorMessage: "temporary failure" },
+      { status: 503 }
+    )) as typeof fetch;
   await assert.rejects(
     requestAudioProcessor(payload, {
       url: "http://audio-processor:8000",
@@ -168,13 +172,14 @@ test("retries transient processor errors and treats request validation as perman
       timeoutMs: 1000,
       bucket: "stem-vs-studio",
     }),
-    /temporary failure/,
+    /temporary failure/
   );
 
-  globalThis.fetch = (async () => Response.json(
-    { errorCode: "invalid_payload", errorMessage: "bad payload" },
-    { status: 400 },
-  )) as typeof fetch;
+  globalThis.fetch = (async () =>
+    Response.json(
+      { errorCode: "invalid_payload", errorMessage: "bad payload" },
+      { status: 400 }
+    )) as typeof fetch;
   await assert.rejects(
     requestAudioProcessor(payload, {
       url: "http://audio-processor:8000",
@@ -182,6 +187,6 @@ test("retries transient processor errors and treats request validation as perman
       timeoutMs: 1000,
       bucket: "stem-vs-studio",
     }),
-    UnrecoverableError,
+    UnrecoverableError
   );
 });

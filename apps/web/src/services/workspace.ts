@@ -24,7 +24,7 @@ export type WorkspaceTrack = {
 const stemOrder: Record<SeparationModel, StemKind[]> = {
   "2stems": ["vocals", "other"],
   "4stems": ["vocals", "drums", "bass", "other"],
-  "5stems": ["vocals", "drums", "bass", "piano", "other"]
+  "5stems": ["vocals", "drums", "bass", "piano", "other"],
 };
 
 const stemLabels: Record<StemKind, string> = {
@@ -32,7 +32,7 @@ const stemLabels: Record<StemKind, string> = {
   drums: "Drums",
   bass: "Bass",
   piano: "Piano",
-  other: "Other"
+  other: "Other",
 };
 
 function createTrack(
@@ -49,7 +49,7 @@ function createTrack(
     waveform: null,
     waveformState: values.fileId ? "loading" : "unavailable",
     waveformError: values.fileId ? null : "Waveform is unavailable.",
-    downloadError: null
+    downloadError: null,
   };
 }
 
@@ -66,7 +66,7 @@ export function createRecordedWorkspaceTrack(track: {
     name: track.name,
     kind: "recorded",
     stemKind: null,
-    startOffsetMs: track.startOffsetMs
+    startOffsetMs: track.startOffsetMs,
   });
 }
 
@@ -80,8 +80,8 @@ export function createWorkspaceTracks(
       fileId: project.sourceFileId,
       name: "Original mix",
       kind: "source",
-      stemKind: null
-    })
+      stemKind: null,
+    }),
   ];
 
   // User-recorded tracks live on the project, independent of the separation job.
@@ -104,7 +104,7 @@ export function createWorkspaceTracks(
         fileId: stem.fileObjectId,
         name: stemLabels[stemKind],
         kind: "stem",
-        stemKind
+        stemKind,
       })
     );
   }

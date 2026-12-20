@@ -7,7 +7,7 @@ import {
   listInputDevices,
   RecordingError,
   requestMicrophone,
-  type InputLevel
+  type InputLevel,
 } from "./recording";
 
 type FakeProcessor = {
@@ -27,10 +27,14 @@ function createFakeAudioContext(sampleRate = 48000) {
     createMediaStreamSource: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
     createGain: vi.fn(() => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() })),
     createScriptProcessor: vi.fn(() => {
-      const processor: FakeProcessor = { onaudioprocess: null, connect: vi.fn(), disconnect: vi.fn() };
+      const processor: FakeProcessor = {
+        onaudioprocess: null,
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      };
       processors.push(processor);
       return processor;
-    })
+    }),
   };
   return { context, processors };
 }
@@ -171,13 +175,13 @@ describe("listInputDevices", () => {
     const enumerateDevices = vi.fn().mockResolvedValue([
       { kind: "audioinput", deviceId: "mic-1", label: "USB Mic" },
       { kind: "videoinput", deviceId: "cam", label: "Camera" },
-      { kind: "audioinput", deviceId: "mic-2", label: "" }
+      { kind: "audioinput", deviceId: "mic-2", label: "" },
     ]);
     setMediaDevices({ enumerateDevices });
 
     await expect(listInputDevices()).resolves.toEqual([
       { deviceId: "mic-1", label: "USB Mic" },
-      { deviceId: "mic-2", label: "Microphone 2" }
+      { deviceId: "mic-2", label: "Microphone 2" },
     ]);
   });
 
@@ -204,8 +208,8 @@ describe("requestMicrophone", () => {
         deviceId: { exact: "mic-1" },
         echoCancellation: false,
         noiseSuppression: false,
-        autoGainControl: false
-      }
+        autoGainControl: false,
+      },
     });
   });
 
@@ -216,13 +220,15 @@ describe("requestMicrophone", () => {
     await requestMicrophone();
 
     expect(getUserMedia).toHaveBeenCalledWith({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
   });
 
   it("maps a denied permission", async () => {
     setMediaDevices({
-      getUserMedia: vi.fn().mockRejectedValue(Object.assign(new Error("denied"), { name: "NotAllowedError" }))
+      getUserMedia: vi
+        .fn()
+        .mockRejectedValue(Object.assign(new Error("denied"), { name: "NotAllowedError" })),
     });
 
     await expect(requestMicrophone()).rejects.toMatchObject({ code: "permission_denied" });
@@ -230,7 +236,9 @@ describe("requestMicrophone", () => {
 
   it("maps a missing device", async () => {
     setMediaDevices({
-      getUserMedia: vi.fn().mockRejectedValue(Object.assign(new Error("missing"), { name: "NotFoundError" }))
+      getUserMedia: vi
+        .fn()
+        .mockRejectedValue(Object.assign(new Error("missing"), { name: "NotFoundError" })),
     });
 
     await expect(requestMicrophone()).rejects.toMatchObject({ code: "device_not_found" });
@@ -238,7 +246,9 @@ describe("requestMicrophone", () => {
 
   it("maps a busy device", async () => {
     setMediaDevices({
-      getUserMedia: vi.fn().mockRejectedValue(Object.assign(new Error("busy"), { name: "NotReadableError" }))
+      getUserMedia: vi
+        .fn()
+        .mockRejectedValue(Object.assign(new Error("busy"), { name: "NotReadableError" })),
     });
 
     await expect(requestMicrophone()).rejects.toMatchObject({ code: "device_busy" });
@@ -253,7 +263,9 @@ describe("createRecorder", () => {
   it("rejects unsupported browsers without AudioContext", async () => {
     const recorder = createRecorder();
 
-    await expect(recorder.start(fakeStream().stream)).rejects.toMatchObject({ code: "unsupported" });
+    await expect(recorder.start(fakeStream().stream)).rejects.toMatchObject({
+      code: "unsupported",
+    });
   });
 
   it("captures samples, reports levels and returns a WAV", async () => {
@@ -335,7 +347,7 @@ describe("createRecorder", () => {
     await recorder.start(fakeStream().stream);
 
     await expect(recorder.start(fakeStream().stream)).rejects.toMatchObject({
-      code: "capture_failed"
+      code: "capture_failed",
     });
     recorder.cancel();
   });

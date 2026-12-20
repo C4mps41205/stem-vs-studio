@@ -6,19 +6,19 @@ const mocks = vi.hoisted(() => ({
     NODE_ENV: "test" as string,
     LOG_LEVEL: "info",
     LOGS_VIEWER_ENABLED: undefined as "true" | "false" | undefined,
-    LOGS_VIEWER_ALLOWED_EMAILS: undefined as string | undefined
-  }
+    LOGS_VIEWER_ALLOWED_EMAILS: undefined as string | undefined,
+  },
 }));
 
 vi.mock("../../lib/tokens.js", () => ({
-  verifyAccessToken: mocks.verifyAccessToken
+  verifyAccessToken: mocks.verifyAccessToken,
 }));
 
 vi.mock("../../config.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../config.js")>();
   return {
     ...actual,
-    loadEnv: () => mocks.env as unknown as ReturnType<typeof actual.loadEnv>
+    loadEnv: () => mocks.env as unknown as ReturnType<typeof actual.loadEnv>,
   };
 });
 
@@ -31,10 +31,12 @@ import { systemRouter } from "./system.routes.js";
 const app = express();
 app.use(express.json());
 app.use("/api/system", systemRouter);
-app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  getLogger().error({ err }, "unhandled error");
-  res.status(500).json({ error: "internal_error" });
-});
+app.use(
+  (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    getLogger().error({ err }, "unhandled error");
+    res.status(500).json({ error: "internal_error" });
+  }
+);
 
 const auth = { Authorization: "Bearer access-token" };
 let seedSequence = 0;
@@ -47,7 +49,7 @@ function seedEntry(overrides: Partial<LogEntry> = {}): LogEntry {
     level: "info",
     source: "api",
     message: `seed ${seedSequence}`,
-    ...overrides
+    ...overrides,
   };
   logStore.append(entry);
   return entry;
@@ -60,7 +62,11 @@ beforeEach(() => {
   mocks.env.LOG_LEVEL = "info";
   mocks.env.LOGS_VIEWER_ENABLED = "true";
   mocks.env.LOGS_VIEWER_ALLOWED_EMAILS = undefined;
-  mocks.verifyAccessToken.mockReturnValue({ sub: "user-1", email: "user@example.com", type: "access" });
+  mocks.verifyAccessToken.mockReturnValue({
+    sub: "user-1",
+    email: "user@example.com",
+    type: "access",
+  });
 });
 
 describe("system log routes", () => {
@@ -192,23 +198,51 @@ describe("system log routes", () => {
   });
 
   it("filters by level, source, since and limit", async () => {
-    const infoApi = seedEntry({ timestamp: "2026-01-01T00:00:00.000Z", level: "info", source: "api" });
-    const warnWeb = seedEntry({ timestamp: "2026-01-02T00:00:00.000Z", level: "warn", source: "web" });
-    const errorWeb = seedEntry({ timestamp: "2026-01-03T00:00:00.000Z", level: "error", source: "web" });
-    const debugApi = seedEntry({ timestamp: "2026-01-04T00:00:00.000Z", level: "debug", source: "api" });
+    const infoApi = seedEntry({
+      timestamp: "2026-01-01T00:00:00.000Z",
+      level: "info",
+      source: "api",
+    });
+    const warnWeb = seedEntry({
+      timestamp: "2026-01-02T00:00:00.000Z",
+      level: "warn",
+      source: "web",
+    });
+    const errorWeb = seedEntry({
+      timestamp: "2026-01-03T00:00:00.000Z",
+      level: "error",
+      source: "web",
+    });
+    const debugApi = seedEntry({
+      timestamp: "2026-01-04T00:00:00.000Z",
+      level: "debug",
+      source: "api",
+    });
 
     const byLevel = await request(app).get("/api/system/logs?level=warn").set(auth);
-    expect(byLevel.body.entries.map((entry: LogEntry) => entry.id)).toEqual([errorWeb.id, warnWeb.id]);
+    expect(byLevel.body.entries.map((entry: LogEntry) => entry.id)).toEqual([
+      errorWeb.id,
+      warnWeb.id,
+    ]);
 
     const bySource = await request(app).get("/api/system/logs?source=api").set(auth);
-    expect(bySource.body.entries.map((entry: LogEntry) => entry.id)).toEqual([debugApi.id, infoApi.id]);
+    expect(bySource.body.entries.map((entry: LogEntry) => entry.id)).toEqual([
+      debugApi.id,
+      infoApi.id,
+    ]);
 
     const since = encodeURIComponent("2026-01-03T00:00:00.000Z");
     const bySince = await request(app).get(`/api/system/logs?since=${since}`).set(auth);
-    expect(bySince.body.entries.map((entry: LogEntry) => entry.id)).toEqual([debugApi.id, errorWeb.id]);
+    expect(bySince.body.entries.map((entry: LogEntry) => entry.id)).toEqual([
+      debugApi.id,
+      errorWeb.id,
+    ]);
 
     const byLimit = await request(app).get("/api/system/logs?limit=2").set(auth);
-    expect(byLimit.body.entries.map((entry: LogEntry) => entry.id)).toEqual([debugApi.id, errorWeb.id]);
+    expect(byLimit.body.entries.map((entry: LogEntry) => entry.id)).toEqual([
+      debugApi.id,
+      errorWeb.id,
+    ]);
   });
 
   it("rejects invalid query parameters", async () => {
@@ -218,7 +252,7 @@ describe("system log routes", () => {
       "limit=abc",
       "source=desktop",
       "level=verbose",
-      "since=yesterday"
+      "since=yesterday",
     ];
 
     for (const queryString of invalidQueries) {
@@ -242,11 +276,11 @@ describe("system log routes", () => {
             context: {
               password: "p",
               nested: { token: "t", keep: "k" },
-              safe: "ok"
-            }
+              safe: "ok",
+            },
           },
-          { level: "info", message: "loaded", timestamp: recentTimestamp }
-        ]
+          { level: "info", message: "loaded", timestamp: recentTimestamp },
+        ],
       });
 
     expect(response.status).toBe(201);
@@ -277,8 +311,8 @@ describe("system log routes", () => {
         entries: [
           { level: "info", message: "stale", timestamp: staleTimestamp },
           { level: "info", message: "future", timestamp: futureTimestamp },
-          { level: "info", message: "recent", timestamp: recentTimestamp }
-        ]
+          { level: "info", message: "recent", timestamp: recentTimestamp },
+        ],
       });
 
     expect(response.status).toBe(201);
@@ -309,7 +343,7 @@ describe("system log routes", () => {
       .post("/api/system/logs/client")
       .set(auth)
       .send({
-        entries: Array.from({ length: 21 }, () => ({ level: "info", message: "entry" }))
+        entries: Array.from({ length: 21 }, () => ({ level: "info", message: "entry" })),
       });
     expect(tooManyEntries.status).toBe(400);
     expect(tooManyEntries.body.error).toBe("validation_error");

@@ -51,7 +51,9 @@ function onDeviceChange(event: Event) {
 </script>
 
 <template>
-  <div class="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2">
+  <div
+    class="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2"
+  >
     <label class="flex items-center gap-2 text-[11px] uppercase tracking-wider text-muted">
       Mic
       <select

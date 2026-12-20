@@ -3,7 +3,7 @@
 SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Moises Studio.
 
 ## Status
-- Phase: Auth, project upload, separation jobs, and timeline editor foundation implemented; processing pipeline is being validated.
+- Phase: Auth, project upload, separation jobs, playback workspace, lyrics persistence and recorded tracks implemented; M0 (cleanup and foundation) in progress for the Virtual Sound core.
 - Tracking: GitHub Issues (see repo issues).
 
 ## Product Goal (MVP)
@@ -41,8 +41,17 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 
 ## Getting Started (local)
 ### Prerequisites
-- Node.js >= 20, npm
+- Node.js >= 20 (CI uses Node 22; test tooling may require 22), npm
 - Docker + Docker Compose
+
+### 0) Development tooling (lint/format)
+One ESLint + Prettier standard shared by web, API and worker:
+```bash
+npm install        # root tooling only
+npm run lint       # ESLint over apps/ and workers/
+npm run format     # Prettier write
+npm run format:check
+```
 
 ### 1) Start infrastructure
 ```bash
@@ -72,7 +81,13 @@ Run API unit tests:
 npm test
 ```
 
-Auth endpoints:
+Run API tests with coverage (integration tests against a disposable Postgres need `TEST_DATABASE_URL`):
+```bash
+npm run test:coverage
+```
+
+### API endpoints
+Auth:
 - `POST /api/auth/register`
 - `POST /api/auth/verify-email`
 - `POST /api/auth/login`
@@ -84,6 +99,43 @@ Auth endpoints:
 - `POST /api/auth/two-factor/totp/setup`
 - `POST /api/auth/two-factor/totp/confirm`
 - `POST /api/auth/two-factor/totp/disable`
+
+Projects, uploads and files:
+- `POST /api/uploads/source`
+- `POST /api/uploads/:fileId/complete`
+- `POST /api/projects`
+- `GET /api/projects`
+- `GET /api/projects/:projectId`
+- `PATCH /api/projects/:projectId/playback-preferences`
+- `GET /api/files/:fileId/url`
+- `GET /api/files/:fileId/waveform`
+
+Jobs:
+- `GET /api/projects/:projectId/jobs`
+- `POST /api/projects/:projectId/separation-jobs`
+- `GET /api/jobs/:jobId`
+
+Timeline and export:
+- `POST /api/projects/:projectId/timeline` (sets the current timeline version)
+- `GET /api/projects/:projectId/timeline` (temporary `501 not_implemented` until M1)
+- `POST /api/projects/:projectId/export` (temporary `501 not_implemented` until M1)
+
+Lyrics:
+- `GET /api/projects/:projectId/lyrics`
+- `PUT /api/projects/:projectId/lyrics`
+
+Recorded tracks:
+- `POST /api/projects/:projectId/recorded-tracks/uploads`
+- `POST /api/projects/:projectId/recorded-tracks/:fileId/complete`
+- `PATCH /api/tracks/:trackId`
+- `DELETE /api/tracks/:trackId`
+- `POST /api/files/:fileId/waveform`
+
+System:
+- `GET /api/system/logs` (opt-in viewer)
+- `POST /api/system/logs/client`
+
+Health: `GET /health`.
 
 Auth QA handoff: [`docs/auth-validation.md`](docs/auth-validation.md)
 
@@ -106,7 +158,14 @@ The worker communicates with the processor over the Compose network; the Docker 
 `uploaded -> separating -> analyzing -> ready -> rendering -> done | failed`
 - Idempotent jobs, versioned artifacts by `project/version/job`, per-user isolation.
 
-## Data Model (draft)
+## Tests and CI
+- API: Vitest (unit, route, and integration against a disposable Postgres).
+- Web: Vitest (jsdom).
+- Worker: Node test runner.
+- Processor: Python unittest.
+- CI (GitHub Actions): lint, `npm audit` (fails on high), coverage, Docker image builds, and a PostgreSQL service for the API integration tests. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+## Data Model
 See [`docs/data-model.md`](docs/data-model.md).
 
 ## AI Team Operating Context
@@ -114,4 +173,4 @@ See [`docs/data-model.md`](docs/data-model.md).
 - Project technical context (living): [`.ai-team/context/project-context.md`](.ai-team/context/project-context.md)
 
 ## Local Assets (reference)
-- Guide/click samples available at: `C:\Users\Lucas\Music\Click and Guide RavenSamples\Click and Guide RavenSamples` (license must be validated before bundling/distributing).
+- Guide/click samples at `C:\Users\Lucas\Music\Click and Guide RavenSamples\Click and Guide RavenSamples` are reference only: they are NOT committed or bundled (license pending). The click is synthesized and `cue_assets` is ready for user-provided samples later.

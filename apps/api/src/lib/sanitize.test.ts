@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  MAX_CONTEXT_ARRAY_ITEMS,
-  MAX_CONTEXT_BYTES,
-  sanitizeContext
-} from "./sanitize.js";
+import { MAX_CONTEXT_ARRAY_ITEMS, MAX_CONTEXT_BYTES, sanitizeContext } from "./sanitize.js";
 
 describe("sanitizeContext", () => {
   it("returns undefined for non-object values", () => {
@@ -28,12 +24,12 @@ describe("sanitizeContext", () => {
         error: new Error("boom"),
         big: 10n,
         fn: () => undefined,
-        missing: undefined
+        missing: undefined,
       })
     ).toEqual({
       date: "2026-01-01T00:00:00.000Z",
       error: { name: "Error", message: "boom" },
-      big: "10"
+      big: "10",
     });
   });
 
@@ -43,9 +39,9 @@ describe("sanitizeContext", () => {
         Password: "p",
         outer: {
           "x-api-key": "k",
-          nested: { refresh_token: "r", keep: 1 }
+          nested: { refresh_token: "r", keep: 1 },
         },
-        keep: true
+        keep: true,
       })
     ).toEqual({ outer: { nested: { keep: 1 } }, keep: true });
   });
@@ -58,7 +54,7 @@ describe("sanitizeContext", () => {
         jwt: "j",
         csrfToken: "c",
         nested: { userSession: "s", "X-CSRF": "c", keep: "ok" },
-        keep: true
+        keep: true,
       })
     ).toEqual({ nested: { keep: "ok" }, keep: true });
   });

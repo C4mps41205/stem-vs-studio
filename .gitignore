@@ -10,6 +10,8 @@ __pycache__/
 venv/
 
 # Env / secrets
+# Ignore every .env file; .env.example is the only tracked template.
+# Keep the negation rule last so no later pattern overrides it.
 .env
 .env.*
 !.env.example
@@ -25,9 +27,6 @@ Thumbs.db
 tmp/
 .temp/
 coverage/
-
-# TypeScript build info
-*.tsbuildinfo
 
 # TypeScript build info
 *.tsbuildinfo

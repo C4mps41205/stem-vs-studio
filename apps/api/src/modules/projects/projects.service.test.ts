@@ -33,9 +33,11 @@ vi.mock("../../lib/s3.js", () => ({
 }));
 
 import {
+  exportProject,
   getFileDownloadUrl,
   getFileWaveform,
   getProject,
+  getTimelineVersion,
   updatePlaybackPreferences,
 } from "./projects.service.js";
 
@@ -95,15 +97,15 @@ describe("project playback preferences", () => {
             source_file_id: null,
             start_offset_ms: 4200,
             object_key: null,
-          }
-        ]
+          },
+        ],
       });
 
     await expect(getProject(userId, projectId)).resolves.toMatchObject({
       id: projectId,
       originalKey: null,
       pitchOffset: 0,
-      tracks: [expect.objectContaining({ type: "recorded", startOffsetMs: 4200 })]
+      tracks: [expect.objectContaining({ type: "recorded", startOffsetMs: 4200 })],
     });
   });
 
@@ -112,11 +114,14 @@ describe("project playback preferences", () => {
 
     await expect(
       updatePlaybackPreferences(otherUserId, projectId, { pitchOffset: 2 })
-    ).rejects.toMatchObject({ status: 404, code: "project_not_found" } satisfies Partial<HttpError>);
-    expect(mocks.query).toHaveBeenCalledWith(
-      expect.stringContaining("id=$1 AND user_id=$2"),
-      [projectId, otherUserId],
-    );
+    ).rejects.toMatchObject({
+      status: 404,
+      code: "project_not_found",
+    } satisfies Partial<HttpError>);
+    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("id=$1 AND user_id=$2"), [
+      projectId,
+      otherUserId,
+    ]);
   });
 
   it("updates and returns the persisted preferences", async () => {
@@ -127,10 +132,12 @@ describe("project playback preferences", () => {
     await expect(
       updatePlaybackPreferences(userId, projectId, { originalKey: "C major", pitchOffset: -3 })
     ).resolves.toEqual({ originalKey: "C major", pitchOffset: -3 });
-    expect(mocks.query).toHaveBeenLastCalledWith(
-      expect.stringContaining("UPDATE projects"),
-      ["C major", -3, projectId, userId],
-    );
+    expect(mocks.query).toHaveBeenLastCalledWith(expect.stringContaining("UPDATE projects"), [
+      "C major",
+      -3,
+      projectId,
+      userId,
+    ]);
   });
 
   it("clears the original key and accepts the offset bounds", async () => {
@@ -164,7 +171,7 @@ describe("file playback and waveform access", () => {
     } satisfies Partial<HttpError>);
     expect(mocks.query).toHaveBeenCalledWith(
       expect.stringContaining("id=$1 AND owner_user_id=$2"),
-      [fileId, otherUserId],
+      [fileId, otherUserId]
     );
     expect(mocks.objectExists).not.toHaveBeenCalled();
     expect(mocks.createDownloadUrl).not.toHaveBeenCalled();
@@ -213,9 +220,7 @@ describe("file playback and waveform access", () => {
   });
 
   it("returns a graceful not-found response while waveform data is missing", async () => {
-    mocks.query
-      .mockResolvedValueOnce({ rows: [audioFile] })
-      .mockResolvedValueOnce({ rows: [] });
+    mocks.query.mockResolvedValueOnce({ rows: [audioFile] }).mockResolvedValueOnce({ rows: [] });
 
     await expect(getFileWaveform(userId, fileId)).rejects.toMatchObject({
       status: 404,
@@ -233,9 +238,9 @@ describe("file playback and waveform access", () => {
       peaks: [0.25, 1],
     };
     const bytes = new TextEncoder().encode(JSON.stringify(waveform));
-    mocks.query
-      .mockResolvedValueOnce({ rows: [audioFile] })
-      .mockResolvedValueOnce({ rows: [{ ...waveformArtifact, size_bytes: String(bytes.byteLength) }] });
+    mocks.query.mockResolvedValueOnce({ rows: [audioFile] }).mockResolvedValueOnce({
+      rows: [{ ...waveformArtifact, size_bytes: String(bytes.byteLength) }],
+    });
     mocks.getObjectBytes.mockResolvedValueOnce(bytes);
 
     await expect(getFileWaveform(userId, fileId)).resolves.toEqual({ fileId, waveform });
@@ -261,30 +266,65 @@ describe("file playback and waveform access", () => {
       peaks: [0.5, 1],
     };
     const bytes = new TextEncoder().encode(JSON.stringify(waveform));
-    mocks.query
-      .mockResolvedValueOnce({ rows: [recordedFile] })
-      .mockResolvedValueOnce({ rows: [{ ...waveformArtifact, size_bytes: String(bytes.byteLength) }] });
+    mocks.query.mockResolvedValueOnce({ rows: [recordedFile] }).mockResolvedValueOnce({
+      rows: [{ ...waveformArtifact, size_bytes: String(bytes.byteLength) }],
+    });
     mocks.getObjectBytes.mockResolvedValueOnce(bytes);
 
     await expect(getFileWaveform(userId, fileId)).resolves.toEqual({ fileId, waveform });
   });
 
   it("rejects malformed or non-normalized waveform artifacts", async () => {
-    const bytes = new TextEncoder().encode(JSON.stringify({
-      version: 1,
-      algorithm: "ffmpeg-mono-peak-v1",
-      durationMs: 180000,
-      normalization: "global_peak",
-      peaks: [0.2, 0.8],
-    }));
-    mocks.query
-      .mockResolvedValueOnce({ rows: [audioFile] })
-      .mockResolvedValueOnce({ rows: [{ ...waveformArtifact, size_bytes: String(bytes.byteLength) }] });
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({
+        version: 1,
+        algorithm: "ffmpeg-mono-peak-v1",
+        durationMs: 180000,
+        normalization: "global_peak",
+        peaks: [0.2, 0.8],
+      })
+    );
+    mocks.query.mockResolvedValueOnce({ rows: [audioFile] }).mockResolvedValueOnce({
+      rows: [{ ...waveformArtifact, size_bytes: String(bytes.byteLength) }],
+    });
     mocks.getObjectBytes.mockResolvedValueOnce(bytes);
 
     await expect(getFileWaveform(userId, fileId)).rejects.toMatchObject({
       status: 502,
       code: "waveform_invalid",
     });
+  });
+});
+
+describe("timeline and export stubs", () => {
+  it("returns 501 for an owned project timeline instead of fabricated data", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [projectRow] });
+
+    await expect(getTimelineVersion(userId, projectId)).rejects.toMatchObject({
+      status: 501,
+      code: "not_implemented",
+    } satisfies Partial<HttpError>);
+  });
+
+  it("returns 501 for export instead of a fake URL", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [projectRow] });
+
+    await expect(exportProject(userId, projectId)).rejects.toMatchObject({
+      status: 501,
+      code: "not_implemented",
+    } satisfies Partial<HttpError>);
+  });
+
+  it("hides another user's project behind project_not_found for both stubs", async () => {
+    mocks.query.mockResolvedValue({ rows: [] });
+
+    await expect(getTimelineVersion(otherUserId, projectId)).rejects.toMatchObject({
+      status: 404,
+      code: "project_not_found",
+    } satisfies Partial<HttpError>);
+    await expect(exportProject(otherUserId, projectId)).rejects.toMatchObject({
+      status: 404,
+      code: "project_not_found",
+    } satisfies Partial<HttpError>);
   });
 });

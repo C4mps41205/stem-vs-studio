@@ -57,7 +57,8 @@ function createPool(options: { missingAudio?: boolean } = {}) {
   const client = {
     async query(query: string, values?: unknown[]) {
       calls.push({ query, values });
-      if (query.includes("SELECT id FROM jobs")) return { rows: [{ id: payload.jobId }], rowCount: 1 };
+      if (query.includes("SELECT id FROM jobs"))
+        return { rows: [{ id: payload.jobId }], rowCount: 1 };
       if (query.includes("SELECT id FROM tracks")) return { rows: [], rowCount: 0 };
       if (query.includes("UPDATE file_objects") && query.includes("SET duration_ms")) {
         return { rows: [], rowCount: options.missingAudio ? 0 : 1 };
@@ -83,15 +84,22 @@ test("persists waveform file objects and includes them in the succeeded job outp
   await markJobSucceeded(pool, payload, output);
 
   const waveformInserts = calls.filter(
-    (call) => call.query.includes("INSERT INTO file_objects") && call.query.includes("'waveform_peaks'"),
+    (call) =>
+      call.query.includes("INSERT INTO file_objects") && call.query.includes("'waveform_peaks'")
   );
   assert.equal(waveformInserts.length, 3);
-  assert.ok(waveformInserts.every((call) => call.query.includes("sample_rate,channels,upload_status")));
+  assert.ok(
+    waveformInserts.every((call) => call.query.includes("sample_rate,channels,upload_status"))
+  );
   const durationUpdates = calls.filter(
-    (call) => call.query.includes("UPDATE file_objects") && call.query.includes("SET duration_ms"),
+    (call) => call.query.includes("UPDATE file_objects") && call.query.includes("SET duration_ms")
   );
   assert.equal(durationUpdates.length, 3);
-  assert.ok(durationUpdates.every((call) => call.values?.[2] === "stem-vs-studio" && call.values?.[3] === 180000));
+  assert.ok(
+    durationUpdates.every(
+      (call) => call.values?.[2] === "stem-vs-studio" && call.values?.[3] === 180000
+    )
+  );
 
   const successUpdate = calls.find((call) => call.query.includes("SET status='succeeded'"));
   assert.ok(successUpdate);
@@ -107,7 +115,10 @@ test("persists waveform file objects and includes them in the succeeded job outp
 test("does not finalize a job if its waveform audio object is missing", async () => {
   const { pool, calls } = createPool({ missingAudio: true });
 
-  await assert.rejects(markJobSucceeded(pool, payload, output), /Audio object for waveform was not found/);
+  await assert.rejects(
+    markJobSucceeded(pool, payload, output),
+    /Audio object for waveform was not found/
+  );
   assert.ok(calls.some((call) => call.query === "ROLLBACK"));
   assert.ok(!calls.some((call) => call.query.includes("SET status='succeeded'")));
 });

@@ -21,7 +21,7 @@ type NavGroup = {
 
 const props = withDefaults(defineProps<{ active?: ShellNavKey; collapsedByDefault?: boolean }>(), {
   active: "library",
-  collapsedByDefault: false
+  collapsedByDefault: false,
 });
 
 const router = useRouter();
@@ -50,7 +50,7 @@ const initials = computed(() => {
 const icons: Record<string, string> = {
   library: "fa-book-open",
   separation: "fa-scissors",
-  logs: "fa-terminal"
+  logs: "fa-terminal",
 };
 
 const navGroups: NavGroup[] = [
@@ -59,10 +59,15 @@ const navGroups: NavGroup[] = [
     label: "Workspace",
     items: [
       { key: "library", label: "Library", icon: "library", to: { name: "library" } },
-      { key: "separation", label: "Separate stems", icon: "separation", to: { name: "separation" } },
-      { key: "logs", label: "Logs", icon: "logs", to: { name: "logs" } }
-    ]
-  }
+      {
+        key: "separation",
+        label: "Separate stems",
+        icon: "separation",
+        to: { name: "separation" },
+      },
+      { key: "logs", label: "Logs", icon: "logs", to: { name: "logs" } },
+    ],
+  },
 ];
 
 function isActive(item: NavItem): boolean {
@@ -97,10 +102,15 @@ async function signOut() {
           @focus="prefetchRoute('library')"
           @mouseenter="prefetchRoute('library')"
         >
-          <span aria-hidden="true" class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent font-bold text-canvas">
+          <span
+            aria-hidden="true"
+            class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent font-bold text-canvas"
+          >
             SV
           </span>
-          <span v-if="!collapsed" class="hidden truncate font-semibold tracking-tight md:inline">Stem VS Studio</span>
+          <span v-if="!collapsed" class="hidden truncate font-semibold tracking-tight md:inline"
+            >Stem VS Studio</span
+          >
         </RouterLink>
         <button
           aria-controls="primary-navigation"
@@ -118,9 +128,16 @@ async function signOut() {
         </button>
       </div>
 
-      <nav id="primary-navigation" aria-label="Primary navigation" class="mt-8 flex-1 space-y-6 overflow-y-auto">
+      <nav
+        id="primary-navigation"
+        aria-label="Primary navigation"
+        class="mt-8 flex-1 space-y-6 overflow-y-auto"
+      >
         <div v-for="group in navGroups" :key="group.id">
-          <p v-if="!collapsed" class="hidden px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted md:block">
+          <p
+            v-if="!collapsed"
+            class="hidden px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted md:block"
+          >
             {{ group.label }}
           </p>
           <ul class="mt-2 space-y-1">
@@ -129,7 +146,11 @@ async function signOut() {
                 :aria-current="isActive(item) ? 'page' : undefined"
                 :aria-label="collapsed ? item.label : undefined"
                 class="relative flex min-h-11 items-center justify-center gap-3 rounded-lg px-3 text-sm font-medium no-underline transition-colors md:justify-start"
-                :class="isActive(item) ? 'bg-panel-raised text-primary' : 'text-muted hover:bg-panel-raised hover:text-primary'"
+                :class="
+                  isActive(item)
+                    ? 'bg-panel-raised text-primary'
+                    : 'text-muted hover:bg-panel-raised hover:text-primary'
+                "
                 :title="collapsed ? item.label : undefined"
                 :to="item.to"
                 @focus="prefetchRoute(item.to.name)"
@@ -160,7 +181,10 @@ async function signOut() {
           >
             {{ initials }}
           </span>
-          <span v-if="!collapsed" class="hidden min-w-0 flex-1 truncate text-sm font-medium text-primary md:block">
+          <span
+            v-if="!collapsed"
+            class="hidden min-w-0 flex-1 truncate text-sm font-medium text-primary md:block"
+          >
             {{ userEmail }}
           </span>
           <details class="group relative shrink-0">

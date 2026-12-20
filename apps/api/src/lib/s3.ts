@@ -1,4 +1,9 @@
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { loadEnv } from "../config.js";
 
@@ -10,8 +15,8 @@ const client = new S3Client({
   forcePathStyle: env.S3_FORCE_PATH_STYLE,
   credentials: {
     accessKeyId: env.S3_ACCESS_KEY_ID,
-    secretAccessKey: env.S3_SECRET_ACCESS_KEY
-  }
+    secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+  },
 });
 
 export class ObjectSizeLimitError extends Error {
@@ -46,7 +51,7 @@ export async function createUploadUrl(
       Bucket: env.S3_BUCKET,
       Key: objectKey,
       ContentType: contentType,
-      ...(contentLength === undefined ? {} : { ContentLength: contentLength })
+      ...(contentLength === undefined ? {} : { ContentLength: contentLength }),
     }),
     { expiresIn: env.UPLOAD_URL_TTL_SECONDS }
   );
@@ -58,19 +63,25 @@ export async function putObjectBytes(
   contentType: string
 ): Promise<void> {
   await client.send(
-    new PutObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey, Body: body, ContentType: contentType })
+    new PutObjectCommand({
+      Bucket: env.S3_BUCKET,
+      Key: objectKey,
+      Body: body,
+      ContentType: contentType,
+    })
   );
 }
 
 export async function createDownloadUrl(objectKey: string): Promise<string> {
-  return getSignedUrl(
-    client,
-    new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey }),
-    { expiresIn: env.FILE_URL_TTL_SECONDS }
-  );
+  return getSignedUrl(client, new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey }), {
+    expiresIn: env.FILE_URL_TTL_SECONDS,
+  });
 }
 
-export async function getObjectBytes(objectKey: string, maxBytes: number): Promise<Uint8Array | null> {
+export async function getObjectBytes(
+  objectKey: string,
+  maxBytes: number
+): Promise<Uint8Array | null> {
   const response = await (async () => {
     try {
       return await client.send(new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey }));
@@ -112,7 +123,9 @@ export async function objectExists(objectKey: string): Promise<boolean> {
 /** Returns the stored object size, or null when the object does not exist. */
 export async function getObjectSize(objectKey: string): Promise<number | null> {
   try {
-    const response = await client.send(new HeadObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey }));
+    const response = await client.send(
+      new HeadObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey })
+    );
     return response.ContentLength ?? null;
   } catch (error) {
     if (isMissingObjectError(error)) return null;

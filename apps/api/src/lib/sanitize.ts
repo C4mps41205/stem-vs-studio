@@ -26,7 +26,7 @@ const SECRET_KEY_PATTERNS = [
   "session",
   "otp",
   "jwt",
-  "csrf"
+  "csrf",
 ];
 
 export function isSecretKey(key: string): boolean {
@@ -44,7 +44,8 @@ function sanitizeValue(value: unknown, depth: number, seen: WeakSet<object>): un
   if (value === null || typeof value === "number" || typeof value === "boolean") return value;
   if (typeof value === "string") return capString(value);
   if (typeof value === "bigint") return value.toString();
-  if (value === undefined || typeof value === "function" || typeof value === "symbol") return undefined;
+  if (value === undefined || typeof value === "function" || typeof value === "symbol")
+    return undefined;
   if (value instanceof Date) return value.toISOString();
   if (value instanceof Error) return { name: value.name, message: capString(value.message) };
 
@@ -80,7 +81,8 @@ function sanitizeValue(value: unknown, depth: number, seen: WeakSet<object>): un
  */
 export function sanitizeContext(value: unknown): Record<string, unknown> | undefined {
   const sanitized = sanitizeValue(value, 0, new WeakSet());
-  if (sanitized === null || typeof sanitized !== "object" || Array.isArray(sanitized)) return undefined;
+  if (sanitized === null || typeof sanitized !== "object" || Array.isArray(sanitized))
+    return undefined;
   const serialized = JSON.stringify(sanitized);
   if (serialized === undefined || Buffer.byteLength(serialized, "utf8") > MAX_CONTEXT_BYTES) {
     return { truncated: true };

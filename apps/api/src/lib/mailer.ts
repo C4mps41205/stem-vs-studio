@@ -1,6 +1,7 @@
 ﻿import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
 import { loadEnv } from "../config.js";
+import { getLogger } from "./logger.js";
 
 const env = loadEnv();
 
@@ -23,16 +24,22 @@ function getTransporter(): Transporter {
     host: env.SMTP_HOST,
     port: env.SMTP_PORT ?? 587,
     secure: env.SMTP_SECURE === "true",
-    auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined
+    auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
   });
   return transporter;
 }
 
 export async function sendMail(payload: MailPayload): Promise<void> {
   if (!hasSmtpConfig()) {
-    // Development fallback: never log secrets/tokens in production logs.
-    console.log(`[mail:fallback] to=${payload.to} subject="${payload.subject}"`);
-    console.log(payload.text);
+    // Never log token-bearing mail bodies in production. Local development keeps
+    // the body so verification/reset links stay usable without an SMTP sink.
+    getLogger().warn(
+      { to: payload.to, subject: payload.subject },
+      "mail fallback: SMTP not configured"
+    );
+    if (env.NODE_ENV === "development") {
+      getLogger().debug({ text: payload.text }, "mail fallback body (development only)");
+    }
     return;
   }
   const tx = getTransporter();
@@ -41,7 +48,7 @@ export async function sendMail(payload: MailPayload): Promise<void> {
     to: payload.to,
     subject: payload.subject,
     text: payload.text,
-    html: payload.html
+    html: payload.html,
   });
 }
 

@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
-  verifyAccessToken: vi.fn()
+  verifyAccessToken: vi.fn(),
 }));
 
 vi.mock("../../db/pool.js", () => ({
-  pool: { query: mocks.query }
+  pool: { query: mocks.query },
 }));
 
 vi.mock("../../config.js", () => ({
@@ -16,8 +16,8 @@ vi.mock("../../config.js", () => ({
     S3_ENDPOINT: "http://localhost:9000",
     S3_FORCE_PATH_STYLE: true,
     S3_ACCESS_KEY_ID: "test",
-    S3_SECRET_ACCESS_KEY: "test"
-  })
+    S3_SECRET_ACCESS_KEY: "test",
+  }),
 }));
 
 vi.mock("../../lib/s3.js", () => ({
@@ -25,15 +25,15 @@ vi.mock("../../lib/s3.js", () => ({
   createUploadUrl: vi.fn(),
   getObjectBytes: vi.fn(),
   objectExists: vi.fn(),
-  ObjectSizeLimitError: class ObjectSizeLimitError extends Error {}
+  ObjectSizeLimitError: class ObjectSizeLimitError extends Error {},
 }));
 
 vi.mock("../../lib/queue.js", () => ({
-  enqueueSeparation: vi.fn()
+  enqueueSeparation: vi.fn(),
 }));
 
 vi.mock("../../lib/tokens.js", () => ({
-  verifyAccessToken: mocks.verifyAccessToken
+  verifyAccessToken: mocks.verifyAccessToken,
 }));
 
 import express from "express";
@@ -46,7 +46,7 @@ app.use("/api", projectsRouter);
 
 const userId = "00000000-0000-0000-0000-000000000001";
 const otherUserId = "00000000-0000-0000-0000-000000000002";
-const projectId = "00000000-0000-0000-0000-000000000003";
+const projectId = "00000000-0000-4000-8000-000000000003";
 const lyricsPath = `/api/projects/${projectId}/lyrics`;
 
 function authenticateAs(id: string): void {
@@ -72,9 +72,7 @@ describe("project lyrics routes", () => {
       throw new Error("invalid token");
     });
 
-    const response = await request(app)
-      .get(lyricsPath)
-      .set("Authorization", "Bearer invalid");
+    const response = await request(app).get(lyricsPath).set("Authorization", "Bearer invalid");
 
     expect(response.status).toBe(401);
     expect(mocks.query).not.toHaveBeenCalled();
@@ -85,25 +83,21 @@ describe("project lyrics routes", () => {
       .mockResolvedValueOnce({ rows: [{ id: projectId }] })
       .mockResolvedValueOnce({ rows: [] });
 
-    const response = await request(app)
-      .get(lyricsPath)
-      .set("Authorization", "Bearer access-token");
+    const response = await request(app).get(lyricsPath).set("Authorization", "Bearer access-token");
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ content: "", language: null, source: "manual", segments: [] });
-    expect(mocks.query).toHaveBeenCalledWith(
-      expect.stringContaining("id=$1 AND user_id=$2"),
-      [projectId, userId]
-    );
+    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("id=$1 AND user_id=$2"), [
+      projectId,
+      userId,
+    ]);
   });
 
   it("returns 404 for a project owned by another user", async () => {
     authenticateAs(otherUserId);
     mocks.query.mockResolvedValueOnce({ rows: [] });
 
-    const response = await request(app)
-      .get(lyricsPath)
-      .set("Authorization", "Bearer access-token");
+    const response = await request(app).get(lyricsPath).set("Authorization", "Bearer access-token");
 
     expect(response.status).toBe(404);
     expect(response.body).toEqual({ error: "project_not_found", message: "Project not found." });
@@ -133,11 +127,9 @@ describe("project lyrics routes", () => {
 
   it("upserts lyrics for an owned project", async () => {
     const segments = [{ startMs: 0, endMs: 500, text: "hi" }];
-    mocks.query
-      .mockResolvedValueOnce({ rows: [{ id: projectId }] })
-      .mockResolvedValueOnce({
-        rows: [{ content: "hi", language: "en", source: "manual", segments_json: segments }]
-      });
+    mocks.query.mockResolvedValueOnce({ rows: [{ id: projectId }] }).mockResolvedValueOnce({
+      rows: [{ content: "hi", language: "en", source: "manual", segments_json: segments }],
+    });
 
     const response = await request(app)
       .put(lyricsPath)

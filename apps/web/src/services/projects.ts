@@ -36,9 +36,10 @@ export type PlaybackPreferencesUpdate = {
   pitchOffset?: number;
 };
 
-export type ProjectDetails = ProjectSummary & PlaybackPreferences & {
-  tracks: ProjectTrack[];
-};
+export type ProjectDetails = ProjectSummary &
+  PlaybackPreferences & {
+    tracks: ProjectTrack[];
+  };
 
 type ProjectListResponse = {
   items: unknown;
@@ -66,7 +67,11 @@ function parseProjectSummary(value: unknown): ProjectSummary {
     !isDateString(value.createdAt) ||
     !isDateString(value.updatedAt)
   ) {
-    throw new ApiError(502, "invalid_project_response", "The API returned an invalid project record.");
+    throw new ApiError(
+      502,
+      "invalid_project_response",
+      "The API returned an invalid project record."
+    );
   }
 
   return {
@@ -76,7 +81,7 @@ function parseProjectSummary(value: unknown): ProjectSummary {
     durationMs: value.durationMs,
     sourceFileId: value.sourceFileId,
     createdAt: value.createdAt,
-    updatedAt: value.updatedAt
+    updatedAt: value.updatedAt,
   };
 }
 
@@ -84,7 +89,11 @@ function parsePlaybackPreferences(value: Record<string, unknown>): PlaybackPrefe
   const originalKey = value.originalKey;
   const pitchOffset = value.pitchOffset;
   if (!(originalKey === null || typeof originalKey === "string")) {
-    throw new ApiError(502, "invalid_project_response", "The API returned an invalid original key.");
+    throw new ApiError(
+      502,
+      "invalid_project_response",
+      "The API returned an invalid original key."
+    );
   }
   if (
     typeof pitchOffset !== "number" ||
@@ -92,7 +101,11 @@ function parsePlaybackPreferences(value: Record<string, unknown>): PlaybackPrefe
     pitchOffset < -12 ||
     pitchOffset > 12
   ) {
-    throw new ApiError(502, "invalid_project_response", "The API returned an invalid pitch offset.");
+    throw new ApiError(
+      502,
+      "invalid_project_response",
+      "The API returned an invalid pitch offset."
+    );
   }
   return { originalKey, pitchOffset };
 }
@@ -100,15 +113,29 @@ function parsePlaybackPreferences(value: Record<string, unknown>): PlaybackPrefe
 export async function listProjects(): Promise<ProjectSummary[]> {
   const response = await authenticatedRequest<ProjectListResponse>("/api/projects");
   if (!Array.isArray(response.items)) {
-    throw new ApiError(502, "invalid_project_response", "The API returned an invalid project list.");
+    throw new ApiError(
+      502,
+      "invalid_project_response",
+      "The API returned an invalid project list."
+    );
   }
   return response.items.map(parseProjectSummary);
 }
 
-export async function getProjectDetails(projectId: string, signal?: AbortSignal): Promise<ProjectDetails> {
-  const response = await authenticatedRequest<unknown>(`/api/projects/${encodeURIComponent(projectId)}`, { signal });
+export async function getProjectDetails(
+  projectId: string,
+  signal?: AbortSignal
+): Promise<ProjectDetails> {
+  const response = await authenticatedRequest<unknown>(
+    `/api/projects/${encodeURIComponent(projectId)}`,
+    { signal }
+  );
   if (!isRecord(response) || !Array.isArray(response.tracks)) {
-    throw new ApiError(502, "invalid_project_response", "The API returned an invalid project workspace.");
+    throw new ApiError(
+      502,
+      "invalid_project_response",
+      "The API returned an invalid project workspace."
+    );
   }
 
   const summary = parseProjectSummary(response);
@@ -124,7 +151,11 @@ export async function getProjectDetails(projectId: string, signal?: AbortSignal)
       !(value.sourceFileId === null || typeof value.sourceFileId === "string") ||
       typeof value.startOffsetMs !== "number"
     ) {
-      throw new ApiError(502, "invalid_project_response", "The API returned an invalid project track.");
+      throw new ApiError(
+        502,
+        "invalid_project_response",
+        "The API returned an invalid project track."
+      );
     }
 
     return {
@@ -134,7 +165,7 @@ export async function getProjectDetails(projectId: string, signal?: AbortSignal)
       name: value.name,
       displayOrder: value.displayOrder,
       sourceFileId: value.sourceFileId,
-      startOffsetMs: value.startOffsetMs
+      startOffsetMs: value.startOffsetMs,
     };
   });
 
@@ -155,7 +186,11 @@ export async function updatePlaybackPreferences(
     { method: "PATCH", body: update, signal }
   );
   if (!isRecord(response)) {
-    throw new ApiError(502, "invalid_project_response", "The API returned invalid playback preferences.");
+    throw new ApiError(
+      502,
+      "invalid_project_response",
+      "The API returned invalid playback preferences."
+    );
   }
   return parsePlaybackPreferences(response);
 }
@@ -168,14 +203,17 @@ export function filterProjects(
   const normalizedSearch = search.trim().toLocaleLowerCase();
   return projects
     .filter((project) => {
-      const matchesSearch = !normalizedSearch || project.name.toLocaleLowerCase().includes(normalizedSearch);
+      const matchesSearch =
+        !normalizedSearch || project.name.toLocaleLowerCase().includes(normalizedSearch);
       const matchesStatus = status === "all" || project.status === status;
       return matchesSearch && matchesStatus;
     })
     .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
 }
 
-export function createProjectLibrary(fetchProjects: () => Promise<ProjectSummary[]> = listProjects) {
+export function createProjectLibrary(
+  fetchProjects: () => Promise<ProjectSummary[]> = listProjects
+) {
   const projects = ref<ProjectSummary[]>([]);
   const status = ref<"idle" | "loading" | "ready" | "error">("idle");
   const error = ref<string | null>(null);

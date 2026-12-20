@@ -11,7 +11,7 @@ const props = withDefaults(
   }>(),
   {
     progress: 0,
-    interactive: false
+    interactive: false,
   }
 );
 
@@ -44,7 +44,8 @@ function drawWaveform() {
   const { width, height } = size.value;
   if (!peaks?.length || !base || !played || width <= 0 || height <= 0) return;
 
-  const dpr = typeof window !== "undefined" && window.devicePixelRatio ? window.devicePixelRatio : 1;
+  const dpr =
+    typeof window !== "undefined" && window.devicePixelRatio ? window.devicePixelRatio : 1;
   const draw = (canvas: HTMLCanvasElement, color: string) => {
     canvas.width = Math.max(1, Math.round(width * dpr));
     canvas.height = Math.max(1, Math.round(height * dpr));
@@ -72,7 +73,7 @@ function measure() {
   const rect = element.getBoundingClientRect();
   size.value = {
     width: Math.round(rect.width),
-    height: Math.round(rect.height)
+    height: Math.round(rect.height),
   };
 }
 
@@ -142,7 +143,9 @@ onBeforeUnmount(() => {
 <template>
   <div
     ref="container"
-    :aria-label="interactive ? `${label} waveform. Click to seek, drag to select a loop region.` : undefined"
+    :aria-label="
+      interactive ? `${label} waveform. Click to seek, drag to select a loop region.` : undefined
+    "
     :aria-valuemax="interactive ? 1 : undefined"
     :aria-valuemin="interactive ? 0 : undefined"
     :aria-valuenow="interactive ? Number(progress.toFixed(3)) : undefined"

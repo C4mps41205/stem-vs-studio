@@ -8,14 +8,10 @@ import {
   createUploadUrl,
   getObjectBytes,
   ObjectSizeLimitError,
-  objectExists
+  objectExists,
 } from "../../lib/s3.js";
 import { allowedAudioExtensions } from "./projects.schemas.js";
-import {
-  MAX_WAVEFORM_BYTES,
-  MAX_WAVEFORM_PEAKS,
-  WAVEFORM_MIME_TYPE
-} from "./waveform.schemas.js";
+import { MAX_WAVEFORM_BYTES, MAX_WAVEFORM_PEAKS, WAVEFORM_MIME_TYPE } from "./waveform.schemas.js";
 
 const env = loadEnv();
 
@@ -105,7 +101,7 @@ function mapTimeline(row: TimelineRow | undefined) {
     timeSignatureNum: row.time_signature_num,
     timeSignatureDen: row.time_signature_den,
     tempoMap: row.tempo_map_json,
-    clickSettings: row.click_settings_json
+    clickSettings: row.click_settings_json,
   };
 }
 
@@ -122,7 +118,7 @@ export function mapTrack(row: TrackRow) {
     isSolo: row.is_solo,
     sourceFileId: row.source_file_id,
     startOffsetMs: row.start_offset_ms,
-    objectKey: row.object_key
+    objectKey: row.object_key,
   };
 }
 
@@ -137,7 +133,10 @@ async function findOwnedFile(userId: string, fileId: string): Promise<FileObject
   return result.rows[0] ?? null;
 }
 
-export async function findOwnedProject(userId: string, projectId: string): Promise<ProjectRow | null> {
+export async function findOwnedProject(
+  userId: string,
+  projectId: string
+): Promise<ProjectRow | null> {
   const result = await pool.query<ProjectRow>(
     `SELECT id,name,status,duration_ms,source_file_id,current_timeline_version_id,
             original_key,pitch_offset,created_at,updated_at
@@ -179,13 +178,14 @@ export async function createUpload(
     uploadUrl,
     method: "PUT",
     headers: { "Content-Type": input.contentType },
-    expiresInSeconds: env.UPLOAD_URL_TTL_SECONDS
+    expiresInSeconds: env.UPLOAD_URL_TTL_SECONDS,
   };
 }
 
 export async function completeUpload(userId: string, fileId: string, checksumSha256?: string) {
   const file = await findOwnedFile(userId, fileId);
-  if (!file || file.purpose !== "source_audio") fail(404, "file_not_found", "File object not found.");
+  if (!file || file.purpose !== "source_audio")
+    fail(404, "file_not_found", "File object not found.");
   if (file.upload_status !== "uploaded") {
     const exists = await objectExists(file.object_key);
     if (!exists) fail(409, "upload_not_found", "Uploaded object was not found in storage.");
@@ -224,10 +224,10 @@ export async function createProject(
        VALUES ($1,$2,1,'manual','fixed',120,0,$3)`,
       [timelineId, projectId, userId]
     );
-    await client.query(
-      `UPDATE projects SET current_timeline_version_id=$1 WHERE id=$2`,
-      [timelineId, projectId]
-    );
+    await client.query(`UPDATE projects SET current_timeline_version_id=$1 WHERE id=$2`, [
+      timelineId,
+      projectId,
+    ]);
     await client.query("COMMIT");
   } catch (err) {
     await client.query("ROLLBACK");
@@ -254,7 +254,7 @@ export async function listProjects(userId: string) {
     durationMs: row.duration_ms,
     sourceFileId: row.source_file_id,
     createdAt: row.created_at,
-    updatedAt: row.updated_at
+    updatedAt: row.updated_at,
   }));
 }
 
@@ -290,7 +290,7 @@ export async function getProject(userId: string, projectId: string) {
     createdAt: project.created_at,
     updatedAt: project.updated_at,
     timeline: mapTimeline(timelineResult.rows[0]),
-    tracks: tracksResult.rows.map(mapTrack)
+    tracks: tracksResult.rows.map(mapTrack),
   };
 }
 
@@ -368,7 +368,7 @@ function parseWaveformPeaks(value: unknown): WaveformPeaks | null {
     algorithm: "ffmpeg-mono-peak-v1",
     durationMs: waveform.durationMs,
     normalization: "global_peak",
-    peaks: waveform.peaks
+    peaks: waveform.peaks,
   };
 }
 
@@ -400,7 +400,11 @@ export async function getFileWaveform(userId: string, fileId: string) {
   }
 
   const artifactSize = Number(artifact.size_bytes);
-  if (!Number.isSafeInteger(artifactSize) || artifactSize <= 0 || artifactSize > MAX_WAVEFORM_BYTES) {
+  if (
+    !Number.isSafeInteger(artifactSize) ||
+    artifactSize <= 0 ||
+    artifactSize > MAX_WAVEFORM_BYTES
+  ) {
     fail(502, "waveform_invalid", "Stored waveform artifact has an invalid size.");
   }
 
@@ -454,10 +458,10 @@ export async function setTimelineVersion(
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query(
-      `UPDATE projects SET current_timeline_version_id=$1 WHERE id=$2`,
-      [timelineVersionId, projectId]
-    );
+    await client.query(`UPDATE projects SET current_timeline_version_id=$1 WHERE id=$2`, [
+      timelineVersionId,
+      projectId,
+    ]);
     await client.query("COMMIT");
   } catch (err) {
     await client.query("ROLLBACK");
@@ -465,40 +469,21 @@ export async function setTimelineVersion(
   } finally {
     client.release();
   }
-  return await getProject(userId, projectId) as Record<string, unknown>;
+  return (await getProject(userId, projectId)) as Record<string, unknown>;
 }
 
-export async function getTimelineVersion(
-  userId: string,
-  projectId: string
-): Promise<{ id: string; version_number: number; source: string; bpm_mode: string; bpm: number | null; beat_offset_ms: number; time_signature_num: number; time_signature_den: number; tempo_map_json: unknown; click_settings_json: unknown } | null> {
+export async function getTimelineVersion(userId: string, projectId: string): Promise<never> {
   const project = await findOwnedProject(userId, projectId);
-  if (!project) return null;
-  const tvId = project.current_timeline_version_id;
-  if (!tvId) return null;
-  // Stub: return a minimal timeline version; in production this would query DB.
-  return {
-    id: tvId,
-    version_number: 1,
-    source: 'manual',
-    bpm_mode: 'fixed',
-    bpm: 120,
-    beat_offset_ms: 0,
-    time_signature_num: 4,
-    time_signature_den: 4,
-    tempo_map_json: [],
-    click_settings_json: {},
-  };
+  if (!project) fail(404, "project_not_found", "Project not found.");
+  // Implemented in M1 together with timeline persistence.
+  fail(501, "not_implemented", "Timeline version retrieval is not implemented yet.");
 }
 
-export async function exportProject(
-  userId: string,
-  projectId: string
-): Promise<{ downloadUrl: string; expiresInSeconds: number }> {
-  // TODO: generate ZIP with stems + click + guide, store in MinIO, return signed URL.
-  // For now return a stub using the API base URL from config.
-  const dummyUrl = `${env.API_BASE_URL}/placeholder-export.zip`;
-  return { downloadUrl: dummyUrl, expiresInSeconds: 60 };
+export async function exportProject(userId: string, projectId: string): Promise<never> {
+  const project = await findOwnedProject(userId, projectId);
+  if (!project) fail(404, "project_not_found", "Project not found.");
+  // Implemented in M1 together with click rendering and ZIP export.
+  fail(501, "not_implemented", "Project export is not implemented yet.");
 }
 
 export function isMissingProjectError(err: unknown): boolean {

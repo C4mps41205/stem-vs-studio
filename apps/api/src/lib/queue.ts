@@ -17,8 +17,8 @@ export const audioQueue = new Queue<SeparateJobPayload>(env.AUDIO_QUEUE_NAME, {
     attempts: 3,
     backoff: { type: "exponential", delay: 1000 },
     removeOnComplete: 200,
-    removeOnFail: 200
-  }
+    removeOnFail: 200,
+  },
 });
 
 export async function enqueueSeparation(payload: SeparateJobPayload): Promise<string> {

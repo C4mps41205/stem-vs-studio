@@ -18,4 +18,3 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
     res.status(401).json({ error: "unauthorized" });
   }
 }
-

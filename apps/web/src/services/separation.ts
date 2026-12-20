@@ -6,7 +6,7 @@ export const AUDIO_FILE_EXTENSIONS = [".wav", ".mp3", ".flac", ".m4a", ".aac", "
 export const SEPARATION_MODELS = [
   { value: "2stems", label: "2 stems", description: "Vocals and accompaniment" },
   { value: "4stems", label: "4 stems", description: "Vocals, drums, bass, and other" },
-  { value: "5stems", label: "5 stems", description: "Vocals, drums, bass, piano, and other" }
+  { value: "5stems", label: "5 stems", description: "Vocals, drums, bass, piano, and other" },
 ] as const;
 
 export type SeparationModel = (typeof SEPARATION_MODELS)[number]["value"];
@@ -57,7 +57,13 @@ function isSeparationModel(value: unknown): value is SeparationModel {
 }
 
 function isStemKind(value: unknown): value is StemKind {
-  return value === "vocals" || value === "drums" || value === "bass" || value === "piano" || value === "other";
+  return (
+    value === "vocals" ||
+    value === "drums" ||
+    value === "bass" ||
+    value === "piano" ||
+    value === "other"
+  );
 }
 
 function parseUploadTicket(value: unknown): UploadTicket {
@@ -68,24 +74,36 @@ function parseUploadTicket(value: unknown): UploadTicket {
     value.method !== "PUT" ||
     !isStringRecord(value.headers)
   ) {
-    throw new ApiError(502, "invalid_upload_response", "The API returned an invalid upload instruction.");
+    throw new ApiError(
+      502,
+      "invalid_upload_response",
+      "The API returned an invalid upload instruction."
+    );
   }
 
   let url: URL;
   try {
     url = new URL(value.uploadUrl);
   } catch {
-    throw new ApiError(502, "invalid_upload_response", "The API returned an invalid upload address.");
+    throw new ApiError(
+      502,
+      "invalid_upload_response",
+      "The API returned an invalid upload address."
+    );
   }
   if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password) {
-    throw new ApiError(502, "invalid_upload_response", "The API returned an invalid upload address.");
+    throw new ApiError(
+      502,
+      "invalid_upload_response",
+      "The API returned an invalid upload address."
+    );
   }
 
   return {
     fileId: value.fileId,
     uploadUrl: url.toString(),
     method: "PUT",
-    headers: value.headers
+    headers: value.headers,
   };
 }
 
@@ -101,16 +119,21 @@ function parseJob(value: unknown): SeparationJob {
     throw new ApiError(502, "invalid_job_response", "The API returned an invalid separation job.");
   }
 
-  const model = isRecord(value.input) && isSeparationModel(value.input.model) ? value.input.model : null;
+  const model =
+    isRecord(value.input) && isSeparationModel(value.input.model) ? value.input.model : null;
   if (
     value.output !== null &&
     value.output !== undefined &&
-    (!isRecord(value.output) ||
-      ("stems" in value.output && !Array.isArray(value.output.stems)))
+    (!isRecord(value.output) || ("stems" in value.output && !Array.isArray(value.output.stems)))
   ) {
-    throw new ApiError(502, "invalid_job_response", "The API returned invalid separation output metadata.");
+    throw new ApiError(
+      502,
+      "invalid_job_response",
+      "The API returned invalid separation output metadata."
+    );
   }
-  const outputStems = isRecord(value.output) && Array.isArray(value.output.stems) ? value.output.stems : [];
+  const outputStems =
+    isRecord(value.output) && Array.isArray(value.output.stems) ? value.output.stems : [];
   const stemKinds = new Set<StemKind>();
   const stems = outputStems.map((candidate): SeparationStem => {
     if (
@@ -124,7 +147,11 @@ function parseJob(value: unknown): SeparationJob {
       !Number.isSafeInteger(candidate.sizeBytes) ||
       candidate.sizeBytes <= 0
     ) {
-      throw new ApiError(502, "invalid_job_response", "The API returned invalid separation stem metadata.");
+      throw new ApiError(
+        502,
+        "invalid_job_response",
+        "The API returned invalid separation stem metadata."
+      );
     }
 
     stemKinds.add(candidate.stemKind);
@@ -132,7 +159,7 @@ function parseJob(value: unknown): SeparationJob {
       fileObjectId: candidate.fileObjectId,
       stemKind: candidate.stemKind,
       name: candidate.name,
-      sizeBytes: candidate.sizeBytes
+      sizeBytes: candidate.sizeBytes,
     };
   });
 
@@ -143,7 +170,7 @@ function parseJob(value: unknown): SeparationJob {
     status: value.status,
     model,
     errorMessage: value.errorMessage,
-    stems
+    stems,
   };
 }
 
@@ -162,10 +189,7 @@ export function validateAudioFile(file: Pick<File, "name" | "size" | "type">): s
   return null;
 }
 
-export async function createUploadTicket(
-  file: File,
-  signal?: AbortSignal
-): Promise<UploadTicket> {
+export async function createUploadTicket(file: File, signal?: AbortSignal): Promise<UploadTicket> {
   const validationError = validateAudioFile(file);
   if (validationError) throw new ApiError(400, "invalid_audio_file", validationError);
 
@@ -174,9 +198,9 @@ export async function createUploadTicket(
     body: {
       fileName: file.name,
       contentType: file.type || "application/octet-stream",
-      sizeBytes: file.size
+      sizeBytes: file.size,
     },
-    signal
+    signal,
   });
   return parseUploadTicket(response);
 }
@@ -192,7 +216,7 @@ export async function transferAudioFile(
       headers: ticket.headers,
       body: file,
       credentials: "omit",
-      signal
+      signal,
     });
     if (!response.ok) {
       throw new ApiError(
@@ -202,7 +226,10 @@ export async function transferAudioFile(
       );
     }
   } catch (error) {
-    if (error instanceof ApiError || (error instanceof DOMException && error.name === "AbortError")) {
+    if (
+      error instanceof ApiError ||
+      (error instanceof DOMException && error.name === "AbortError")
+    ) {
       throw error;
     }
     throw new ApiError(
@@ -219,7 +246,11 @@ export async function completeAudioUpload(fileId: string, signal?: AbortSignal):
     { method: "POST", body: {}, signal }
   );
   if (!isRecord(response) || response.status !== "uploaded") {
-    throw new ApiError(502, "invalid_upload_response", "The API did not confirm the uploaded audio file.");
+    throw new ApiError(
+      502,
+      "invalid_upload_response",
+      "The API did not confirm the uploaded audio file."
+    );
   }
 }
 
@@ -231,7 +262,7 @@ export async function createProject(
   const response = await authenticatedRequest<unknown>("/api/projects", {
     method: "POST",
     body: { name, fileId },
-    signal
+    signal,
   });
   if (!isRecord(response) || typeof response.id !== "string") {
     throw new ApiError(502, "invalid_project_response", "The API returned an invalid project.");
@@ -251,8 +282,13 @@ export async function createSeparationJob(
   return parseJob(response);
 }
 
-export async function getSeparationJob(jobId: string, signal?: AbortSignal): Promise<SeparationJob> {
-  const response = await authenticatedRequest<unknown>(`/api/jobs/${encodeURIComponent(jobId)}`, { signal });
+export async function getSeparationJob(
+  jobId: string,
+  signal?: AbortSignal
+): Promise<SeparationJob> {
+  const response = await authenticatedRequest<unknown>(`/api/jobs/${encodeURIComponent(jobId)}`, {
+    signal,
+  });
   return parseJob(response);
 }
 
@@ -265,12 +301,20 @@ export async function listProjectSeparationJobs(
     { signal }
   );
   if (!isRecord(response) || !Array.isArray(response.items)) {
-    throw new ApiError(502, "invalid_job_response", "The API returned an invalid project job list.");
+    throw new ApiError(
+      502,
+      "invalid_job_response",
+      "The API returned an invalid project job list."
+    );
   }
 
   const jobs = response.items.map(parseJob);
   if (jobs.some((job) => job.projectId !== projectId)) {
-    throw new ApiError(502, "invalid_job_response", "The API returned a job for a different project.");
+    throw new ApiError(
+      502,
+      "invalid_job_response",
+      "The API returned a job for a different project."
+    );
   }
   return jobs;
 }
@@ -339,5 +383,8 @@ export async function pollSeparationJob(
 }
 
 export function separationErrorMessage(error: unknown): string {
-  return errorMessage(error, "The separation could not be completed. Check your connection and try again.");
+  return errorMessage(
+    error,
+    "The separation could not be completed. Check your connection and try again."
+  );
 }

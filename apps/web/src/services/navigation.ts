@@ -34,7 +34,8 @@ export function isPopNavigation(historyState: unknown, fromFullPath: string | un
   return state.back === fromFullPath || state.forward === fromFullPath;
 }
 
-export type ScrollTarget = { kind: "hash"; hash: string } | { kind: "restore"; top: number } | { kind: "top" };
+export type ScrollTarget =
+  { kind: "hash"; hash: string } | { kind: "restore"; top: number } | { kind: "top" };
 
 /**
  * Decides what the main scroll container should do after a route change:

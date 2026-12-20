@@ -42,7 +42,7 @@ function mapJob(row: JobRow) {
     startedAt: row.started_at,
     finishedAt: row.finished_at,
     createdAt: row.created_at,
-    updatedAt: row.updated_at
+    updatedAt: row.updated_at,
   };
 }
 
@@ -79,7 +79,11 @@ export async function getProjectJobs(userId: string, projectId: string) {
   return result.rows.map(mapJob);
 }
 
-export async function createSeparationJob(userId: string, projectId: string, model: SeparationModel) {
+export async function createSeparationJob(
+  userId: string,
+  projectId: string,
+  model: SeparationModel
+) {
   await getProject(userId, projectId);
   const sourceObjectKey = await getSourceObjectKey(userId, projectId);
 

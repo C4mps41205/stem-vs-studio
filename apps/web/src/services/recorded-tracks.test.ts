@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   authenticatedRequest: vi.fn(),
-  fetch: vi.fn()
+  fetch: vi.fn(),
 }));
 
 vi.mock("./auth", () => ({ authenticatedRequest: mocks.authenticatedRequest }));
@@ -18,7 +18,7 @@ import {
   saveRecording,
   updateRecordedTrack,
   uploadRecordingBlob,
-  uploadRecordingWaveform
+  uploadRecordingWaveform,
 } from "./recorded-tracks";
 
 const upload = {
@@ -27,7 +27,7 @@ const upload = {
   uploadUrl: "http://storage/upload",
   method: "PUT",
   headers: { "Content-Type": "audio/wav" },
-  expiresInSeconds: 900
+  expiresInSeconds: 900,
 };
 
 const track = {
@@ -35,7 +35,7 @@ const track = {
   type: "recorded",
   name: "Recording",
   sourceFileId: upload.fileId,
-  startOffsetMs: 4200
+  startOffsetMs: 4200,
 };
 
 const projectId = "00000000-0000-0000-0000-000000000001";
@@ -60,7 +60,7 @@ describe("recorded tracks client", () => {
     mocks.authenticatedRequest.mockResolvedValueOnce({ fileId: 1 });
 
     await expect(initiateRecordedUpload(projectId, { sizeBytes: 128 })).rejects.toMatchObject({
-      code: "invalid_recording_response"
+      code: "invalid_recording_response",
     });
   });
 
@@ -74,7 +74,7 @@ describe("recorded tracks client", () => {
       method: "PUT",
       headers: upload.headers,
       body: blob,
-      signal: undefined
+      signal: undefined,
     });
   });
 
@@ -83,7 +83,7 @@ describe("recorded tracks client", () => {
 
     await expect(uploadRecordingBlob(upload, new Blob(["x"]))).rejects.toMatchObject({
       status: 403,
-      code: "upload_failed"
+      code: "upload_failed",
     });
   });
 
@@ -96,7 +96,9 @@ describe("recorded tracks client", () => {
     await expect(
       completeRecordedTrack(projectId, upload.fileId, { name: "Lead", startOffsetMs: 10 })
     ).resolves.toEqual(track);
-    await expect(updateRecordedTrack(track.id, { name: "Lead" })).resolves.toMatchObject({ name: "Lead" });
+    await expect(updateRecordedTrack(track.id, { name: "Lead" })).resolves.toMatchObject({
+      name: "Lead",
+    });
     await expect(deleteRecordedTrack(track.id)).resolves.toBeUndefined();
 
     expect(mocks.authenticatedRequest).toHaveBeenNthCalledWith(
@@ -104,16 +106,15 @@ describe("recorded tracks client", () => {
       `/api/projects/${projectId}/recorded-tracks/${upload.fileId}/complete`,
       { method: "POST", body: { name: "Lead", startOffsetMs: 10 }, signal: undefined }
     );
-    expect(mocks.authenticatedRequest).toHaveBeenNthCalledWith(
-      2,
-      `/api/tracks/${track.id}`,
-      { method: "PATCH", body: { name: "Lead" }, signal: undefined }
-    );
-    expect(mocks.authenticatedRequest).toHaveBeenNthCalledWith(
-      3,
-      `/api/tracks/${track.id}`,
-      { method: "DELETE", signal: undefined }
-    );
+    expect(mocks.authenticatedRequest).toHaveBeenNthCalledWith(2, `/api/tracks/${track.id}`, {
+      method: "PATCH",
+      body: { name: "Lead" },
+      signal: undefined,
+    });
+    expect(mocks.authenticatedRequest).toHaveBeenNthCalledWith(3, `/api/tracks/${track.id}`, {
+      method: "DELETE",
+      signal: undefined,
+    });
   });
 
   it("saves a take in order: initiate, upload, complete, waveform", async () => {
@@ -133,7 +134,7 @@ describe("recorded tracks client", () => {
     expect(mocks.authenticatedRequest.mock.calls.map(([path]) => path)).toEqual([
       `/api/projects/${projectId}/recorded-tracks/uploads`,
       `/api/projects/${projectId}/recorded-tracks/${upload.fileId}/complete`,
-      `/api/files/${upload.fileId}/waveform`
+      `/api/files/${upload.fileId}/waveform`,
     ]);
   });
 
@@ -145,7 +146,10 @@ describe("recorded tracks client", () => {
     mocks.fetch.mockResolvedValueOnce({ ok: true });
 
     await expect(
-      saveRecording(projectId, { blob: encodeWav([new Float32Array([0.1])], 8000), startOffsetMs: 0 })
+      saveRecording(projectId, {
+        blob: encodeWav([new Float32Array([0.1])], 8000),
+        startOffsetMs: 0,
+      })
     ).resolves.toEqual(track);
   });
 
@@ -157,14 +161,17 @@ describe("recorded tracks client", () => {
       algorithm: "ffmpeg-mono-peak-v1",
       normalization: "global_peak",
       durationMs: 10,
-      peaks: [1]
+      peaks: [1],
     });
 
-    expect(mocks.authenticatedRequest).toHaveBeenCalledWith(`/api/files/${upload.fileId}/waveform`, {
-      method: "POST",
-      body: expect.objectContaining({ durationMs: 10, peaks: [1] }),
-      signal: undefined
-    });
+    expect(mocks.authenticatedRequest).toHaveBeenCalledWith(
+      `/api/files/${upload.fileId}/waveform`,
+      {
+        method: "POST",
+        body: expect.objectContaining({ durationMs: 10, peaks: [1] }),
+        signal: undefined,
+      }
+    );
   });
 });
 
@@ -201,7 +208,7 @@ describe("computeWaveformPeaks", () => {
       version: 1,
       algorithm: "ffmpeg-mono-peak-v1",
       normalization: "global_peak",
-      durationMs: 1000
+      durationMs: 1000,
     });
     expect(peaks.peaks).toHaveLength(2);
     expect(peaks.peaks[0]).toBeCloseTo(1, 6);

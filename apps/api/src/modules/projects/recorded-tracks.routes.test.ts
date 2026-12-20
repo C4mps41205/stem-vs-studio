@@ -5,11 +5,11 @@ const mocks = vi.hoisted(() => ({
   verifyAccessToken: vi.fn(),
   createUploadUrl: vi.fn(),
   objectExists: vi.fn(),
-  putObjectBytes: vi.fn()
+  putObjectBytes: vi.fn(),
 }));
 
 vi.mock("../../db/pool.js", () => ({
-  pool: { query: mocks.query }
+  pool: { query: mocks.query },
 }));
 
 vi.mock("../../config.js", () => ({
@@ -22,8 +22,8 @@ vi.mock("../../config.js", () => ({
     S3_SECRET_ACCESS_KEY: "test",
     S3_BUCKET: "test-bucket",
     MAX_RECORDING_BYTES: 104857600,
-    UPLOAD_URL_TTL_SECONDS: 900
-  })
+    UPLOAD_URL_TTL_SECONDS: 900,
+  }),
 }));
 
 vi.mock("../../lib/s3.js", () => ({
@@ -32,15 +32,15 @@ vi.mock("../../lib/s3.js", () => ({
   getObjectBytes: vi.fn(),
   objectExists: mocks.objectExists,
   putObjectBytes: mocks.putObjectBytes,
-  ObjectSizeLimitError: class ObjectSizeLimitError extends Error {}
+  ObjectSizeLimitError: class ObjectSizeLimitError extends Error {},
 }));
 
 vi.mock("../../lib/queue.js", () => ({
-  enqueueSeparation: vi.fn()
+  enqueueSeparation: vi.fn(),
 }));
 
 vi.mock("../../lib/tokens.js", () => ({
-  verifyAccessToken: mocks.verifyAccessToken
+  verifyAccessToken: mocks.verifyAccessToken,
 }));
 
 import express from "express";
@@ -52,9 +52,9 @@ app.use(express.json());
 app.use("/api", projectsRouter);
 
 const userId = "00000000-0000-0000-0000-000000000001";
-const projectId = "00000000-0000-0000-0000-000000000003";
-const fileId = "00000000-0000-0000-0000-000000000004";
-const trackId = "00000000-0000-0000-0000-000000000005";
+const projectId = "00000000-0000-4000-8000-000000000003";
+const fileId = "00000000-0000-4000-8000-000000000004";
+const trackId = "00000000-0000-4000-8000-000000000005";
 const objectKey = `users/${userId}/projects/${projectId}/recordings/take.wav`;
 const auth = { Authorization: "Bearer access-token" };
 
@@ -72,7 +72,7 @@ function trackRow(overrides: Record<string, unknown> = {}) {
     source_file_id: fileId,
     start_offset_ms: 0,
     object_key: objectKey,
-    ...overrides
+    ...overrides,
   };
 }
 
@@ -81,12 +81,16 @@ const waveform = {
   algorithm: "ffmpeg-mono-peak-v1",
   normalization: "global_peak",
   durationMs: 1500,
-  peaks: [0.1, 1, 0.2]
+  peaks: [0.1, 1, 0.2],
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.verifyAccessToken.mockReturnValue({ sub: userId, email: "user@example.com", type: "access" });
+  mocks.verifyAccessToken.mockReturnValue({
+    sub: userId,
+    email: "user@example.com",
+    type: "access",
+  });
   mocks.createUploadUrl.mockResolvedValue("http://upload-url");
   mocks.objectExists.mockResolvedValue(true);
   mocks.putObjectBytes.mockResolvedValue(undefined);
@@ -144,7 +148,14 @@ describe("recorded track routes", () => {
     mocks.query
       .mockResolvedValueOnce({ rows: [{ id: projectId }] })
       .mockResolvedValueOnce({
-        rows: [{ id: fileId, object_key: objectKey, purpose: "recorded_track", upload_status: "uploaded" }]
+        rows: [
+          {
+            id: fileId,
+            object_key: objectKey,
+            purpose: "recorded_track",
+            upload_status: "uploaded",
+          },
+        ],
       })
       .mockResolvedValueOnce({ rows: [trackRow()] });
 
@@ -235,7 +246,14 @@ describe("recorded track routes", () => {
   it("stores a valid waveform", async () => {
     mocks.query
       .mockResolvedValueOnce({
-        rows: [{ id: fileId, object_key: objectKey, purpose: "recorded_track", upload_status: "uploaded" }]
+        rows: [
+          {
+            id: fileId,
+            object_key: objectKey,
+            purpose: "recorded_track",
+            upload_status: "uploaded",
+          },
+        ],
       })
       .mockResolvedValueOnce({ rows: [] });
 

@@ -7,13 +7,13 @@ import { findOwnedProject, mapTrack, type TrackRow } from "./projects.service.js
 import {
   MAX_WAVEFORM_BYTES,
   WAVEFORM_MIME_TYPE,
-  type WaveformPeaksInput
+  type WaveformPeaksInput,
 } from "./waveform.schemas.js";
 import type {
   CompleteRecordedTrackInput,
   CreateRecordedUploadInput,
   RecordingContentType,
-  UpdateTrackInput
+  UpdateTrackInput,
 } from "./recorded-tracks.schemas.js";
 
 const env = loadEnv();
@@ -21,7 +21,7 @@ const MAX_RECORDED_TRACKS_PER_PROJECT = 20;
 
 const recordingExtensions: Record<RecordingContentType, string> = {
   "audio/wav": ".wav",
-  "audio/webm": ".webm"
+  "audio/webm": ".webm",
 };
 
 type RecordingFileRow = {
@@ -47,7 +47,10 @@ function recordingPrefix(userId: string, projectId: string): string {
   return `users/${userId}/projects/${projectId}/recordings/`;
 }
 
-async function findOwnedRecordingFile(userId: string, fileId: string): Promise<RecordingFileRow | null> {
+async function findOwnedRecordingFile(
+  userId: string,
+  fileId: string
+): Promise<RecordingFileRow | null> {
   const result = await pool.query<RecordingFileRow>(
     `SELECT id, object_key, purpose, size_bytes, upload_status
      FROM file_objects
@@ -78,7 +81,11 @@ export async function createRecordedUpload(
 ) {
   await requireOwnedProject(userId, projectId);
   if (input.sizeBytes > env.MAX_RECORDING_BYTES) {
-    fail(413, "recording_too_large", `Recording exceeds the ${env.MAX_RECORDING_BYTES} byte limit.`);
+    fail(
+      413,
+      "recording_too_large",
+      `Recording exceeds the ${env.MAX_RECORDING_BYTES} byte limit.`
+    );
   }
 
   const countResult = await pool.query<{ count: number }>(
@@ -113,7 +120,7 @@ export async function createRecordedUpload(
     uploadUrl,
     method: "PUT",
     headers: { "Content-Type": input.contentType },
-    expiresInSeconds: env.UPLOAD_URL_TTL_SECONDS
+    expiresInSeconds: env.UPLOAD_URL_TTL_SECONDS,
   };
 }
 
@@ -135,13 +142,18 @@ export async function completeRecordedTrack(
 
   if (file.upload_status !== "uploaded") {
     const objectSize = await getObjectSize(file.object_key);
-    if (objectSize === null) fail(409, "upload_not_found", "The recorded audio was not found in storage.");
+    if (objectSize === null)
+      fail(409, "upload_not_found", "The recorded audio was not found in storage.");
     const declaredSize = Number(file.size_bytes);
     if (
       objectSize > env.MAX_RECORDING_BYTES ||
       (Number.isSafeInteger(declaredSize) && objectSize > declaredSize)
     ) {
-      fail(413, "recording_too_large", `Recording exceeds the ${env.MAX_RECORDING_BYTES} byte limit.`);
+      fail(
+        413,
+        "recording_too_large",
+        `Recording exceeds the ${env.MAX_RECORDING_BYTES} byte limit.`
+      );
     }
     await pool.query(
       `UPDATE file_objects
@@ -211,7 +223,8 @@ export async function updateTrack(userId: string, trackId: string, input: Update
   if (input.pan !== undefined) assign("pan", input.pan);
   if (input.isMuted !== undefined) assign("is_muted", input.isMuted);
   if (input.isSolo !== undefined) assign("is_solo", input.isSolo);
-  if (assignments.length === 0) fail(400, "validation_error", "At least one field must be provided.");
+  if (assignments.length === 0)
+    fail(400, "validation_error", "At least one field must be provided.");
 
   values.push(trackId);
   await pool.query(

@@ -4,7 +4,7 @@ import {
   isPopNavigation,
   KEEP_ALIVE_VIEWS,
   resolveScrollTarget,
-  routeTransitionName
+  routeTransitionName,
 } from "./navigation";
 
 describe("route transitions", () => {
@@ -44,21 +44,34 @@ describe("back/forward detection", () => {
 describe("scroll target resolution", () => {
   it("prefers the anchor when the route carries a hash", () => {
     expect(
-      resolveScrollTarget({ hash: "#all-projects", isPop: true, isCachedRoute: true, savedPosition: 120 })
+      resolveScrollTarget({
+        hash: "#all-projects",
+        isPop: true,
+        isCachedRoute: true,
+        savedPosition: 120,
+      })
     ).toEqual({ kind: "hash", hash: "#all-projects" });
   });
 
   it("restores the saved position only for cached views reached through back/forward", () => {
-    expect(resolveScrollTarget({ hash: "", isPop: true, isCachedRoute: true, savedPosition: 120 })).toEqual({
+    expect(
+      resolveScrollTarget({ hash: "", isPop: true, isCachedRoute: true, savedPosition: 120 })
+    ).toEqual({
       kind: "restore",
-      top: 120
+      top: 120,
     });
-    expect(resolveScrollTarget({ hash: "", isPop: true, isCachedRoute: false, savedPosition: 120 })).toEqual({
-      kind: "top"
+    expect(
+      resolveScrollTarget({ hash: "", isPop: true, isCachedRoute: false, savedPosition: 120 })
+    ).toEqual({
+      kind: "top",
     });
-    expect(resolveScrollTarget({ hash: "", isPop: false, isCachedRoute: true, savedPosition: 120 })).toEqual({
-      kind: "top"
+    expect(
+      resolveScrollTarget({ hash: "", isPop: false, isCachedRoute: true, savedPosition: 120 })
+    ).toEqual({
+      kind: "top",
     });
-    expect(resolveScrollTarget({ hash: "", isPop: true, isCachedRoute: true })).toEqual({ kind: "top" });
+    expect(resolveScrollTarget({ hash: "", isPop: true, isCachedRoute: true })).toEqual({
+      kind: "top",
+    });
   });
 });
