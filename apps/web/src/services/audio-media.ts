@@ -72,11 +72,14 @@ function parseWaveform(value: unknown, fileId: string): WaveformPeaks {
     algorithm: "ffmpeg-mono-peak-v1",
     durationMs: value.waveform.durationMs,
     normalization: "global_peak",
-    peaks: value.waveform.peaks
+    peaks: value.waveform.peaks,
   };
 }
 
-export async function getFileMediaUrl(fileId: string, signal?: AbortSignal): Promise<SignedAudioUrl> {
+export async function getFileMediaUrl(
+  fileId: string,
+  signal?: AbortSignal
+): Promise<SignedAudioUrl> {
   const response = await authenticatedRequest<unknown>(
     `/api/files/${encodeURIComponent(fileId)}/url`,
     { signal }
@@ -84,7 +87,10 @@ export async function getFileMediaUrl(fileId: string, signal?: AbortSignal): Pro
   return parseSignedAudioUrl(response, fileId);
 }
 
-export async function getFileWaveform(fileId: string, signal?: AbortSignal): Promise<WaveformPeaks> {
+export async function getFileWaveform(
+  fileId: string,
+  signal?: AbortSignal
+): Promise<WaveformPeaks> {
   const response = await authenticatedRequest<unknown>(
     `/api/files/${encodeURIComponent(fileId)}/waveform`,
     { signal }
@@ -103,7 +109,11 @@ export async function downloadAudioFile(
     response = await fetch(url, { credentials: "omit", signal });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new ApiError(0, "audio_download_failed", "The audio download was interrupted. Try again.");
+    throw new ApiError(
+      0,
+      "audio_download_failed",
+      "The audio download was interrupted. Try again."
+    );
   }
   if (!response.ok) {
     throw new ApiError(

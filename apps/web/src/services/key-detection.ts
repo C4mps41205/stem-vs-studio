@@ -4,16 +4,29 @@
  * indexed from C.
  */
 const MAJOR_KEY_NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"] as const;
-const MINOR_KEY_NAMES = ["Cm", "C#m", "Dm", "Ebm", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm"] as const;
+const MINOR_KEY_NAMES = [
+  "Cm",
+  "C#m",
+  "Dm",
+  "Ebm",
+  "Em",
+  "Fm",
+  "F#m",
+  "Gm",
+  "G#m",
+  "Am",
+  "Bbm",
+  "Bm",
+] as const;
 
 /** Krumhansl-Kessler probe-tone profile for a major key, starting on the tonic. */
 export const KRUMHANSL_MAJOR_PROFILE = [
-  6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88
+  6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88,
 ] as const;
 
 /** Krumhansl-Kessler probe-tone profile for a minor key, starting on the tonic. */
 export const KRUMHANSL_MINOR_PROFILE = [
-  6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17
+  6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17,
 ] as const;
 
 /** Lowest frequency considered during key detection (C2). */
@@ -104,7 +117,10 @@ function fftInPlace(real: Float32Array, imaginary: Float32Array): void {
  * Computes the magnitude spectrum of one windowed frame (Hann window).
  * Returns `fftSize / 2` magnitudes, one per frequency bin.
  */
-export function computeMagnitudeSpectrum(samples: ArrayLike<number>, fftSize: number): Float32Array {
+export function computeMagnitudeSpectrum(
+  samples: ArrayLike<number>,
+  fftSize: number
+): Float32Array {
   if (!isPowerOfTwo(fftSize)) throw new RangeError("fftSize must be a power of two");
   const real = new Float32Array(fftSize);
   const imaginary = new Float32Array(fftSize);
@@ -200,9 +216,11 @@ export function detectKeyFromChroma(chroma: ArrayLike<number>): DetectedKey | nu
   let best: { key: string; score: number } | null = null;
   for (let tonic = 0; tonic < 12; tonic += 1) {
     const majorScore = correlateProfiles(chroma, rotatedProfile(KRUMHANSL_MAJOR_PROFILE, tonic));
-    if (!best || majorScore > best.score) best = { key: keyName(tonic, "major"), score: majorScore };
+    if (!best || majorScore > best.score)
+      best = { key: keyName(tonic, "major"), score: majorScore };
     const minorScore = correlateProfiles(chroma, rotatedProfile(KRUMHANSL_MINOR_PROFILE, tonic));
-    if (!best || minorScore > best.score) best = { key: keyName(tonic, "minor"), score: minorScore };
+    if (!best || minorScore > best.score)
+      best = { key: keyName(tonic, "minor"), score: minorScore };
   }
 
   if (!best) return null;
@@ -219,7 +237,7 @@ export function parseKeyName(key: string): ParsedKey | null {
   if (match[2] === "b") pitchClass -= 1;
   return {
     pitchClass: ((pitchClass % 12) + 12) % 12,
-    mode: match[3] === "m" ? "minor" : "major"
+    mode: match[3] === "m" ? "minor" : "major",
   };
 }
 
@@ -227,7 +245,7 @@ export function parseKeyName(key: string): ParsedKey | null {
 export function transposeKey(key: string, semitones: number): string {
   const parsed = parseKeyName(key);
   if (!parsed || !Number.isFinite(semitones)) return key;
-  const pitchClass = ((parsed.pitchClass + Math.round(semitones)) % 12 + 12) % 12;
+  const pitchClass = (((parsed.pitchClass + Math.round(semitones)) % 12) + 12) % 12;
   return keyName(pitchClass, parsed.mode);
 }
 

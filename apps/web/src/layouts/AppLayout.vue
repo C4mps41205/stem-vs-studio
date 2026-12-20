@@ -9,7 +9,7 @@ import {
   KEEP_ALIVE_VIEWS,
   resolveScrollTarget,
   routeTransitionName,
-  type ScrollTarget
+  type ScrollTarget,
 } from "../services/navigation";
 
 const route = useRoute();
@@ -64,7 +64,10 @@ function applyPendingScroll() {
     return;
   }
 
-  main.scrollTo({ top: pending.target.kind === "restore" ? pending.target.top : 0, behavior: "auto" });
+  main.scrollTo({
+    top: pending.target.kind === "restore" ? pending.target.top : 0,
+    behavior: "auto",
+  });
 }
 
 watch(
@@ -86,8 +89,8 @@ watch(
         hash: route.hash,
         isPop: isPopNavigation(historyState(), fromPath),
         isCachedRoute: isKeepAliveRoute(route.name),
-        savedPosition: scrollPositions.get(toPath)
-      })
+        savedPosition: scrollPositions.get(toPath),
+      }),
     };
 
     if (!nameChanged) {
@@ -108,11 +111,19 @@ watch(
   <div ref="shellHost" class="contents">
     <AppShell :active="activeNav" :collapsed-by-default="collapseSidebar">
       <RouterView v-slot="{ Component, route: viewRoute }">
-        <Transition :name="routeTransitionName(viewRoute.name)" mode="out-in" @after-enter="applyPendingScroll">
+        <Transition
+          :name="routeTransitionName(viewRoute.name)"
+          mode="out-in"
+          @after-enter="applyPendingScroll"
+        >
           <KeepAlive :include="KEEP_ALIVE_VIEWS">
             <component
               :is="Component"
-              :key="viewRoute.name === 'project' ? String(viewRoute.params.projectId) : String(viewRoute.name)"
+              :key="
+                viewRoute.name === 'project'
+                  ? String(viewRoute.params.projectId)
+                  : String(viewRoute.name)
+              "
             />
           </KeepAlive>
         </Transition>

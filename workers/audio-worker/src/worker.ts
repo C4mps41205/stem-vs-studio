@@ -2,12 +2,7 @@
 import { Queue, UnrecoverableError, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import { Pool } from "pg";
-import {
-  getQueueRecoveryRows,
-  markJobFailed,
-  markJobRunning,
-  markJobSucceeded,
-} from "./db.js";
+import { getQueueRecoveryRows, markJobFailed, markJobRunning, markJobSucceeded } from "./db.js";
 import { requestAudioProcessor, type SeparationPayload } from "./processor-client.js";
 
 const QUEUE_NAME = "audio";
@@ -31,13 +26,14 @@ function parseConcurrency(raw: string | undefined): number {
 }
 
 function log(event: string, fields: Record<string, unknown> = {}): void {
-  console.log(
-    JSON.stringify({
+  // The worker has no pino dependency; this is its logger sink.
+  process.stdout.write(
+    `${JSON.stringify({
       ts: new Date().toISOString(),
       service: "audio-worker",
       event,
       ...fields,
-    }),
+    })}\n`
   );
 }
 
@@ -73,7 +69,12 @@ async function processSeparationJob(pool: Pool, job: Job): Promise<void> {
       throw new UnrecoverableError("Invalid separation job payload");
     }
 
-    log("job_received", { queue: QUEUE_NAME, jobName: job.name, bullmqJobId: job.id, jobId: payload.jobId });
+    log("job_received", {
+      queue: QUEUE_NAME,
+      jobName: job.name,
+      bullmqJobId: job.id,
+      jobId: payload.jobId,
+    });
     const started = await markJobRunning(pool, payload);
     if (!started) {
       log("job_already_succeeded", { jobId: payload.jobId });
@@ -90,8 +91,7 @@ async function processSeparationJob(pool: Pool, job: Job): Promise<void> {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const terminal =
-      error instanceof UnrecoverableError ||
-      job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+      error instanceof UnrecoverableError || job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
     const failedJobId = payload?.jobId ?? getJobId(job.data);
     if (terminal) {
       if (failedJobId) {
@@ -99,7 +99,7 @@ async function processSeparationJob(pool: Pool, job: Job): Promise<void> {
           pool,
           { jobId: failedJobId, projectId: payload?.projectId },
           "processor_failed",
-          message,
+          message
         );
       }
       log("job_failed", {
@@ -129,7 +129,7 @@ async function recoverJobs(pool: Pool, queue: Queue, staleRunningSeconds: number
         pool,
         { jobId: row.id, projectId: row.project_id },
         "worker_lost",
-        "The worker did not complete this job before its recovery deadline.",
+        "The worker did not complete this job before its recovery deadline."
       );
       log("stale_job_failed", { jobId: row.id, projectId: row.project_id });
       continue;
@@ -147,7 +147,7 @@ async function recoverJobs(pool: Pool, queue: Queue, staleRunningSeconds: number
         pool,
         { jobId: row.id, projectId: row.project_id },
         "invalid_job_record",
-        "The queued job has no valid project, uploaded source, or separation model.",
+        "The queued job has no valid project, uploaded source, or separation model."
       );
       log("invalid_queued_job_failed", { jobId: row.id, projectId: row.project_id });
       continue;
@@ -220,7 +220,9 @@ async function main(): Promise<void> {
     recovering = true;
     void recoverJobs(pool, queue, staleRunningSeconds)
       .catch((error) => {
-        log("queue_recovery_failed", { error: error instanceof Error ? error.message : String(error) });
+        log("queue_recovery_failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
       })
       .finally(() => {
         recovering = false;

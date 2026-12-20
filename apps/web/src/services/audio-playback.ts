@@ -53,10 +53,17 @@ export function createSynchronizedPlayback() {
 
   function alignTrack(control: TrackPlaybackControls, force = false) {
     const element = elements.get(control.id);
-    if (!element || !control.available || !Number.isFinite(element.duration) || element.duration <= 0) return true;
+    if (
+      !element ||
+      !control.available ||
+      !Number.isFinite(element.duration) ||
+      element.duration <= 0
+    )
+      return true;
     const targetTime = clamp(currentTime.value, 0, element.duration);
     if (!force) {
-      if (Math.abs(element.currentTime - targetTime) < DRIFT_CORRECTION_THRESHOLD_SECONDS) return true;
+      if (Math.abs(element.currentTime - targetTime) < DRIFT_CORRECTION_THRESHOLD_SECONDS)
+        return true;
       if (element.readyState < HAVE_FUTURE_DATA) return true;
       const now = Date.now();
       if (now - (lastCorrection.get(control.id) ?? 0) < DRIFT_CORRECTION_INTERVAL_MS) return true;
@@ -90,7 +97,7 @@ export function createSynchronizedPlayback() {
       muted: false,
       solo: false,
       volume: 0.8,
-      pan: 0
+      pan: 0,
     }));
     currentTime.value = 0;
     duration.value = 0;
@@ -120,7 +127,8 @@ export function createSynchronizedPlayback() {
       control.available = true;
       applyTrackControls();
       alignAvailableTracks(undefined, true);
-      error.value = "A track became available during playback. Playback was paused to keep the stems aligned.";
+      error.value =
+        "A track became available during playback. Playback was paused to keep the stems aligned.";
       return;
     }
 
@@ -175,10 +183,13 @@ export function createSynchronizedPlayback() {
     if (duration.value > 0 && currentTime.value >= duration.value) seek(0);
     if (!alignAvailableTracks()) return false;
     const results = await Promise.allSettled(activeElements.map((element) => element.play()));
-    const failure = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+    const failure = results.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected"
+    );
     if (failure) {
       pause();
-      const reason = failure.reason instanceof Error ? failure.reason.message : String(failure.reason ?? "");
+      const reason =
+        failure.reason instanceof Error ? failure.reason.message : String(failure.reason ?? "");
       error.value = reason
         ? `Synchronized playback could not start: ${reason}`
         : "Synchronized playback could not start. Check media access and try again.";
@@ -193,7 +204,8 @@ export function createSynchronizedPlayback() {
     const clockTrackId = controls.value.find((control) => control.available)?.id;
     const clock = clockTrackId ? elements.get(clockTrackId) : undefined;
     if (clock && Number.isFinite(clock.currentTime) && clock.currentTime >= 0) {
-      currentTime.value = duration.value > 0 ? clamp(clock.currentTime, 0, duration.value) : clock.currentTime;
+      currentTime.value =
+        duration.value > 0 ? clamp(clock.currentTime, 0, duration.value) : clock.currentTime;
     }
     for (const element of elements.values()) element.pause();
     isPlaying.value = false;
@@ -203,7 +215,7 @@ export function createSynchronizedPlayback() {
     if (controls.value.some((control) => control.id === trackId)) return;
     controls.value = [
       ...controls.value,
-      { id: trackId, available: false, muted: false, solo: false, volume: 0.8, pan: 0 }
+      { id: trackId, available: false, muted: false, solo: false, volume: 0.8, pan: 0 },
     ];
     applyTrackControls();
   }
@@ -272,6 +284,6 @@ export function createSynchronizedPlayback() {
     toggleSolo,
     setVolume,
     setPan,
-    setMasterVolume
+    setMasterVolume,
   };
 }

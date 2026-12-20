@@ -1,5 +1,6 @@
 <script setup lang="ts">
-type Status = "idle" | "queued" | "running" | "succeeded" | "failed" | "draft" | "processing" | "ready";
+type Status =
+  "idle" | "queued" | "running" | "succeeded" | "failed" | "draft" | "processing" | "ready";
 
 const props = withDefaults(
   defineProps<{
@@ -7,7 +8,7 @@ const props = withDefaults(
     label?: string;
   }>(),
   {
-    label: undefined
+    label: undefined,
   }
 );
 
@@ -19,7 +20,7 @@ const statusLabels: Record<Status, string> = {
   failed: "Failed",
   draft: "Draft",
   processing: "Processing",
-  ready: "Ready"
+  ready: "Ready",
 };
 
 const statusClasses: Record<Status, string> = {
@@ -30,7 +31,7 @@ const statusClasses: Record<Status, string> = {
   failed: "border-rose-300/30 bg-rose-300/10 text-rose-200",
   draft: "border-line bg-panel-raised text-muted",
   processing: "border-sky-300/30 bg-sky-300/10 text-sky-200",
-  ready: "border-emerald-300/30 bg-emerald-300/10 text-emerald-200"
+  ready: "border-emerald-300/30 bg-emerald-300/10 text-emerald-200",
 };
 </script>
 

@@ -7,11 +7,11 @@ const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
   release: vi.fn(),
   sendMail: vi.fn(),
-  verifySync: vi.fn()
+  verifySync: vi.fn(),
 }));
 
 vi.mock("../../db/pool.js", () => ({
-  pool: { query: mocks.query, connect: mocks.connect }
+  pool: { query: mocks.query, connect: mocks.connect },
 }));
 
 vi.mock("../../config.js", () => ({
@@ -23,25 +23,25 @@ vi.mock("../../config.js", () => ({
     ACCESS_TOKEN_TTL_MINUTES: 15,
     EMAIL_VERIFICATION_TTL_HOURS: 24,
     PASSWORD_RESET_TTL_MINUTES: 60,
-    APP_NAME: "Stem VS Studio"
-  })
+    APP_NAME: "Stem VS Studio",
+  }),
 }));
 
 vi.mock("../../lib/password.js", () => ({
   hashPassword: async (password: string) => `hash:${password}`,
-  verifyPassword: async (hash: string, password: string) => hash === `hash:${password}`
+  verifyPassword: async (hash: string, password: string) => hash === `hash:${password}`,
 }));
 
 vi.mock("../../lib/mailer.js", () => ({
   sendMail: mocks.sendMail,
   buildVerificationEmail: ({ token }: { token: string }) => ({ subject: "verify", token }),
-  buildPasswordResetEmail: ({ token }: { token: string }) => ({ subject: "reset", token })
+  buildPasswordResetEmail: ({ token }: { token: string }) => ({ subject: "reset", token }),
 }));
 
 vi.mock("otplib", () => ({
   generateSecret: () => "TOTP_SECRET",
   generateURI: () => "otpauth://totp/Stem%20VS%20Studio:user@example.com",
-  verifySync: mocks.verifySync
+  verifySync: mocks.verifySync,
 }));
 
 import {
@@ -56,7 +56,7 @@ import {
   register,
   resetPassword,
   setupTotp,
-  verifyEmail
+  verifyEmail,
 } from "./auth.service.js";
 
 const userId = "00000000-0000-4000-8000-000000000001";
@@ -68,7 +68,7 @@ const dbUser = {
   email: "user@example.com",
   password_hash: "hash:correct-password",
   email_verified_at: new Date("2026-01-01T00:00:00Z"),
-  is_active: true
+  is_active: true,
 };
 
 function client() {
@@ -89,9 +89,11 @@ describe("register", () => {
   it("returns a generic message and audits when the email already exists", async () => {
     mocks.query.mockResolvedValueOnce({ rows: [dbUser] }).mockResolvedValueOnce({ rows: [] });
 
-    await expect(register({ email: dbUser.email, password: "Password123!" }, meta)).resolves.toEqual({
+    await expect(
+      register({ email: dbUser.email, password: "Password123!" }, meta)
+    ).resolves.toEqual({
       ok: true,
-      message: "If the email is valid, a verification link will be sent."
+      message: "If the email is valid, a verification link will be sent.",
     });
     expect(mocks.query).toHaveBeenLastCalledWith(
       expect.stringContaining("INSERT INTO audit_logs"),
@@ -107,13 +109,14 @@ describe("register", () => {
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] });
 
-    await expect(register({ email: dbUser.email, password: "Password123!" }, meta)).resolves.toMatchObject({ ok: true });
+    await expect(
+      register({ email: dbUser.email, password: "Password123!" }, meta)
+    ).resolves.toMatchObject({ ok: true });
 
-    expect(mocks.query).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining("INSERT INTO users"),
-      [dbUser.email, "hash:Password123!"]
-    );
+    expect(mocks.query).toHaveBeenNthCalledWith(2, expect.stringContaining("INSERT INTO users"), [
+      dbUser.email,
+      "hash:Password123!",
+    ]);
     const tokenInsert = mocks.query.mock.calls[2];
     expect(tokenInsert[0]).toContain("INSERT INTO email_verification_tokens");
     expect(tokenInsert[1][1]).toMatch(/^[a-f0-9]{64}$/);
@@ -124,23 +127,36 @@ describe("register", () => {
 describe("verifyEmail", () => {
   it("rejects unknown, used or expired tokens", async () => {
     mocks.query.mockResolvedValueOnce({ rows: [] });
-    await expect(verifyEmail("token", meta)).rejects.toMatchObject({ status: 400, code: "invalid_or_expired_token" });
+    await expect(verifyEmail("token", meta)).rejects.toMatchObject({
+      status: 400,
+      code: "invalid_or_expired_token",
+    });
 
     mocks.query.mockResolvedValueOnce({
-      rows: [{ id: "t1", user_id: userId, expires_at: new Date(Date.now() + 1000), used_at: new Date() }]
+      rows: [
+        { id: "t1", user_id: userId, expires_at: new Date(Date.now() + 1000), used_at: new Date() },
+      ],
     });
-    await expect(verifyEmail("token", meta)).rejects.toMatchObject({ status: 400, code: "invalid_or_expired_token" });
+    await expect(verifyEmail("token", meta)).rejects.toMatchObject({
+      status: 400,
+      code: "invalid_or_expired_token",
+    });
 
     mocks.query.mockResolvedValueOnce({
-      rows: [{ id: "t1", user_id: userId, expires_at: new Date(Date.now() - 1000), used_at: null }]
+      rows: [{ id: "t1", user_id: userId, expires_at: new Date(Date.now() - 1000), used_at: null }],
     });
-    await expect(verifyEmail("token", meta)).rejects.toMatchObject({ status: 400, code: "invalid_or_expired_token" });
+    await expect(verifyEmail("token", meta)).rejects.toMatchObject({
+      status: 400,
+      code: "invalid_or_expired_token",
+    });
   });
 
   it("marks the token used and the email verified in one transaction", async () => {
     mocks.query
       .mockResolvedValueOnce({
-        rows: [{ id: "t1", user_id: userId, expires_at: new Date(Date.now() + 1000), used_at: null }]
+        rows: [
+          { id: "t1", user_id: userId, expires_at: new Date(Date.now() + 1000), used_at: null },
+        ],
       })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
@@ -152,7 +168,9 @@ describe("verifyEmail", () => {
 
     expect(mocks.query).toHaveBeenCalledWith("BEGIN");
     expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("SET used_at=NOW()"), ["t1"]);
-    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("email_verified_at"), [userId]);
+    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("email_verified_at"), [
+      userId,
+    ]);
     expect(mocks.query).toHaveBeenCalledWith("COMMIT");
     expect(mocks.release).toHaveBeenCalled();
   });
@@ -163,13 +181,13 @@ describe("login", () => {
     mocks.query.mockResolvedValueOnce({ rows: [] });
     await expect(login({ email: "x@example.com", password: "p" }, meta)).rejects.toMatchObject({
       status: 401,
-      code: "invalid_credentials"
+      code: "invalid_credentials",
     });
 
     mocks.query.mockResolvedValueOnce({ rows: [{ ...dbUser, is_active: false }] });
     await expect(login({ email: dbUser.email, password: "p" }, meta)).rejects.toMatchObject({
       status: 401,
-      code: "invalid_credentials"
+      code: "invalid_credentials",
     });
   });
 
@@ -178,30 +196,48 @@ describe("login", () => {
 
     await expect(login({ email: dbUser.email, password: "wrong" }, meta)).rejects.toMatchObject({
       status: 401,
-      code: "invalid_credentials"
+      code: "invalid_credentials",
     });
     expect(mocks.query).toHaveBeenLastCalledWith(
       expect.stringContaining("INSERT INTO audit_logs"),
-      [userId, "auth.login.failed", "user", userId, expect.stringContaining("bad_password"), expect.any(String)]
+      [
+        userId,
+        "auth.login.failed",
+        "user",
+        userId,
+        expect.stringContaining("bad_password"),
+        expect.any(String),
+      ]
     );
   });
 
   it("requires email verification", async () => {
     mocks.query.mockResolvedValueOnce({ rows: [{ ...dbUser, email_verified_at: null }] });
 
-    await expect(login({ email: dbUser.email, password: "correct-password" }, meta)).rejects.toMatchObject({
+    await expect(
+      login({ email: dbUser.email, password: "correct-password" }, meta)
+    ).rejects.toMatchObject({
       status: 403,
-      code: "email_not_verified"
+      code: "email_not_verified",
     });
   });
 
   it("returns requiresTwoFactor when TOTP is enabled and no code is provided", async () => {
-    mocks.query
-      .mockResolvedValueOnce({ rows: [dbUser] })
-      .mockResolvedValueOnce({ rows: [{ id: "m1", secret_encrypted: totpSecretEncrypted, is_enabled: true, confirmed_at: new Date() }] });
+    mocks.query.mockResolvedValueOnce({ rows: [dbUser] }).mockResolvedValueOnce({
+      rows: [
+        {
+          id: "m1",
+          secret_encrypted: totpSecretEncrypted,
+          is_enabled: true,
+          confirmed_at: new Date(),
+        },
+      ],
+    });
 
-    await expect(login({ email: dbUser.email, password: "correct-password" }, meta)).resolves.toEqual({
-      requiresTwoFactor: true
+    await expect(
+      login({ email: dbUser.email, password: "correct-password" }, meta)
+    ).resolves.toEqual({
+      requiresTwoFactor: true,
     });
   });
 
@@ -209,7 +245,16 @@ describe("login", () => {
     mocks.verifySync.mockReturnValueOnce({ valid: false });
     mocks.query
       .mockResolvedValueOnce({ rows: [dbUser] })
-      .mockResolvedValueOnce({ rows: [{ id: "m1", secret_encrypted: totpSecretEncrypted, is_enabled: true, confirmed_at: new Date() }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "m1",
+            secret_encrypted: totpSecretEncrypted,
+            is_enabled: true,
+            confirmed_at: new Date(),
+          },
+        ],
+      })
       .mockResolvedValueOnce({ rows: [] });
 
     await expect(
@@ -226,17 +271,37 @@ describe("login", () => {
 
     const result = await login({ email: dbUser.email, password: "correct-password" }, meta);
 
-    expect(result).toMatchObject({ accessToken: expect.any(String), refreshToken: expect.any(String) });
+    expect(result).toMatchObject({
+      accessToken: expect.any(String),
+      refreshToken: expect.any(String),
+    });
     expect(mocks.query).toHaveBeenCalledWith(
       expect.stringContaining("INSERT INTO refresh_tokens"),
-      [expect.any(String), userId, expect.any(String), expect.stringMatching(/^[a-f0-9]{64}$/), expect.any(Date), "vitest", expect.any(String)]
+      [
+        expect.any(String),
+        userId,
+        expect.any(String),
+        expect.stringMatching(/^[a-f0-9]{64}$/),
+        expect.any(Date),
+        "vitest",
+        expect.any(String),
+      ]
     );
   });
 
   it("accepts a valid TOTP code", async () => {
     mocks.query
       .mockResolvedValueOnce({ rows: [dbUser] })
-      .mockResolvedValueOnce({ rows: [{ id: "m1", secret_encrypted: totpSecretEncrypted, is_enabled: true, confirmed_at: new Date() }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "m1",
+            secret_encrypted: totpSecretEncrypted,
+            is_enabled: true,
+            confirmed_at: new Date(),
+          },
+        ],
+      })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] });
 
@@ -248,7 +313,16 @@ describe("login", () => {
   it("accepts a single-use recovery code and rejects a reused one", async () => {
     mocks.query
       .mockResolvedValueOnce({ rows: [dbUser] })
-      .mockResolvedValueOnce({ rows: [{ id: "m1", secret_encrypted: totpSecretEncrypted, is_enabled: true, confirmed_at: new Date() }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "m1",
+            secret_encrypted: totpSecretEncrypted,
+            is_enabled: true,
+            confirmed_at: new Date(),
+          },
+        ],
+      })
       .mockResolvedValueOnce({ rows: [{ id: "rc1" }] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] });
@@ -263,7 +337,16 @@ describe("login", () => {
 
     mocks.query
       .mockResolvedValueOnce({ rows: [dbUser] })
-      .mockResolvedValueOnce({ rows: [{ id: "m1", secret_encrypted: totpSecretEncrypted, is_enabled: true, confirmed_at: new Date() }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "m1",
+            secret_encrypted: totpSecretEncrypted,
+            is_enabled: true,
+            confirmed_at: new Date(),
+          },
+        ],
+      })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] });
 
@@ -277,7 +360,7 @@ describe("refresh", () => {
   it("rejects a malformed token without touching the database", async () => {
     await expect(refresh("not-a-jwt", meta)).rejects.toMatchObject({
       status: 401,
-      code: "invalid_refresh_token"
+      code: "invalid_refresh_token",
     });
     expect(mocks.query).not.toHaveBeenCalled();
   });
@@ -292,15 +375,15 @@ describe("refresh", () => {
             user_id: userId,
             token_family_id: "family-1",
             revoked_at: new Date(),
-            expires_at: new Date(Date.now() + 1000)
-          }
-        ]
+            expires_at: new Date(Date.now() + 1000),
+          },
+        ],
       })
       .mockResolvedValueOnce({ rows: [] });
 
     await expect(refresh(token, meta)).rejects.toMatchObject({
       status: 401,
-      code: "invalid_refresh_token"
+      code: "invalid_refresh_token",
     });
     expect(mocks.query).toHaveBeenLastCalledWith(
       expect.stringContaining("SET revoked_at=NOW() WHERE token_family_id=$1"),
@@ -318,9 +401,9 @@ describe("refresh", () => {
             user_id: userId,
             token_family_id: "family-1",
             revoked_at: null,
-            expires_at: new Date(Date.now() + 1000)
-          }
-        ]
+            expires_at: new Date(Date.now() + 1000),
+          },
+        ],
       })
       .mockResolvedValueOnce({ rows: [dbUser] })
       .mockResolvedValueOnce({ rows: [] })
@@ -350,9 +433,9 @@ describe("refresh", () => {
             user_id: userId,
             token_family_id: "family-1",
             revoked_at: null,
-            expires_at: new Date(Date.now() + 1000)
-          }
-        ]
+            expires_at: new Date(Date.now() + 1000),
+          },
+        ],
       })
       .mockResolvedValueOnce({ rows: [dbUser] })
       .mockResolvedValueOnce({ rows: [] })
@@ -372,7 +455,9 @@ describe("logout", () => {
   });
 
   it("revokes the presented token and audits it", async () => {
-    mocks.query.mockResolvedValueOnce({ rows: [{ id: "token-1", user_id: userId }] }).mockResolvedValueOnce({ rows: [] });
+    mocks.query
+      .mockResolvedValueOnce({ rows: [{ id: "token-1", user_id: userId }] })
+      .mockResolvedValueOnce({ rows: [] });
 
     await expect(logout("token", meta)).resolves.toEqual({ ok: true });
     expect(mocks.query).toHaveBeenCalledWith(
@@ -395,7 +480,10 @@ describe("forgotPassword / resetPassword", () => {
   });
 
   it("stores a hashed reset token and sends the email", async () => {
-    mocks.query.mockResolvedValueOnce({ rows: [dbUser] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] });
+    mocks.query
+      .mockResolvedValueOnce({ rows: [dbUser] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
 
     await expect(forgotPassword(dbUser.email, meta)).resolves.toMatchObject({ ok: true });
     expect(mocks.sendMail).toHaveBeenCalledWith({ subject: "reset", token: expect.any(String) });
@@ -410,14 +498,16 @@ describe("forgotPassword / resetPassword", () => {
 
     await expect(resetPassword("token", "NewPassword123!", meta)).rejects.toMatchObject({
       status: 400,
-      code: "invalid_or_expired_token"
+      code: "invalid_or_expired_token",
     });
   });
 
   it("updates the password, revokes sessions and audits in a transaction", async () => {
     mocks.query
       .mockResolvedValueOnce({
-        rows: [{ id: "r1", user_id: userId, expires_at: new Date(Date.now() + 1000), used_at: null }]
+        rows: [
+          { id: "r1", user_id: userId, expires_at: new Date(Date.now() + 1000), used_at: null },
+        ],
       })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [{ id: "r1" }] })
@@ -427,10 +517,10 @@ describe("forgotPassword / resetPassword", () => {
       .mockResolvedValueOnce({ rows: [] });
 
     await expect(resetPassword("token", "NewPassword123!", meta)).resolves.toEqual({ ok: true });
-    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("UPDATE users SET password_hash"), [
-      "hash:NewPassword123!",
-      userId
-    ]);
+    expect(mocks.query).toHaveBeenCalledWith(
+      expect.stringContaining("UPDATE users SET password_hash"),
+      ["hash:NewPassword123!", userId]
+    );
     expect(mocks.query).toHaveBeenCalledWith(
       expect.stringContaining("UPDATE refresh_tokens SET revoked_at=NOW() WHERE user_id=$1"),
       [userId]
@@ -442,12 +532,19 @@ describe("forgotPassword / resetPassword", () => {
 describe("TOTP lifecycle", () => {
   it("refuses setup when TOTP is already enabled", async () => {
     mocks.query.mockResolvedValueOnce({
-      rows: [{ id: "m1", secret_encrypted: totpSecretEncrypted, is_enabled: true, confirmed_at: new Date() }]
+      rows: [
+        {
+          id: "m1",
+          secret_encrypted: totpSecretEncrypted,
+          is_enabled: true,
+          confirmed_at: new Date(),
+        },
+      ],
     });
 
     await expect(setupTotp(userId, meta)).rejects.toMatchObject({
       status: 409,
-      code: "two_factor_already_enabled"
+      code: "two_factor_already_enabled",
     });
   });
 
@@ -461,12 +558,12 @@ describe("TOTP lifecycle", () => {
 
     await expect(setupTotp(userId, meta)).resolves.toEqual({
       secret: "TOTP_SECRET",
-      otpauthUrl: expect.stringContaining("otpauth://")
+      otpauthUrl: expect.stringContaining("otpauth://"),
     });
-    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("ON CONFLICT (user_id, type)"), [
-      userId,
-      expect.not.stringContaining("TOTP_SECRET")
-    ]);
+    expect(mocks.query).toHaveBeenCalledWith(
+      expect.stringContaining("ON CONFLICT (user_id, type)"),
+      [userId, expect.not.stringContaining("TOTP_SECRET")]
+    );
   });
 
   it("requires a pending setup before confirming", async () => {
@@ -474,19 +571,21 @@ describe("TOTP lifecycle", () => {
 
     await expect(confirmTotp(userId, "123456", meta)).rejects.toMatchObject({
       status: 400,
-      code: "invalid_two_factor_setup"
+      code: "invalid_two_factor_setup",
     });
   });
 
   it("rejects an invalid confirmation code", async () => {
     mocks.verifySync.mockReturnValueOnce({ valid: false });
     mocks.query.mockResolvedValueOnce({
-      rows: [{ id: "m1", secret_encrypted: totpSecretEncrypted, is_enabled: false, confirmed_at: null }]
+      rows: [
+        { id: "m1", secret_encrypted: totpSecretEncrypted, is_enabled: false, confirmed_at: null },
+      ],
     });
 
     await expect(confirmTotp(userId, "000000", meta)).rejects.toMatchObject({
       status: 401,
-      code: "invalid_two_factor_code"
+      code: "invalid_two_factor_code",
     });
   });
 
@@ -495,7 +594,9 @@ describe("TOTP lifecycle", () => {
     const { loadEnv } = await import("../../config.js");
     const encrypted = encryptSecret("TOTP_SECRET", loadEnv().TOTP_ENCRYPTION_SECRET);
     mocks.query
-      .mockResolvedValueOnce({ rows: [{ id: "m1", secret_encrypted: encrypted, is_enabled: false, confirmed_at: null }] })
+      .mockResolvedValueOnce({
+        rows: [{ id: "m1", secret_encrypted: encrypted, is_enabled: false, confirmed_at: null }],
+      })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
@@ -526,13 +627,22 @@ describe("TOTP lifecycle", () => {
 
     await expect(disableTotp(userId, "123456", meta)).rejects.toMatchObject({
       status: 400,
-      code: "two_factor_not_enabled"
+      code: "two_factor_not_enabled",
     });
   });
 
   it("disables TOTP after validating the code and clears recovery codes", async () => {
     mocks.query
-      .mockResolvedValueOnce({ rows: [{ id: "m1", secret_encrypted: totpSecretEncrypted, is_enabled: true, confirmed_at: new Date() }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "m1",
+            secret_encrypted: totpSecretEncrypted,
+            is_enabled: true,
+            confirmed_at: new Date(),
+          },
+        ],
+      })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
@@ -540,7 +650,10 @@ describe("TOTP lifecycle", () => {
       .mockResolvedValueOnce({ rows: [] });
 
     await expect(disableTotp(userId, "123456", meta)).resolves.toEqual({ enabled: false });
-    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("DELETE FROM two_factor_recovery_codes"), [userId]);
+    expect(mocks.query).toHaveBeenCalledWith(
+      expect.stringContaining("DELETE FROM two_factor_recovery_codes"),
+      [userId]
+    );
   });
 });
 
@@ -554,7 +667,14 @@ describe("getMe", () => {
   it("returns the profile flags", async () => {
     mocks.query
       .mockResolvedValueOnce({
-        rows: [{ id: userId, email: "user@example.com", email_verified_at: new Date(), created_at: new Date() }]
+        rows: [
+          {
+            id: userId,
+            email: "user@example.com",
+            email_verified_at: new Date(),
+            created_at: new Date(),
+          },
+        ],
       })
       .mockResolvedValueOnce({ rows: [{ is_enabled: true }] });
 
@@ -562,7 +682,7 @@ describe("getMe", () => {
       id: userId,
       email: "user@example.com",
       emailVerified: true,
-      twoFactorEnabled: true
+      twoFactorEnabled: true,
     });
   });
 });

@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   getMe: vi.fn(),
   setupTotp: vi.fn(),
   confirmTotp: vi.fn(),
-  disableTotp: vi.fn()
+  disableTotp: vi.fn(),
 }));
 
 vi.mock("../../config.js", () => ({
@@ -23,13 +23,13 @@ vi.mock("../../config.js", () => ({
     JWT_ACCESS_SECRET: "test-access-secret-long-enough",
     JWT_REFRESH_SECRET: "test-refresh-secret-long-enough",
     ACCESS_TOKEN_TTL_MINUTES: 15,
-    REFRESH_TOKEN_TTL_DAYS: 30
-  })
+    REFRESH_TOKEN_TTL_DAYS: 30,
+  }),
 }));
 
 // Rate limiting is not part of this route contract test.
 vi.mock("express-rate-limit", () => ({
-  default: () => (_req: unknown, _res: unknown, next: () => void) => next()
+  default: () => (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 
 vi.mock("./auth.service.js", () => ({
@@ -52,7 +52,7 @@ vi.mock("./auth.service.js", () => ({
   getMe: mocks.getMe,
   setupTotp: mocks.setupTotp,
   confirmTotp: mocks.confirmTotp,
-  disableTotp: mocks.disableTotp
+  disableTotp: mocks.disableTotp,
 }));
 
 import { authRouter } from "./auth.routes.js";
@@ -84,7 +84,10 @@ beforeEach(() => {
 
 describe("POST /api/auth/register", () => {
   it("returns 201 with the generic message", async () => {
-    mocks.register.mockResolvedValue({ ok: true, message: "If the email is valid, a verification link will be sent." });
+    mocks.register.mockResolvedValue({
+      ok: true,
+      message: "If the email is valid, a verification link will be sent.",
+    });
 
     const res = await request(app)
       .post("/api/auth/register")
@@ -99,7 +102,9 @@ describe("POST /api/auth/register", () => {
   });
 
   it("returns 400 for an invalid body", async () => {
-    const res = await request(app).post("/api/auth/register").send({ email: "nope", password: "short" });
+    const res = await request(app)
+      .post("/api/auth/register")
+      .send({ email: "nope", password: "short" });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBe("validation_error");
@@ -112,7 +117,7 @@ describe("POST /api/auth/login", () => {
     mocks.login.mockResolvedValue({
       accessToken: "access",
       refreshToken: "refresh",
-      user: { id: userId, email: "user@example.com" }
+      user: { id: userId, email: "user@example.com" },
     });
 
     const res = await request(app)
@@ -120,7 +125,10 @@ describe("POST /api/auth/login", () => {
       .send({ email: "user@example.com", password: "Password123!" });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ accessToken: "access", user: { id: userId, email: "user@example.com" } });
+    expect(res.body).toEqual({
+      accessToken: "access",
+      user: { id: userId, email: "user@example.com" },
+    });
     expect(res.headers["set-cookie"]?.[0]).toContain("refresh_token=refresh");
     expect(res.headers["set-cookie"]?.[0]).toContain("HttpOnly");
     expect(res.headers["set-cookie"]?.[0]).toContain("SameSite=Lax");
@@ -140,14 +148,19 @@ describe("POST /api/auth/login", () => {
 
   it("maps AuthError to its status and code", async () => {
     const { AuthError } = await import("./auth.service.js");
-    mocks.login.mockRejectedValue(new AuthError(401, "invalid_credentials", "Invalid email or password."));
+    mocks.login.mockRejectedValue(
+      new AuthError(401, "invalid_credentials", "Invalid email or password.")
+    );
 
     const res = await request(app)
       .post("/api/auth/login")
       .send({ email: "user@example.com", password: "Password123!" });
 
     expect(res.status).toBe(401);
-    expect(res.body).toEqual({ error: "invalid_credentials", message: "Invalid email or password." });
+    expect(res.body).toEqual({
+      error: "invalid_credentials",
+      message: "Invalid email or password.",
+    });
   });
 });
 
@@ -164,7 +177,7 @@ describe("POST /api/auth/refresh", () => {
     mocks.refresh.mockResolvedValue({
       accessToken: "new-access",
       refreshToken: "new-refresh",
-      user: { id: userId, email: "user@example.com" }
+      user: { id: userId, email: "user@example.com" },
     });
 
     const res = await request(app)
@@ -173,7 +186,10 @@ describe("POST /api/auth/refresh", () => {
 
     expect(res.status).toBe(200);
     expect(mocks.refresh).toHaveBeenCalledWith("old-refresh", expect.any(Object));
-    expect(res.body).toEqual({ accessToken: "new-access", user: { id: userId, email: "user@example.com" } });
+    expect(res.body).toEqual({
+      accessToken: "new-access",
+      user: { id: userId, email: "user@example.com" },
+    });
     expect(res.headers["set-cookie"]?.[0]).toContain("refresh_token=new-refresh");
   });
 });
@@ -195,9 +211,14 @@ describe("POST /api/auth/logout", () => {
 
 describe("password recovery routes", () => {
   it("POST /forgot-password validates the email and calls the service", async () => {
-    mocks.forgotPassword.mockResolvedValue({ ok: true, message: "If the email exists, a reset link will be sent." });
+    mocks.forgotPassword.mockResolvedValue({
+      ok: true,
+      message: "If the email exists, a reset link will be sent.",
+    });
 
-    const res = await request(app).post("/api/auth/forgot-password").send({ email: "user@example.com" });
+    const res = await request(app)
+      .post("/api/auth/forgot-password")
+      .send({ email: "user@example.com" });
 
     expect(res.status).toBe(200);
     expect(mocks.forgotPassword).toHaveBeenCalledWith("user@example.com", expect.any(Object));
@@ -219,7 +240,11 @@ describe("password recovery routes", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers["set-cookie"]?.[0]).toContain("refresh_token=;");
-    expect(mocks.resetPassword).toHaveBeenCalledWith("a".repeat(20), "NewPassword123!", expect.any(Object));
+    expect(mocks.resetPassword).toHaveBeenCalledWith(
+      "a".repeat(20),
+      "NewPassword123!",
+      expect.any(Object)
+    );
   });
 });
 
@@ -227,7 +252,9 @@ describe("POST /api/auth/verify-email", () => {
   it("verifies the token", async () => {
     mocks.verifyEmail.mockResolvedValue({ ok: true });
 
-    const res = await request(app).post("/api/auth/verify-email").send({ token: "a".repeat(32) });
+    const res = await request(app)
+      .post("/api/auth/verify-email")
+      .send({ token: "a".repeat(32) });
 
     expect(res.status).toBe(200);
     expect(mocks.verifyEmail).toHaveBeenCalledWith("a".repeat(32), expect.any(Object));
@@ -243,12 +270,20 @@ describe("GET /api/auth/me", () => {
   });
 
   it("returns the current user profile", async () => {
-    mocks.getMe.mockResolvedValue({ id: userId, email: "user@example.com", twoFactorEnabled: false });
+    mocks.getMe.mockResolvedValue({
+      id: userId,
+      email: "user@example.com",
+      twoFactorEnabled: false,
+    });
 
-    const res = await request(app).get("/api/auth/me").set("Authorization", `Bearer ${accessToken}`);
+    const res = await request(app)
+      .get("/api/auth/me")
+      .set("Authorization", `Bearer ${accessToken}`);
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ user: { id: userId, email: "user@example.com", twoFactorEnabled: false } });
+    expect(res.body).toEqual({
+      user: { id: userId, email: "user@example.com", twoFactorEnabled: false },
+    });
     expect(mocks.getMe).toHaveBeenCalledWith(userId);
   });
 });
@@ -256,7 +291,9 @@ describe("GET /api/auth/me", () => {
 describe("two-factor routes", () => {
   it("require authentication", async () => {
     for (const path of ["setup", "confirm", "disable"]) {
-      const res = await request(app).post(`/api/auth/two-factor/totp/${path}`).send({ code: "123456" });
+      const res = await request(app)
+        .post(`/api/auth/two-factor/totp/${path}`)
+        .send({ code: "123456" });
       expect(res.status).toBe(401);
     }
   });

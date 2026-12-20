@@ -1,4 +1,7 @@
-const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000").replace(
+  /\/+$/,
+  ""
+);
 
 type ApiErrorPayload = {
   error?: unknown;
@@ -64,11 +67,15 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       headers,
       credentials: "include",
       signal: options.signal,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body)
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   } catch {
     reportApiFailure(method, path, 0);
-    throw new ApiError(0, "network_error", "Unable to reach the API. Check your connection and try again.");
+    throw new ApiError(
+      0,
+      "network_error",
+      "Unable to reach the API. Check your connection and try again."
+    );
   }
 
   const responseText = await response.text();
@@ -76,14 +83,20 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   try {
     payload = responseText ? JSON.parse(responseText) : undefined;
   } catch {
-    throw new ApiError(response.status, "invalid_response", "The API returned an invalid response.");
+    throw new ApiError(
+      response.status,
+      "invalid_response",
+      "The API returned an invalid response."
+    );
   }
 
   if (!response.ok) {
     reportApiFailure(method, path, response.status);
     const errorPayload = payload && typeof payload === "object" ? (payload as ApiErrorPayload) : {};
     const code = typeof errorPayload.error === "string" ? errorPayload.error : "request_failed";
-    const firstIssue = errorPayload.issues?.find((issue) => typeof issue.message === "string")?.message;
+    const firstIssue = errorPayload.issues?.find(
+      (issue) => typeof issue.message === "string"
+    )?.message;
     const message =
       typeof errorPayload.message === "string"
         ? errorPayload.message

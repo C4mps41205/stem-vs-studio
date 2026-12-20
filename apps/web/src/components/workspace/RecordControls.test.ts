@@ -6,12 +6,12 @@ import type { RecordingState } from "../../services/recording-session";
 
 const devices = [
   { deviceId: "mic-1", label: "USB Mic" },
-  { deviceId: "mic-2", label: "Built-in Mic" }
+  { deviceId: "mic-2", label: "Built-in Mic" },
 ];
 
 function mountControls(state: RecordingState, deviceId = "") {
   return mount(RecordControls, {
-    props: { devices, deviceId, state, beatsPerBar: 4 }
+    props: { devices, deviceId, state, beatsPerBar: 4 },
   });
 }
 
@@ -45,7 +45,7 @@ describe("record controls", () => {
     const wrapper = mountControls({
       phase: "recording",
       level: { rms: 0.25, peak: 0.5, clipping: false },
-      startOffsetMs: 0
+      startOffsetMs: 0,
     });
 
     expect(wrapper.text()).toContain("Recording…");

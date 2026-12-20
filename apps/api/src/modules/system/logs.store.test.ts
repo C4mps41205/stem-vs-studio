@@ -3,7 +3,7 @@ import {
   LOG_BUFFER_MAX_ENTRIES,
   LOG_MESSAGE_MAX_LENGTH,
   LogStore,
-  type LogEntry
+  type LogEntry,
 } from "./logs.store.js";
 
 let sequence = 0;
@@ -16,7 +16,7 @@ function makeEntry(overrides: Partial<LogEntry> = {}): LogEntry {
     level: "info",
     source: "api",
     message: `message ${sequence}`,
-    ...overrides
+    ...overrides,
   };
 }
 
@@ -63,7 +63,7 @@ describe("LogStore", () => {
 
     expect(store.query({ since: "2026-01-02T00:00:00.000Z" }).map((entry) => entry.id)).toEqual([
       third.id,
-      second.id
+      second.id,
     ]);
     expect(store.query({ since: "2026-01-04T00:00:00.000Z" })).toEqual([]);
   });
@@ -87,7 +87,7 @@ describe("LogStore", () => {
     expect(store.query().map((entry) => entry.id)).toEqual([
       entries[4].id,
       entries[3].id,
-      entries[2].id
+      entries[2].id,
     ]);
   });
 
@@ -100,7 +100,7 @@ describe("LogStore", () => {
     expect(store.query().map((entry) => entry.id)).toEqual([
       entries[7].id,
       entries[6].id,
-      entries[5].id
+      entries[5].id,
     ]);
   });
 
@@ -131,8 +131,8 @@ describe("LogStore", () => {
           Authorization: "a",
           api_key: "k",
           nested: { refreshToken: "r", keep: "k" },
-          safe: 1
-        }
+          safe: 1,
+        },
       })
     );
 

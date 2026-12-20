@@ -11,8 +11,8 @@ describe("playback transport", () => {
         currentTime: 10,
         duration: 120,
         error: "A track could not be loaded.",
-        canPlay: true
-      }
+        canPlay: true,
+      },
     });
 
     await wrapper.get('button[aria-label="Play playback"]').trigger("click");
@@ -28,10 +28,12 @@ describe("playback transport", () => {
 
   it("disables seeking until audio duration is known", () => {
     const wrapper = mount(PlaybackTransport, {
-      props: { isPlaying: false, currentTime: 0, duration: 0, error: "", canPlay: false }
+      props: { isPlaying: false, currentTime: 0, duration: 0, error: "", canPlay: false },
     });
 
-    expect(wrapper.get('input[aria-label="Seek through the song"]').attributes("disabled")).toBeDefined();
+    expect(
+      wrapper.get('input[aria-label="Seek through the song"]').attributes("disabled")
+    ).toBeDefined();
   });
 
   it("emits pitch changes and a reset from the key controls", async () => {
@@ -42,8 +44,8 @@ describe("playback transport", () => {
         duration: 120,
         error: "",
         canPlay: true,
-        keyLabel: "D (+2)"
-      }
+        keyLabel: "D (+2)",
+      },
     });
 
     await wrapper.get('button[aria-label="Lower pitch"]').trigger("click");
@@ -64,8 +66,8 @@ describe("playback transport", () => {
         duration: 120,
         error: "",
         canPlay: true,
-        pitchOffset: -12
-      }
+        pitchOffset: -12,
+      },
     });
 
     expect(wrapper.get('button[aria-label="Lower pitch"]').attributes("disabled")).toBeDefined();

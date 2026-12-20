@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { "Content-Type": "application/json" }
+    headers: { "Content-Type": "application/json" },
   });
 }
 
@@ -21,7 +21,7 @@ describe("auth session", () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse({
         accessToken: "access-token",
-        user: { id: "user-1", email: "listener@example.com" }
+        user: { id: "user-1", email: "listener@example.com" },
       })
     );
     vi.stubGlobal("fetch", fetchMock);
@@ -39,39 +39,53 @@ describe("auth session", () => {
   it("refreshes an expired access token and retries the authorized request", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse({
-        accessToken: "old-access-token",
-        user: { id: "user-1", email: "listener@example.com" }
-      }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          accessToken: "old-access-token",
+          user: { id: "user-1", email: "listener@example.com" },
+        })
+      )
       .mockResolvedValueOnce(jsonResponse({ error: "unauthorized" }, 401))
-      .mockResolvedValueOnce(jsonResponse({
-        accessToken: "new-access-token",
-        user: { id: "user-1", email: "listener@example.com" }
-      }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          accessToken: "new-access-token",
+          user: { id: "user-1", email: "listener@example.com" },
+        })
+      )
       .mockResolvedValueOnce(jsonResponse({ items: [] }));
     vi.stubGlobal("fetch", fetchMock);
     const { authenticatedRequest, login } = await import("./auth");
 
     await login({ email: "listener@example.com", password: "a-strong-password" });
-    await expect(authenticatedRequest<{ items: unknown[] }>("/api/projects")).resolves.toEqual({ items: [] });
+    await expect(authenticatedRequest<{ items: unknown[] }>("/api/projects")).resolves.toEqual({
+      items: [],
+    });
 
     expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("Authorization")).toBe("Bearer old-access-token");
+    expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("Authorization")).toBe(
+      "Bearer old-access-token"
+    );
     expect(fetchMock.mock.calls[2]?.[0]).toBe("http://localhost:3000/api/auth/refresh");
-    expect(new Headers(fetchMock.mock.calls[3]?.[1]?.headers).get("Authorization")).toBe("Bearer new-access-token");
+    expect(new Headers(fetchMock.mock.calls[3]?.[1]?.headers).get("Authorization")).toBe(
+      "Bearer new-access-token"
+    );
   });
 
   it("surfaces rejected credentials without creating a session", async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
-      jsonResponse({ error: "invalid_credentials", message: "Invalid email or password." }, 401)
-    );
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        jsonResponse({ error: "invalid_credentials", message: "Invalid email or password." }, 401)
+      );
     vi.stubGlobal("fetch", fetchMock);
     const { authState, login } = await import("./auth");
 
-    await expect(login({ email: "listener@example.com", password: "wrong-password" })).rejects.toMatchObject({
+    await expect(
+      login({ email: "listener@example.com", password: "wrong-password" })
+    ).rejects.toMatchObject({
       status: 401,
       code: "invalid_credentials",
-      message: "Invalid email or password."
+      message: "Invalid email or password.",
     });
     expect(authState.user).toBeNull();
   });
@@ -79,11 +93,15 @@ describe("auth session", () => {
   it("clears local credentials and reports a failed server logout", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse({
-        accessToken: "access-token",
-        user: { id: "user-1", email: "listener@example.com" }
-      }))
-      .mockResolvedValueOnce(jsonResponse({ error: "internal_error", message: "Logout unavailable." }, 500));
+      .mockResolvedValueOnce(
+        jsonResponse({
+          accessToken: "access-token",
+          user: { id: "user-1", email: "listener@example.com" },
+        })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ error: "internal_error", message: "Logout unavailable." }, 500)
+      );
     vi.stubGlobal("fetch", fetchMock);
     const { authState, login, logout } = await import("./auth");
     await login({ email: "listener@example.com", password: "a-strong-password" });

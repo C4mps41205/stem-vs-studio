@@ -7,7 +7,7 @@ import {
   MAX_COMPENSATION_SECONDS,
   type PitchShiftContext,
   type PitchSourceConnection,
-  type PitchWorkletNode
+  type PitchWorkletNode,
 } from "./pitch-shift";
 
 type FakeSource = PitchSourceConnection & { destination: unknown };
@@ -21,7 +21,7 @@ function createFakeSource(): FakeSource {
     },
     disconnect() {
       source.destination = null;
-    }
+    },
   };
   return source;
 }
@@ -46,13 +46,16 @@ function createFakeContext() {
     }),
     suspend: vi.fn(async () => {
       state.value = "suspended";
-    })
+    }),
   };
   return { context, destination, sources };
 }
 
 function createFakeWorklet() {
-  const worklet: PitchWorkletNode & { destination: unknown; metrics: { framesBuffered: number } | null } = {
+  const worklet: PitchWorkletNode & {
+    destination: unknown;
+    metrics: { framesBuffered: number } | null;
+  } = {
     destination: null,
     metrics: null,
     pitchSemitones: { value: 0 },
@@ -62,7 +65,7 @@ function createFakeWorklet() {
     },
     disconnect() {
       worklet.destination = null;
-    }
+    },
   };
   return worklet;
 }
@@ -176,7 +179,7 @@ describe("pitch shift controller", () => {
     const worklet = createFakeWorklet();
     const shifter = createPitchShift({
       createContext: () => context,
-      createWorklet: async () => worklet
+      createWorklet: async () => worklet,
     });
 
     await shifter.setSemitones(40);
@@ -193,7 +196,7 @@ describe("pitch shift controller", () => {
     worklet.metrics = { framesBuffered: 4410 };
     const shifter = createPitchShift({
       createContext: () => context,
-      createWorklet: async () => worklet
+      createWorklet: async () => worklet,
     });
     shifter.attach("source", audioElement());
 
@@ -212,7 +215,7 @@ describe("pitch shift controller", () => {
       createWorklet: async () => {
         throw new Error("worklet failed");
       },
-      onWorkletError
+      onWorkletError,
     });
     shifter.attach("source", audioElement());
 
@@ -253,7 +256,7 @@ describe("pitch shift controller", () => {
     const close = vi.fn(async () => undefined);
     const shifter = createPitchShift({
       createContext: () => ({ ...context, close }),
-      createWorklet
+      createWorklet,
     });
     shifter.attach("source", audioElement());
 

@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  query: vi.fn()
+  query: vi.fn(),
 }));
 
 vi.mock("../../db/pool.js", () => ({
-  pool: { query: mocks.query }
+  pool: { query: mocks.query },
 }));
 
 vi.mock("../../config.js", () => ({
@@ -15,8 +15,8 @@ vi.mock("../../config.js", () => ({
     S3_ENDPOINT: "http://localhost:9000",
     S3_FORCE_PATH_STYLE: true,
     S3_ACCESS_KEY_ID: "test",
-    S3_SECRET_ACCESS_KEY: "test"
-  })
+    S3_SECRET_ACCESS_KEY: "test",
+  }),
 }));
 
 vi.mock("../../lib/s3.js", () => ({
@@ -24,7 +24,7 @@ vi.mock("../../lib/s3.js", () => ({
   createUploadUrl: vi.fn(),
   getObjectBytes: vi.fn(),
   objectExists: vi.fn(),
-  ObjectSizeLimitError: class ObjectSizeLimitError extends Error {}
+  ObjectSizeLimitError: class ObjectSizeLimitError extends Error {},
 }));
 
 import { getLyrics, upsertLyrics } from "./lyrics.service.js";
@@ -43,13 +43,13 @@ describe("project lyrics", () => {
 
     await expect(getLyrics(otherUserId, projectId)).rejects.toMatchObject({
       status: 404,
-      code: "project_not_found"
+      code: "project_not_found",
     });
     expect(mocks.query).toHaveBeenCalledTimes(1);
-    expect(mocks.query).toHaveBeenCalledWith(
-      expect.stringContaining("id=$1 AND user_id=$2"),
-      [projectId, otherUserId]
-    );
+    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("id=$1 AND user_id=$2"), [
+      projectId,
+      otherUserId,
+    ]);
   });
 
   it("returns empty defaults when no lyrics exist", async () => {
@@ -61,42 +61,37 @@ describe("project lyrics", () => {
       content: "",
       language: null,
       source: "manual",
-      segments: []
+      segments: [],
     });
-    expect(mocks.query).toHaveBeenLastCalledWith(
-      expect.stringContaining("FROM project_lyrics"),
-      [projectId]
-    );
+    expect(mocks.query).toHaveBeenLastCalledWith(expect.stringContaining("FROM project_lyrics"), [
+      projectId,
+    ]);
   });
 
   it("returns stored lyrics and segments", async () => {
     const segments = [{ startMs: 0, endMs: 1000, text: "hello" }];
-    mocks.query
-      .mockResolvedValueOnce({ rows: [{ id: projectId }] })
-      .mockResolvedValueOnce({
-        rows: [{ content: "hello", language: "en", source: "ai", segments_json: segments }]
-      });
+    mocks.query.mockResolvedValueOnce({ rows: [{ id: projectId }] }).mockResolvedValueOnce({
+      rows: [{ content: "hello", language: "en", source: "ai", segments_json: segments }],
+    });
 
     await expect(getLyrics(userId, projectId)).resolves.toEqual({
       content: "hello",
       language: "en",
       source: "ai",
-      segments
+      segments,
     });
   });
 
   it("creates lyrics on first write and forces the manual source", async () => {
-    mocks.query
-      .mockResolvedValueOnce({ rows: [{ id: projectId }] })
-      .mockResolvedValueOnce({
-        rows: [{ content: "new lyrics", language: null, source: "manual", segments_json: null }]
-      });
+    mocks.query.mockResolvedValueOnce({ rows: [{ id: projectId }] }).mockResolvedValueOnce({
+      rows: [{ content: "new lyrics", language: null, source: "manual", segments_json: null }],
+    });
 
     await expect(upsertLyrics(userId, projectId, { content: "new lyrics" })).resolves.toEqual({
       content: "new lyrics",
       language: null,
       source: "manual",
-      segments: []
+      segments: [],
     });
 
     const [sql, params] = mocks.query.mock.calls[1];
@@ -107,11 +102,9 @@ describe("project lyrics", () => {
 
   it("updates existing lyrics through the same upsert", async () => {
     const segments = [{ startMs: 0, text: "la" }];
-    mocks.query
-      .mockResolvedValueOnce({ rows: [{ id: projectId }] })
-      .mockResolvedValueOnce({
-        rows: [{ content: "la", language: "fr", source: "manual", segments_json: segments }]
-      });
+    mocks.query.mockResolvedValueOnce({ rows: [{ id: projectId }] }).mockResolvedValueOnce({
+      rows: [{ content: "la", language: "fr", source: "manual", segments_json: segments }],
+    });
 
     await expect(
       upsertLyrics(userId, projectId, { content: "la", language: "fr", segments })
@@ -119,7 +112,7 @@ describe("project lyrics", () => {
       content: "la",
       language: "fr",
       source: "manual",
-      segments
+      segments,
     });
 
     const [, params] = mocks.query.mock.calls[1];
@@ -131,7 +124,7 @@ describe("project lyrics", () => {
 
     await expect(upsertLyrics(otherUserId, projectId, { content: "x" })).rejects.toMatchObject({
       status: 404,
-      code: "project_not_found"
+      code: "project_not_found",
     });
     expect(mocks.query).toHaveBeenCalledTimes(1);
   });

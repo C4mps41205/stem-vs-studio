@@ -11,7 +11,10 @@ defineProps<{
   <main class="grid min-h-screen place-items-center bg-canvas px-5 py-10 sm:px-8">
     <div class="w-full max-w-md">
       <RouterLink class="inline-flex items-center gap-3 text-primary no-underline" to="/login">
-        <span aria-hidden="true" class="flex size-10 items-center justify-center rounded-xl bg-accent font-bold text-canvas">
+        <span
+          aria-hidden="true"
+          class="flex size-10 items-center justify-center rounded-xl bg-accent font-bold text-canvas"
+        >
           SV
         </span>
         <span class="font-semibold tracking-tight">Stem VS Studio</span>
@@ -29,7 +32,9 @@ defineProps<{
         </div>
       </BaseCard>
 
-      <p class="mt-6 text-center text-xs text-muted">Your audio workspace, kept private to your account.</p>
+      <p class="mt-6 text-center text-xs text-muted">
+        Your audio workspace, kept private to your account.
+      </p>
     </div>
   </main>
 </template>

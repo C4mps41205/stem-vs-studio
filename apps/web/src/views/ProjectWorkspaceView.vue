@@ -16,35 +16,35 @@ import {
   compensateAudibleTime,
   createPitchShift,
   MAX_SEMITONES,
-  MIN_SEMITONES
+  MIN_SEMITONES,
 } from "../services/pitch-shift";
 import {
   getProjectDetails,
   updatePlaybackPreferences,
-  type ProjectDetails
+  type ProjectDetails,
 } from "../services/projects";
 import {
   getSeparationJob,
   listProjectSeparationJobs,
-  type SeparationJob
+  type SeparationJob,
 } from "../services/separation";
 import {
   countIn,
   createRecorder,
   listInputDevices,
   requestMicrophone,
-  type InputDevice
+  type InputDevice,
 } from "../services/recording";
 import { createRecordingSession, type RecordingState } from "../services/recording-session";
 import {
   deleteRecordedTrack,
   saveRecording,
-  updateRecordedTrack
+  updateRecordedTrack,
 } from "../services/recorded-tracks";
 import {
   createRecordedWorkspaceTrack,
   createWorkspaceTracks,
-  type WorkspaceTrack
+  type WorkspaceTrack,
 } from "../services/workspace";
 
 defineOptions({ name: "ProjectWorkspaceView" });
@@ -75,7 +75,7 @@ const pitchShift = createPitchShift({
   onWorkletReady: () => {
     pitchUnavailable.value = false;
     pitchNotice.value = "";
-  }
+  },
 });
 const objectUrls = new Map<string, string>();
 let metronomeTrackId: string | null = null;
@@ -85,7 +85,7 @@ let timelineResizeObserver: ResizeObserver | null = null;
 let persistenceTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSavedPreferences: { originalKey: string | null; pitchOffset: number } = {
   originalKey: null,
-  pitchOffset: 0
+  pitchOffset: 0,
 };
 
 const zoom = ref(1);
@@ -143,12 +143,19 @@ watch(snapEnabled, (value) => {
 });
 
 const isProcessing = computed(
-  () => currentJob.value?.status === "queued" || currentJob.value?.status === "running" || project.value?.status === "processing"
+  () =>
+    currentJob.value?.status === "queued" ||
+    currentJob.value?.status === "running" ||
+    project.value?.status === "processing"
 );
 const workspaceNotice = computed(() => {
-  if (isProcessing.value) return "Spleeter is processing this project. The original mix remains available.";
+  if (isProcessing.value)
+    return "Spleeter is processing this project. The original mix remains available.";
   if (currentJob.value?.status === "failed") {
-    return currentJob.value.errorMessage || "The latest separation failed. The original mix is still available.";
+    return (
+      currentJob.value.errorMessage ||
+      "The latest separation failed. The original mix is still available."
+    );
   }
   if (!workspaceTracks.value.some((track) => track.kind === "stem")) {
     return "No stems are available yet. They will appear here after a separation succeeds.";
@@ -186,7 +193,9 @@ const beatsPerBar = computed(() => {
   return Number.isFinite(numerator) && numerator > 0 ? numerator : 4;
 });
 
-const effectiveBpm = computed(() => (Number.isFinite(bpm.value) && bpm.value > 0 ? bpm.value : 120));
+const effectiveBpm = computed(() =>
+  Number.isFinite(bpm.value) && bpm.value > 0 ? bpm.value : 120
+);
 
 function formatClock(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
@@ -214,7 +223,7 @@ const gridMarks = computed<GridMark[]>(() => {
       marks.push({
         fraction: Math.min(1, time / total),
         major: true,
-        label: bar % labelStep === 0 ? String(bar + 1) : null
+        label: bar % labelStep === 0 ? String(bar + 1) : null,
       });
       if (showBeats) {
         for (let beat = 1; beat < beatsPerBar.value; beat += 1) {
@@ -233,7 +242,7 @@ const gridMarks = computed<GridMark[]>(() => {
       marks.push({
         fraction: Math.min(1, time / total),
         major: isLabel,
-        label: isLabel ? formatClock(time) : null
+        label: isLabel ? formatClock(time) : null,
       });
     }
   }
@@ -262,7 +271,10 @@ function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
-function findCurrentJob(jobs: SeparationJob[]): { selected: SeparationJob | null; latest: SeparationJob | null } {
+function findCurrentJob(jobs: SeparationJob[]): {
+  selected: SeparationJob | null;
+  latest: SeparationJob | null;
+} {
   const separationJobs = jobs.filter((job) => job.type === "separate");
   const latest = separationJobs[0] ?? null;
   const active = separationJobs.find((job) => job.status === "queued" || job.status === "running");
@@ -278,7 +290,7 @@ function updateTimelineScroll() {
   }
   timelineScroll.value = {
     canScrollLeft: viewport.scrollLeft > 1,
-    canScrollRight: viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - 1
+    canScrollRight: viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - 1,
   };
 }
 
@@ -302,7 +314,7 @@ function scrollTimeline(direction: -1 | 1) {
   if (!viewport) return;
   viewport.scrollBy({
     left: direction * Math.max(viewport.clientWidth * 0.75, 240),
-    behavior: "smooth"
+    behavior: "smooth",
   });
 }
 
@@ -340,7 +352,7 @@ async function savePlaybackPreferences() {
   try {
     const saved = await updatePlaybackPreferences(currentProject.id, {
       originalKey: snapshot.originalKey,
-      pitchOffset: snapshot.pitchOffset
+      pitchOffset: snapshot.pitchOffset,
     });
     lastSavedPreferences = saved;
     playbackSaveNotice.value = "";
@@ -371,11 +383,19 @@ function schedulePlaybackPreferencesSave() {
   }, 600);
 }
 
-async function preloadAudio(url: string, signal: AbortSignal): Promise<{ url: string; blob: Blob | null }> {
-  if (typeof fetch !== "function" || typeof URL.createObjectURL !== "function") return { url, blob: null };
+async function preloadAudio(
+  url: string,
+  signal: AbortSignal
+): Promise<{ url: string; blob: Blob | null }> {
+  if (typeof fetch !== "function" || typeof URL.createObjectURL !== "function")
+    return { url, blob: null };
   const response = await fetch(url, { credentials: "omit", signal });
   if (!response.ok) {
-    throw new ApiError(response.status, "audio_preload_failed", `Storage could not download this audio file (HTTP ${response.status}).`);
+    throw new ApiError(
+      response.status,
+      "audio_preload_failed",
+      `Storage could not download this audio file (HTTP ${response.status}).`
+    );
   }
   const blob = await response.blob();
   return { url: URL.createObjectURL(blob), blob };
@@ -418,10 +438,12 @@ async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, versio
         objectUrls.set(track.id, playableUrl);
       }
       track.mediaUrl = playableUrl;
-      if (track.kind === "source" && preloaded.blob) void detectOriginalKey(preloaded.blob, version);
+      if (track.kind === "source" && preloaded.blob)
+        void detectOriginalKey(preloaded.blob, version);
     } catch (caught) {
       if (!stillCurrent() || isAbortError(caught)) return;
-      track.mediaState = caught instanceof ApiError && caught.status === 404 ? "unavailable" : "error";
+      track.mediaState =
+        caught instanceof ApiError && caught.status === 404 ? "unavailable" : "error";
       track.mediaError = errorMessage(caught, "Audio could not be loaded.");
       playback.setTrackAvailable(track.id, false);
     }
@@ -434,7 +456,8 @@ async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, versio
     },
     (caught: unknown) => {
       if (!stillCurrent() || isAbortError(caught)) return;
-      track.waveformState = caught instanceof ApiError && caught.status === 404 ? "unavailable" : "error";
+      track.waveformState =
+        caught instanceof ApiError && caught.status === 404 ? "unavailable" : "error";
       track.waveformError = errorMessage(caught, "Waveform data could not be loaded.");
     }
   );
@@ -442,7 +465,11 @@ async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, versio
   await Promise.all([mediaTask, waveformTask]);
 }
 
-async function loadTracksWithConcurrency(tracks: WorkspaceTrack[], signal: AbortSignal, version: number) {
+async function loadTracksWithConcurrency(
+  tracks: WorkspaceTrack[],
+  signal: AbortSignal,
+  version: number
+) {
   let index = 0;
   const worker = async () => {
     while (index < tracks.length) {
@@ -502,13 +529,16 @@ async function loadProject() {
         const { selected, latest } = findCurrentJob(jobs);
         selectedJob = selected;
         if (latest?.status === "failed" && selected?.status === "succeeded") {
-          modelNotice.value = "The latest attempt failed. Showing the most recent successful separation.";
+          modelNotice.value =
+            "The latest attempt failed. Showing the most recent successful separation.";
         }
       }
       if (selectedJob && !selectedJob.model) {
-        modelNotice.value = "The selected separation model could not be verified. Only the original mix is shown.";
+        modelNotice.value =
+          "The selected separation model could not be verified. Only the original mix is shown.";
       } else if (selectedJob?.status === "succeeded" && selectedJob.stems.length === 0) {
-        modelNotice.value = "The completed separation returned no stem metadata. Only the original mix is shown.";
+        modelNotice.value =
+          "The completed separation returned no stem metadata. Only the original mix is shown.";
       }
     } catch (caught) {
       if (signal.aborted || version !== requestVersion) return;
@@ -537,7 +567,7 @@ async function loadProject() {
       waveform: null,
       waveformState: "unavailable",
       waveformError: null,
-      downloadError: null
+      downloadError: null,
     };
     workspaceTracks.value = baseTracks.length
       ? [baseTracks[0], metronomeTrack, ...baseTracks.slice(1)]
@@ -560,14 +590,16 @@ async function loadProject() {
 }
 
 function controlsFor(trackId: string): TrackPlaybackControls {
-  return playback.getControl(trackId) ?? {
-    id: trackId,
-    available: false,
-    muted: false,
-    solo: false,
-    volume: 0.8,
-    pan: 0
-  };
+  return (
+    playback.getControl(trackId) ?? {
+      id: trackId,
+      available: false,
+      muted: false,
+      solo: false,
+      volume: 0.8,
+      pan: 0,
+    }
+  );
 }
 
 function setAudioElement(trackId: string, element: HTMLAudioElement | null) {
@@ -608,7 +640,8 @@ async function downloadTrack(track: WorkspaceTrack) {
 }
 
 function onTrackEnded(trackId: string) {
-  if (playback.controls.value.find((control) => control.available)?.id === trackId) playback.pause();
+  if (playback.controls.value.find((control) => control.available)?.id === trackId)
+    playback.pause();
 }
 
 function seekToFraction(fraction: number) {
@@ -778,7 +811,7 @@ function metronomeConfig() {
     beatsPerBar: beatsPerBar.value,
     volume: control?.volume ?? 0.8,
     muted: !control || control.muted || (soloActive && !control.solo),
-    latencySeconds: pitchLatency.value
+    latencySeconds: pitchLatency.value,
   };
 }
 
@@ -824,7 +857,7 @@ const recordingSession = createRecordingSession({
     if (typeof projectId !== "string") throw new Error("Project is not available.");
     const saved = await saveRecording(projectId, {
       blob: take.blob,
-      startOffsetMs: take.startOffsetMs
+      startOffsetMs: take.startOffsetMs,
     });
     const workspaceTrack = createRecordedWorkspaceTrack(saved);
     workspaceTracks.value = [...workspaceTracks.value, workspaceTrack];
@@ -838,8 +871,7 @@ const recordingSession = createRecordingSession({
     if (!playback.isPlaying.value) await startPlayback();
   },
   pauseStems: pausePlayback,
-  currentPlayheadMs: () =>
-    compensateAudibleTime(playback.clockTime(), pitchLatency.value) * 1000,
+  currentPlayheadMs: () => compensateAudibleTime(playback.clockTime(), pitchLatency.value) * 1000,
   getBpm: () => effectiveBpm.value,
   beatsPerBar: () => beatsPerBar.value,
   onStateChange: (state) => {
@@ -849,7 +881,7 @@ const recordingSession = createRecordingSession({
       void loadInputDevices();
     }
     previousRecordingPhase = state.phase;
-  }
+  },
 });
 
 void loadInputDevices();
@@ -940,7 +972,11 @@ onBeforeUnmount(() => {
             >
               {{ mark.label ?? "" }}
             </span>
-            <span aria-hidden="true" class="absolute inset-y-0 w-px bg-accent-strong" :style="{ left: 'calc(var(--svs-progress, 0) * 100%)' }" />
+            <span
+              aria-hidden="true"
+              class="absolute inset-y-0 w-px bg-accent-strong"
+              :style="{ left: 'calc(var(--svs-progress, 0) * 100%)' }"
+            />
           </div>
           <details class="relative shrink-0">
             <summary
@@ -949,8 +985,12 @@ onBeforeUnmount(() => {
             >
               <i aria-hidden="true" class="fa-solid fa-gear text-base" />
             </summary>
-            <div class="menu-panel absolute right-0 top-full z-20 mt-1 w-56 origin-top rounded-lg border border-line bg-panel p-1 text-xs">
-              <p class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Grid units</p>
+            <div
+              class="menu-panel absolute right-0 top-full z-20 mt-1 w-56 origin-top rounded-lg border border-line bg-panel p-1 text-xs"
+            >
+              <p class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
+                Grid units
+              </p>
               <button
                 class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted hover:bg-panel-raised hover:text-primary"
                 type="button"
@@ -967,18 +1007,29 @@ onBeforeUnmount(() => {
                 <span class="w-3 text-accent">{{ gridUnit === "seconds" ? "✓" : "" }}</span>
                 Minutes and seconds
               </button>
-              <label class="mt-1 flex items-center gap-2 border-t border-line px-2 py-1.5 text-muted">
+              <label
+                class="mt-1 flex items-center gap-2 border-t border-line px-2 py-1.5 text-muted"
+              >
                 <input v-model="snapEnabled" class="accent-accent" type="checkbox" />
                 Snap to grid
               </label>
               <div class="mt-1 grid gap-1 border-t border-line px-2 py-1.5 text-muted">
                 <label class="flex items-center justify-between gap-2">
                   <span>BPM</span>
-                  <input v-model.number="bpm" class="w-16 rounded border border-line bg-canvas px-1 text-right text-primary" max="240" min="40" type="number" />
+                  <input
+                    v-model.number="bpm"
+                    class="w-16 rounded border border-line bg-canvas px-1 text-right text-primary"
+                    max="240"
+                    min="40"
+                    type="number"
+                  />
                 </label>
                 <label class="flex items-center justify-between gap-2">
                   <span>Time sig.</span>
-                  <input v-model="timeSignature" class="w-16 rounded border border-line bg-canvas px-1 text-right text-primary" />
+                  <input
+                    v-model="timeSignature"
+                    class="w-16 rounded border border-line bg-canvas px-1 text-right text-primary"
+                  />
                 </label>
               </div>
               <button
@@ -1018,21 +1069,42 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
-      <p v-if="modelNotice" class="rounded-lg border border-amber-300/20 bg-amber-200/5 px-3 py-2 text-xs text-amber-100" role="status">
+      <p
+        v-if="modelNotice"
+        class="rounded-lg border border-amber-300/20 bg-amber-200/5 px-3 py-2 text-xs text-amber-100"
+        role="status"
+      >
         {{ modelNotice }}
       </p>
-      <p v-if="pitchNotice" class="rounded-lg border border-amber-300/20 bg-amber-200/5 px-3 py-2 text-xs text-amber-100" role="status">
+      <p
+        v-if="pitchNotice"
+        class="rounded-lg border border-amber-300/20 bg-amber-200/5 px-3 py-2 text-xs text-amber-100"
+        role="status"
+      >
         {{ pitchNotice }}
       </p>
-      <p v-if="playbackSaveNotice" class="rounded-lg border border-rose-300/20 bg-rose-300/5 px-3 py-2 text-xs text-rose-100" role="status">
+      <p
+        v-if="playbackSaveNotice"
+        class="rounded-lg border border-rose-300/20 bg-rose-300/5 px-3 py-2 text-xs text-rose-100"
+        role="status"
+      >
         {{ playbackSaveNotice }}
       </p>
-      <p v-if="workspaceNotice" class="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted" role="status">
+      <p
+        v-if="workspaceNotice"
+        class="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted"
+        role="status"
+      >
         {{ workspaceNotice }}
       </p>
     </div>
 
-    <section v-if="loadState === 'loading'" aria-busy="true" aria-live="polite" class="state-in m-3 rounded-2xl border border-line bg-panel p-4 sm:p-6">
+    <section
+      v-if="loadState === 'loading'"
+      aria-busy="true"
+      aria-live="polite"
+      class="state-in m-3 rounded-2xl border border-line bg-panel p-4 sm:p-6"
+    >
       <span class="sr-only">Loading project</span>
       <div class="flex items-center justify-between gap-4">
         <SkeletonBlock class="h-6 w-48" />
@@ -1050,17 +1122,26 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <section v-else-if="loadState === 'error'" class="state-in m-3 rounded-2xl border border-line bg-panel p-6 sm:p-8">
+    <section
+      v-else-if="loadState === 'error'"
+      class="state-in m-3 rounded-2xl border border-line bg-panel p-6 sm:p-8"
+    >
       <p class="text-sm text-rose-200" role="alert">{{ projectError }}</p>
-      <BaseButton class="mt-5" type="button" variant="secondary" @click="loadProject">Try again</BaseButton>
+      <BaseButton class="mt-5" type="button" variant="secondary" @click="loadProject"
+        >Try again</BaseButton
+      >
     </section>
 
     <template v-else-if="project">
       <div class="flex items-center justify-between gap-2 px-3 pt-2 sm:px-5">
         <p class="text-[11px] uppercase tracking-wider text-muted">
-          {{ workspaceTracks.length }} {{ workspaceTracks.length === 1 ? "track" : "tracks" }} · source, metronome, stems and takes
+          {{ workspaceTracks.length }} {{ workspaceTracks.length === 1 ? "track" : "tracks" }} ·
+          source, metronome, stems and takes
         </p>
-        <div v-if="timelineScroll.canScrollLeft || timelineScroll.canScrollRight" class="flex items-center gap-2">
+        <div
+          v-if="timelineScroll.canScrollLeft || timelineScroll.canScrollRight"
+          class="flex items-center gap-2"
+        >
           <button
             aria-label="Scroll timeline left"
             class="flex size-8 items-center justify-center rounded-md border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
@@ -1093,7 +1174,11 @@ onBeforeUnmount(() => {
       >
         <div class="min-w-[54rem]" :style="{ minWidth: `${timelineWidthPx}px` }">
           <div class="grid grid-cols-[15rem_minmax(0,1fr)] bg-panel-raised/30">
-            <p class="sticky left-0 z-10 border-r border-line bg-panel-raised px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">Tracks</p>
+            <p
+              class="sticky left-0 z-10 border-r border-line bg-panel-raised px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted"
+            >
+              Tracks
+            </p>
             <div
               class="relative h-8 cursor-crosshair touch-none"
               aria-label="Timeline ruler"
@@ -1115,7 +1200,10 @@ onBeforeUnmount(() => {
                 v-if="globalSelection"
                 aria-hidden="true"
                 class="absolute inset-y-0 border-x border-accent/60 bg-accent/20"
-                :style="{ left: `${globalSelection.start * 100}%`, width: `${(globalSelection.end - globalSelection.start) * 100}%` }"
+                :style="{
+                  left: `${globalSelection.start * 100}%`,
+                  width: `${(globalSelection.end - globalSelection.start) * 100}%`,
+                }"
               />
             </div>
           </div>
@@ -1159,16 +1247,23 @@ onBeforeUnmount(() => {
               <div
                 v-if="globalSelection"
                 class="absolute inset-y-0 border-x border-accent/60 bg-accent/15"
-                :style="{ left: `${globalSelection.start * 100}%`, width: `${(globalSelection.end - globalSelection.start) * 100}%` }"
+                :style="{
+                  left: `${globalSelection.start * 100}%`,
+                  width: `${(globalSelection.end - globalSelection.start) * 100}%`,
+                }"
               />
-              <span class="absolute inset-y-0 w-px bg-accent-strong" :style="{ left: 'calc(var(--svs-progress, 0) * 100%)' }" />
+              <span
+                class="absolute inset-y-0 w-px bg-accent-strong"
+                :style="{ left: 'calc(var(--svs-progress, 0) * 100%)' }"
+              />
             </div>
           </div>
         </div>
       </div>
 
       <p id="timeline-scroll-help" class="px-3 pt-2 text-[11px] text-muted sm:px-5">
-        Swipe or use the arrows to move the timeline. Click a waveform to seek; drag to set a loop region.
+        Swipe or use the arrows to move the timeline. Click a waveform to seek; drag to set a loop
+        region.
       </p>
     </template>
 
@@ -1191,7 +1286,10 @@ onBeforeUnmount(() => {
       v-if="loadState === 'ready'"
       class="mt-auto"
       :bpm="effectiveBpm"
-      :can-play="workspaceTracks.every((track) => track.mediaState !== 'loading') && playback.controls.value.some((control) => control.available)"
+      :can-play="
+        workspaceTracks.every((track) => track.mediaState !== 'loading') &&
+        playback.controls.value.some((control) => control.available)
+      "
       :current-time="playback.currentTime.value"
       :duration="playback.duration.value"
       :error="playback.error.value"

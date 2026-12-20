@@ -106,7 +106,7 @@ export function createRecordingSession(deps: RecordingSessionDeps): RecordingSes
       const current = deps.createRecorder({
         onAutoStop: () => {
           void finishTake();
-        }
+        },
       });
       recorder = current;
       await current.start(stream, (level) => {

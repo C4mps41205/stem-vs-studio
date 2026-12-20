@@ -13,7 +13,7 @@ const project: ProjectDetails = {
   updatedAt: "2026-12-12T10:00:00.000Z",
   originalKey: null,
   pitchOffset: 0,
-  tracks: []
+  tracks: [],
 };
 
 function separationJob(values: Partial<SeparationJob> = {}): SeparationJob {
@@ -27,9 +27,9 @@ function separationJob(values: Partial<SeparationJob> = {}): SeparationJob {
     stems: [
       { fileObjectId: "vocals-file", stemKind: "vocals", name: "vocals", sizeBytes: 1000 },
       { fileObjectId: "other-file", stemKind: "other", name: "other", sizeBytes: 1000 },
-      { fileObjectId: "old-drums-file", stemKind: "drums", name: "drums", sizeBytes: 1000 }
+      { fileObjectId: "old-drums-file", stemKind: "drums", name: "drums", sizeBytes: 1000 },
     ],
-    ...values
+    ...values,
   };
 }
 
@@ -40,7 +40,7 @@ describe("workspace track selection", () => {
     expect(tracks.map(({ name, fileId }) => [name, fileId])).toEqual([
       ["Original mix", "source-file"],
       ["Vocals", "vocals-file"],
-      ["Other", "other-file"]
+      ["Other", "other-file"],
     ]);
   });
 
@@ -51,7 +51,7 @@ describe("workspace track selection", () => {
     expect(tracks[0]).toMatchObject({
       kind: "source",
       fileId: "source-file",
-      mediaState: "loading"
+      mediaState: "loading",
     });
   });
 
@@ -63,7 +63,7 @@ describe("workspace track selection", () => {
       kind: "source",
       fileId: null,
       mediaUrl: null,
-      mediaState: "unavailable"
+      mediaState: "unavailable",
     });
   });
 
@@ -79,7 +79,7 @@ describe("workspace track selection", () => {
             name: "Guitar take",
             displayOrder: 6,
             sourceFileId: "recorded-file",
-            startOffsetMs: 4200
+            startOffsetMs: 4200,
           },
           {
             id: "track-2",
@@ -88,22 +88,22 @@ describe("workspace track selection", () => {
             name: "Vocals",
             displayOrder: 1,
             sourceFileId: "vocals-file",
-            startOffsetMs: 0
-          }
-        ]
+            startOffsetMs: 0,
+          },
+        ],
       },
       null
     );
 
     expect(tracks.map(({ id, name, kind }) => [id, name, kind])).toEqual([
       [`source-${project.id}`, "Original mix", "source"],
-      ["recorded-track-1", "Guitar take", "recorded"]
+      ["recorded-track-1", "Guitar take", "recorded"],
     ]);
     expect(tracks[1]).toMatchObject({
       trackId: "track-1",
       fileId: "recorded-file",
       startOffsetMs: 4200,
-      mediaState: "loading"
+      mediaState: "loading",
     });
   });
 });

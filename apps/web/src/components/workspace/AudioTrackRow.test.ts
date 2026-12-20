@@ -18,7 +18,7 @@ const vocalsTrack: WorkspaceTrack = {
   waveform: null,
   waveformState: "unavailable",
   waveformError: null,
-  downloadError: null
+  downloadError: null,
 };
 
 function mountTrack(track = vocalsTrack) {
@@ -29,8 +29,8 @@ function mountTrack(track = vocalsTrack) {
       muted: false,
       solo: false,
       volume: 0.8,
-      downloadBusy: false
-    }
+      downloadBusy: false,
+    },
   });
 }
 
@@ -54,7 +54,9 @@ describe("audio track row", () => {
     expect(wrapper.text()).toContain("Audio unavailable");
     wrapper.get('button[aria-label="Download Vocals stem"]');
 
-    const reloadButton = wrapper.findAll("button").find((button) => button.text() === "Reload audio");
+    const reloadButton = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Reload audio");
     expect(reloadButton).toBeDefined();
     await reloadButton!.trigger("click");
     expect(wrapper.emitted("retry")).toHaveLength(1);
@@ -68,8 +70,8 @@ describe("audio track row", () => {
         muted: false,
         solo: false,
         volume: 0.8,
-        downloadBusy: false
-      }
+        downloadBusy: false,
+      },
     });
 
     expect(wrapper.get('[role="alert"]').text()).toContain("Decoder failed.");

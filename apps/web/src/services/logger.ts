@@ -24,12 +24,12 @@ export const MAX_LOG_CONTEXT_BYTES = 8 * 1024;
 async function postLogs(entries: ClientLogEntry[]): Promise<void> {
   await authenticatedRequest("/api/system/logs/client", {
     method: "POST",
-    body: { entries }
+    body: { entries },
   });
 }
 
 let transport: LogTransport = postLogs;
-let buffer: ClientLogEntry[] = [];
+const buffer: ClientLogEntry[] = [];
 let shipping = false;
 let flushTimer: ReturnType<typeof setInterval> | null = null;
 let bufferOwnerId: string | null = authState.user?.id ?? null;
@@ -109,7 +109,11 @@ function capContext(context: Record<string, unknown>): Record<string, unknown> {
  * throws and never logs about its own failures, so it is safe to call from any
  * error path.
  */
-export function recordLog(level: LogLevel, message: string, context?: Record<string, unknown>): void {
+export function recordLog(
+  level: LogLevel,
+  message: string,
+  context?: Record<string, unknown>
+): void {
   try {
     const safeMessage = truncate(message, MAX_LOG_MESSAGE_LENGTH);
     const safeContext = context ? capContext(context) : undefined;
@@ -117,7 +121,7 @@ export function recordLog(level: LogLevel, message: string, context?: Record<str
       level,
       message: safeMessage,
       timestamp: new Date().toISOString(),
-      ...(safeContext ? { context: safeContext } : {})
+      ...(safeContext ? { context: safeContext } : {}),
     };
     buffer.push(entry);
     if (buffer.length > LOG_BUFFER_LIMIT) {
@@ -184,28 +188,40 @@ export function logApiFailure({ method, path, status }: ApiFailureInfo): void {
   recordLog(level, `${normalizedMethod} ${path} failed with ${outcome}`, {
     method: normalizedMethod,
     path,
-    status
+    status,
   });
 }
 
 export function handleWindowError(event: ErrorEvent): void {
   const details = describeError(event.error);
-  recordLog("error", `Uncaught error: ${event.message || details.message}`, compactContext({
-    filename: event.filename,
-    line: event.lineno,
-    column: event.colno,
-    stack: details.stack
-  }));
+  recordLog(
+    "error",
+    `Uncaught error: ${event.message || details.message}`,
+    compactContext({
+      filename: event.filename,
+      line: event.lineno,
+      column: event.colno,
+      stack: details.stack,
+    })
+  );
 }
 
 export function handleUnhandledRejection(event: PromiseRejectionEvent): void {
   const details = describeError(event.reason);
-  recordLog("error", `Unhandled rejection: ${details.message}`, compactContext({ stack: details.stack }));
+  recordLog(
+    "error",
+    `Unhandled rejection: ${details.message}`,
+    compactContext({ stack: details.stack })
+  );
 }
 
 export function handleVueError(error: unknown, _instance: unknown, info: string): void {
   const details = describeError(error);
-  recordLog("error", `Vue error (${info}): ${details.message}`, compactContext({ info, stack: details.stack }));
+  recordLog(
+    "error",
+    `Vue error (${info}): ${details.message}`,
+    compactContext({ info, stack: details.stack })
+  );
 }
 
 export function installGlobalErrorCapture(): () => void {

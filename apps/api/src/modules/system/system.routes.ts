@@ -20,7 +20,7 @@ const clientLogsLimiter = rateLimit({
   keyGenerator: (req) => {
     const userId = (req as AuthenticatedRequest).user?.id;
     return userId ? `user:${userId}` : ipKeyGenerator(req.ip ?? "");
-  }
+  },
 });
 
 /** Client clocks further than this from the server are ignored. */
@@ -34,7 +34,7 @@ const logsQuerySchema = z.object({
   level: logLevelSchema.optional(),
   source: logSourceSchema.optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100),
-  since: isoDateTimeSchema.optional()
+  since: isoDateTimeSchema.optional(),
 });
 
 const clientLogsSchema = z.object({
@@ -44,10 +44,10 @@ const clientLogsSchema = z.object({
         level: logLevelSchema,
         message: z.string().min(1).max(2000),
         timestamp: isoDateTimeSchema.optional(),
-        context: z.record(z.string(), z.unknown()).optional()
+        context: z.record(z.string(), z.unknown()).optional(),
       })
     )
-    .max(20)
+    .max(20),
 });
 
 systemRouter.use(requireAuth);
@@ -108,7 +108,7 @@ systemRouter.post("/logs/client", clientLogsLimiter, (req: AuthenticatedRequest,
         timestamp: resolveClientTimestamp(entry.timestamp),
         level: entry.level,
         source: "web",
-        message: entry.message
+        message: entry.message,
       };
       if (context) logEntry.context = context;
       logStore.append(logEntry);

@@ -24,13 +24,15 @@ export function handleRouteError(err: unknown, res: Response): void {
   if (err instanceof ZodError) {
     res.status(400).json({
       error: "validation_error",
-      issues: err.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }))
+      issues: err.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
     });
     return;
   }
   const dbError = err as { code?: string };
   if (dbError.code === "23505") {
-    res.status(409).json({ error: "conflict", message: "Resource already exists or limit reached." });
+    res
+      .status(409)
+      .json({ error: "conflict", message: "Resource already exists or limit reached." });
     return;
   }
   getLogger().error({ err }, "unhandled route error");

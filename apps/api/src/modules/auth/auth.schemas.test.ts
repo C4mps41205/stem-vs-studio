@@ -4,7 +4,7 @@ import {
   loginSchema,
   passwordSchema,
   totpConfirmSchema,
-  totpDisableSchema
+  totpDisableSchema,
 } from "./auth.schemas.js";
 
 describe("auth schemas", () => {
@@ -26,14 +26,14 @@ describe("auth schemas", () => {
       loginSchema.parse({
         email: "user@example.com",
         password: "anything",
-        totpCode: "123456"
+        totpCode: "123456",
       }).totpCode
     ).toBe("123456");
     expect(
       loginSchema.parse({
         email: "user@example.com",
         password: "anything",
-        recoveryCode: "ABCDEFGH"
+        recoveryCode: "ABCDEFGH",
       }).recoveryCode
     ).toBe("ABCDEFGH");
   });

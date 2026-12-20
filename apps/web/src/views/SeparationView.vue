@@ -22,7 +22,7 @@ import {
   validateAudioFile,
   type SeparationJob,
   type SeparationModel,
-  type UploadTicket
+  type UploadTicket,
 } from "../services/separation";
 
 defineOptions({ name: "SeparationView" });
@@ -58,10 +58,14 @@ let activeRequest: AbortController | null = null;
 const acceptedExtensions = AUDIO_FILE_EXTENSIONS.join(", ");
 const maxFileSizeLabel = `${MAX_AUDIO_FILE_BYTES / (1024 * 1024)} MB`;
 const modelDetails = computed(
-  () => SEPARATION_MODELS.find((model) => model.value === selectedModel.value) ?? SEPARATION_MODELS[0]
+  () =>
+    SEPARATION_MODELS.find((model) => model.value === selectedModel.value) ?? SEPARATION_MODELS[0]
 );
 const badgeStatus = computed(() => {
-  if (job.value && ["queued", "running", "poll_error", "failed", "succeeded"].includes(stage.value)) {
+  if (
+    job.value &&
+    ["queued", "running", "poll_error", "failed", "succeeded"].includes(stage.value)
+  ) {
     return job.value.status;
   }
   if (stage.value === "error" || stage.value === "failed") return "failed";
@@ -81,16 +85,23 @@ const badgeLabel = computed(() => {
   return "Ready to upload";
 });
 const stageMessage = computed(() => {
-  if (stage.value === "uploading") return "Uploading your audio file to private storage. This may take a few minutes.";
-  if (stage.value === "confirming") return "The upload is complete; confirming the file with the API.";
+  if (stage.value === "uploading")
+    return "Uploading your audio file to private storage. This may take a few minutes.";
+  if (stage.value === "confirming")
+    return "The upload is complete; confirming the file with the API.";
   if (stage.value === "creating_project") return "Creating your project from the uploaded source.";
-  if (stage.value === "submitting_job") return `Submitting the ${modelDetails.value.label} Spleeter job.`;
+  if (stage.value === "submitting_job")
+    return `Submitting the ${modelDetails.value.label} Spleeter job.`;
   if (stage.value === "queued") return "The API reports that your job is queued.";
   if (stage.value === "running") return "The API reports that Spleeter is processing your audio.";
-  if (stage.value === "poll_error") return "The last reported job state is shown below. The job may still be processing.";
-  if (stage.value === "failed") return "The API reported that this separation failed. You can retry without uploading the file again.";
-  if (stage.value === "succeeded") return "The API reported success. Opening the project workspace.";
-  if (stage.value === "error") return "This step did not complete. Retry it or start a fresh upload.";
+  if (stage.value === "poll_error")
+    return "The last reported job state is shown below. The job may still be processing.";
+  if (stage.value === "failed")
+    return "The API reported that this separation failed. You can retry without uploading the file again.";
+  if (stage.value === "succeeded")
+    return "The API reported success. Opening the project workspace.";
+  if (stage.value === "error")
+    return "This step did not complete. Retry it or start a fresh upload.";
   return "Your source is not uploaded until you start the separation.";
 });
 const jobStatusLabel = computed(() => {
@@ -172,10 +183,11 @@ async function openWorkspace() {
       await router.replace({
         name: "project",
         params: { projectId: projectId.value },
-        query: job.value ? { jobId: job.value.id } : undefined
+        query: job.value ? { jobId: job.value.id } : undefined,
       });
     } catch {
-      error.value = "Your separation succeeded, but the project workspace could not be opened. Use the project library to continue.";
+      error.value =
+        "Your separation succeeded, but the project workspace could not be opened. Use the project library to continue.";
     }
   }
 }
@@ -191,7 +203,7 @@ async function watchJob(signal: AbortSignal) {
         if (updatedJob.status === "queued" || updatedJob.status === "running") {
           stage.value = updatedJob.status;
         }
-      }
+      },
     });
     job.value = finishedJob;
     if (finishedJob.status === "succeeded") {
@@ -223,7 +235,11 @@ async function submitJob(signal: AbortSignal) {
       throw creationError;
     }
 
-    const resumableJob = await findResumableSeparationJob(projectId.value, selectedModel.value, signal);
+    const resumableJob = await findResumableSeparationJob(
+      projectId.value,
+      selectedModel.value,
+      signal
+    );
     if (!resumableJob) throw creationError;
     createdJob = resumableJob;
   }
@@ -279,7 +295,11 @@ async function startSeparation() {
     if (!projectId.value) {
       stage.value = "creating_project";
       try {
-        const project = await createProject(projectName.value.trim(), sourceFileId.value, controller.signal);
+        const project = await createProject(
+          projectName.value.trim(),
+          sourceFileId.value,
+          controller.signal
+        );
         projectId.value = project.id;
       } catch (creationError) {
         const recoveredProjectId = await findProjectForUploadedFile(sourceFileId.value);
@@ -324,7 +344,14 @@ onBeforeUnmount(() => {
   activeRequest?.abort();
 });
 
-const IN_FLIGHT_STAGES: WorkflowStage[] = ["uploading", "confirming", "creating_project", "submitting_job", "queued", "running"];
+const IN_FLIGHT_STAGES: WorkflowStage[] = [
+  "uploading",
+  "confirming",
+  "creating_project",
+  "submitting_job",
+  "queued",
+  "running",
+];
 
 // Kept alive across routes: leaving must not keep an upload/poll running in the
 // background (it could navigate away unexpectedly), matching the old unmount behavior.
@@ -347,9 +374,12 @@ onActivated(() => {
       <header class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div class="min-w-0">
           <p class="text-xs font-semibold uppercase tracking-widest text-accent">New separation</p>
-          <h1 class="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Separate a song into stems</h1>
+          <h1 class="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+            Separate a song into stems
+          </h1>
           <p class="mt-2 max-w-2xl text-sm leading-6 text-muted">
-            Upload one audio file, choose a Spleeter model, and follow the real job status from the API.
+            Upload one audio file, choose a Spleeter model, and follow the real job status from the
+            API.
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Separation model">
@@ -360,7 +390,11 @@ onActivated(() => {
             :disabled="busy"
             :title="model.description"
             class="min-h-10 rounded-lg border px-4 text-sm font-semibold transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
-            :class="selectedModel === model.value ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-accent/50 hover:text-primary'"
+            :class="
+              selectedModel === model.value
+                ? 'border-accent bg-accent/10 text-accent'
+                : 'border-line text-muted hover:border-accent/50 hover:text-primary'
+            "
             type="button"
             @click="selectedModel = model.value"
           >
@@ -387,13 +421,24 @@ onActivated(() => {
               :accept="AUDIO_FILE_EXTENSIONS.join(',')"
               @change="onFileChange"
             />
-            <label for="audio-file" class="block cursor-pointer rounded-xl focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-accent">
-              <span class="mx-auto flex size-14 items-center justify-center rounded-2xl bg-panel-raised text-accent">
+            <label
+              for="audio-file"
+              class="block cursor-pointer rounded-xl focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-accent"
+            >
+              <span
+                class="mx-auto flex size-14 items-center justify-center rounded-2xl bg-panel-raised text-accent"
+              >
                 <i aria-hidden="true" class="fa-solid fa-upload text-3xl" />
               </span>
-              <span class="mt-4 block font-semibold">{{ selectedFile ? "Choose a different file" : "Drop a song here or browse" }}</span>
-              <span class="mt-2 block text-sm text-muted">{{ acceptedExtensions.toUpperCase() }} audio · up to {{ maxFileSizeLabel }}</span>
-              <span class="mt-5 inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-5 text-sm font-semibold text-canvas">
+              <span class="mt-4 block font-semibold">{{
+                selectedFile ? "Choose a different file" : "Drop a song here or browse"
+              }}</span>
+              <span class="mt-2 block text-sm text-muted"
+                >{{ acceptedExtensions.toUpperCase() }} audio · up to {{ maxFileSizeLabel }}</span
+              >
+              <span
+                class="mt-5 inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-5 text-sm font-semibold text-canvas"
+              >
                 Choose an audio file
               </span>
             </label>
@@ -413,13 +458,19 @@ onActivated(() => {
               required
             />
             <div class="rounded-xl border border-line bg-canvas p-4">
-              <p class="text-xs font-semibold uppercase tracking-widest text-muted">Selected model</p>
+              <p class="text-xs font-semibold uppercase tracking-widest text-muted">
+                Selected model
+              </p>
               <p class="mt-2 font-semibold text-primary">{{ modelDetails.label }}</p>
               <p class="mt-2 text-sm leading-6 text-muted">{{ modelDetails.description }}</p>
             </div>
           </div>
 
-          <p v-if="error" class="state-in mt-5 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-3 text-sm leading-6 text-rose-200" role="alert">
+          <p
+            v-if="error"
+            class="state-in mt-5 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-3 text-sm leading-6 text-rose-200"
+            role="alert"
+          >
             {{ error }}
           </p>
 
@@ -468,7 +519,15 @@ onActivated(() => {
         type="submit"
         variant="primary"
       >
-        {{ busy ? "Working..." : projectId ? "Retry separation" : stage === "error" ? "Retry this step" : "Upload and separate" }}
+        {{
+          busy
+            ? "Working..."
+            : projectId
+              ? "Retry separation"
+              : stage === "error"
+                ? "Retry this step"
+                : "Upload and separate"
+        }}
         <i aria-hidden="true" class="fa-solid fa-arrow-right text-base" />
       </BaseButton>
     </ActionBar>

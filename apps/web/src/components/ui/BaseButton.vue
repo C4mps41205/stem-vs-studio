@@ -16,7 +16,7 @@ const props = withDefaults(
     variant: "secondary",
     disabled: false,
     to: undefined,
-    form: undefined
+    form: undefined,
   }
 );
 
@@ -25,8 +25,9 @@ const baseClasses =
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary: "bg-accent text-canvas hover:bg-accent-strong",
-  secondary: "border border-line bg-panel-raised text-primary hover:border-accent/50 hover:bg-panel",
-  ghost: "text-muted hover:bg-panel-raised hover:text-primary"
+  secondary:
+    "border border-line bg-panel-raised text-primary hover:border-accent/50 hover:bg-panel",
+  ghost: "text-muted hover:bg-panel-raised hover:text-primary",
 };
 </script>
 
@@ -34,7 +35,13 @@ const variantClasses: Record<ButtonVariant, string> = {
   <RouterLink v-if="props.to" :class="[baseClasses, variantClasses[props.variant]]" :to="props.to">
     <slot />
   </RouterLink>
-  <button v-else :class="[baseClasses, variantClasses[props.variant]]" :disabled="props.disabled" :form="props.form" :type="props.type">
+  <button
+    v-else
+    :class="[baseClasses, variantClasses[props.variant]]"
+    :disabled="props.disabled"
+    :form="props.form"
+    :type="props.type"
+  >
     <slot />
   </button>
 </template>

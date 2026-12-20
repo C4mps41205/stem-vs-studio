@@ -51,11 +51,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isStemKind(value: unknown): value is ProcessedStem["stemKind"] {
-  return value === "vocals" || value === "drums" || value === "bass" || value === "piano" || value === "other";
+  return (
+    value === "vocals" ||
+    value === "drums" ||
+    value === "bass" ||
+    value === "piano" ||
+    value === "other"
+  );
 }
 
-function validateOutput(value: unknown, payload: SeparationPayload, bucket: string): ProcessorOutput {
-  if (!isRecord(value) || value.ok !== true || value.jobId !== payload.jobId || !isRecord(value.output)) {
+function validateOutput(
+  value: unknown,
+  payload: SeparationPayload,
+  bucket: string
+): ProcessorOutput {
+  if (
+    !isRecord(value) ||
+    value.ok !== true ||
+    value.jobId !== payload.jobId ||
+    !isRecord(value.output)
+  ) {
     throw new UnrecoverableError("Audio processor returned an invalid response");
   }
 
@@ -92,10 +107,11 @@ function validateOutput(value: unknown, payload: SeparationPayload, bucket: stri
       throw new UnrecoverableError("Audio processor returned invalid stem metadata");
     }
 
-    const expectedKey =
-      `users/${payload.userId}/projects/${payload.projectId}/stems/${payload.jobId}/${stemKind}.wav`;
+    const expectedKey = `users/${payload.userId}/projects/${payload.projectId}/stems/${payload.jobId}/${stemKind}.wav`;
     if (candidate.objectKey !== expectedKey) {
-      throw new UnrecoverableError("Audio processor returned a stem outside the job storage prefix");
+      throw new UnrecoverableError(
+        "Audio processor returned a stem outside the job storage prefix"
+      );
     }
 
     stems.push({
@@ -166,12 +182,15 @@ function validateOutput(value: unknown, payload: SeparationPayload, bucket: stri
 
   if (
     waveforms.length !== expectedAudioKeys.length ||
-    new Set(waveforms.map((waveform) => waveform.audioObjectKey)).size !== expectedAudioKeys.length ||
+    new Set(waveforms.map((waveform) => waveform.audioObjectKey)).size !==
+      expectedAudioKeys.length ||
     !expectedAudioKeys.every((audioObjectKey) =>
-      waveforms.some((waveform) => waveform.audioObjectKey === audioObjectKey),
+      waveforms.some((waveform) => waveform.audioObjectKey === audioObjectKey)
     )
   ) {
-    throw new UnrecoverableError("Audio processor did not return waveform data for every audio file");
+    throw new UnrecoverableError(
+      "Audio processor did not return waveform data for every audio file"
+    );
   }
 
   return {
@@ -184,7 +203,7 @@ function validateOutput(value: unknown, payload: SeparationPayload, bucket: stri
 
 export async function requestAudioProcessor(
   payload: SeparationPayload,
-  options: { url: string; token: string; timeoutMs: number; bucket: string },
+  options: { url: string; token: string; timeoutMs: number; bucket: string }
 ): Promise<ProcessorOutput> {
   let response: Response;
   try {
@@ -199,7 +218,7 @@ export async function requestAudioProcessor(
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Audio processor request failed: ${message}`);
+    throw new Error(`Audio processor request failed: ${message}`, { cause: error });
   }
 
   let body: unknown;
@@ -207,7 +226,9 @@ export async function requestAudioProcessor(
     body = await response.json();
   } catch {
     if (!response.ok && response.status >= 400 && response.status < 500) {
-      throw new UnrecoverableError(`Audio processor rejected the request (HTTP ${response.status})`);
+      throw new UnrecoverableError(
+        `Audio processor rejected the request (HTTP ${response.status})`
+      );
     }
     throw new Error(`Audio processor returned invalid JSON (HTTP ${response.status})`);
   }
@@ -217,7 +238,11 @@ export async function requestAudioProcessor(
       isRecord(body) && typeof body.errorMessage === "string"
         ? body.errorMessage
         : `Audio processor request failed (HTTP ${response.status})`;
-    if (response.status >= 400 && response.status < 500 && ![408, 425, 429].includes(response.status)) {
+    if (
+      response.status >= 400 &&
+      response.status < 500 &&
+      ![408, 425, 429].includes(response.status)
+    ) {
       throw new UnrecoverableError(errorMessage);
     }
     throw new Error(errorMessage);

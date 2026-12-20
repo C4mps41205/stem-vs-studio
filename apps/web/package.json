@@ -1,29 +1,29 @@
 {
-    "name": "@stem-vs-studio/web",
-    "private": true,
-    "version": "0.0.0",
-    "type": "module",
-    "scripts": {
-        "dev": "vite",
-        "build": "vue-tsc -b && vite build",
-        "preview": "vite preview",
-        "test": "vitest run"
-    },
-    "devDependencies": {
-        "@tailwindcss/vite": "^4.3.5",
-        "@vitejs/plugin-vue": "^6.1.1",
-        "@vue/test-utils": "^2.6.0",
-        "jsdom": "^26.1.0",
-        "tailwindcss": "^4.3.5",
-        "typescript": "~5.9.3",
-        "vite": "^8.4.3",
-        "vitest": "^5.1.2",
-        "vue-tsc": "^2.2.12"
-    },
-    "dependencies": {
-        "@fortawesome/fontawesome-free": "^7.3.1",
-        "@soundtouchjs/audio-worklet": "^2.1.1",
-        "loglevel": "^1.9.2",
-        "vue-router": "^5.7.3"
-    }
+  "name": "@stem-vs-studio/web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "@vue/test-utils": "^2.6.0",
+    "jsdom": "^26.1.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^2.2.12"
+  },
+  "dependencies": {
+    "@fortawesome/fontawesome-free": "^7.3.1",
+    "@soundtouchjs/audio-worklet": "^2.1.1",
+    "loglevel": "^1.9.2",
+    "vue-router": "^5.7.3"
+  }
 }
