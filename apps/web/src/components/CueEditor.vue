@@ -7,6 +7,7 @@
 </template>
 
 <script setup lang="ts">
+// M0 placeholder: replaced by the real cue editor in M1. Intentionally unreferenced until then.
 const addCue = () => {
   // TODO: implement cue addition logic
   alert('Add cue clicked');
