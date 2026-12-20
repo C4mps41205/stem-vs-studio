@@ -1,4 +1,4 @@
-﻿{
+{
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "tech-lead",
   "agent": {
@@ -17,22 +17,26 @@
     "software-architect": {
       "mode": "subagent",
       "description": "Designs solutions and reviews architecture boundaries and technical decisions",
-      "prompt": "{file:./.ai-team/agents/software-architect.md}"
+      "prompt": "{file:./.ai-team/agents/software-architect.md}",
+      "model": "opencode/iceman-free"
     },
     "backend-developer": {
       "mode": "subagent",
       "description": "Implements Node.js/TypeScript API, auth, business rules and integrations",
-      "prompt": "{file:./.ai-team/agents/backend-developer.md}"
+      "prompt": "{file:./.ai-team/agents/backend-developer.md}",
+      "model": "opencode/iceman-free"
     },
     "frontend-developer": {
       "mode": "subagent",
       "description": "Implements Vue 3/TypeScript UI, API integration and accessibility",
-      "prompt": "{file:./.ai-team/agents/frontend-developer.md}"
+      "prompt": "{file:./.ai-team/agents/frontend-developer.md}",
+      "model": "opencode/iceman-free"
     },
     "database-engineer": {
       "mode": "subagent",
       "description": "Designs PostgreSQL schema, migrations, indexes and data integrity",
-      "prompt": "{file:./.ai-team/agents/database-engineer.md}"
+      "prompt": "{file:./.ai-team/agents/database-engineer.md}",
+      "model": "opencode/iceman-free"
     },
     "qa-engineer": {
       "mode": "subagent",
@@ -51,7 +55,8 @@
           "git filter-branch*": "deny",
           "git push*+*": "deny"
         }
-      }
+      },
+      "model": "opencode/iceman-free"
     },
     "code-reviewer": {
       "mode": "subagent",
@@ -59,7 +64,8 @@
       "prompt": "{file:./.ai-team/agents/code-reviewer.md}",
       "permission": {
         "edit": "deny"
-      }
+      },
+      "model": "opencode/iceman-free"
     },
     "devops-git-engineer": {
       "mode": "subagent",
@@ -71,12 +77,14 @@
           "git push --force*": "ask",
           "gh pr merge *": "ask"
         }
-      }
+      },
+      "model": "opencode/iceman-free"
     },
     "documentation-engineer": {
       "mode": "subagent",
       "description": "Keeps README, API docs, ADRs and setup notes aligned with the code",
-      "prompt": "{file:./.ai-team/agents/documentation-engineer.md}"
+      "prompt": "{file:./.ai-team/agents/documentation-engineer.md}",
+      "model": "opencode/iceman-free"
     },
     "security-lead": {
       "mode": "all",
@@ -141,7 +149,8 @@
           "scp *": "deny",
           "Copy-Item*": "deny"
         }
-      }
+      },
+      "model": "opencode/iceman-free"
     },
     "appsec-auditor": {
       "mode": "subagent",
@@ -203,7 +212,8 @@
           "scp *": "deny",
           "Copy-Item*": "deny"
         }
-      }
+      },
+      "model": "opencode/iceman-free"
     },
     "auth-security-auditor": {
       "mode": "subagent",
@@ -265,7 +275,8 @@
           "scp *": "deny",
           "Copy-Item*": "deny"
         }
-      }
+      },
+      "model": "opencode/iceman-free"
     },
     "dependency-auditor": {
       "mode": "subagent",
@@ -327,7 +338,8 @@
           "scp *": "deny",
           "Copy-Item*": "deny"
         }
-      }
+      },
+      "model": "opencode/iceman-free"
     },
     "infra-secrets-auditor": {
       "mode": "subagent",
@@ -389,7 +401,8 @@
           "scp *": "deny",
           "Copy-Item*": "deny"
         }
-      }
+      },
+      "model": "opencode/iceman-free"
     },
     "data-security-auditor": {
       "mode": "subagent",
@@ -451,7 +464,8 @@
           "scp *": "deny",
           "Copy-Item*": "deny"
         }
-      }
+      },
+      "model": "opencode/iceman-free"
     },
     "web-client-auditor": {
       "mode": "subagent",
@@ -513,7 +527,8 @@
           "scp *": "deny",
           "Copy-Item*": "deny"
         }
-      }
+      },
+      "model": "opencode/iceman-free"
     },
     "pentest-verifier": {
       "mode": "subagent",
@@ -575,7 +590,8 @@
           "scp *": "deny",
           "Copy-Item*": "deny"
         }
-      }
+      },
+      "model": "opencode/iceman-free"
     }
   }
 }

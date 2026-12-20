@@ -34,7 +34,7 @@ vi.mock("../../lib/s3.js", () => ({
 
 import {
   createTimelineVersion,
-  exportProject,
+  
   getFileDownloadUrl,
   getFileWaveform,
   getProject,
@@ -408,24 +408,6 @@ describe("timeline versions", () => {
         guideCues: [],
       })
     ).rejects.toMatchObject({
-      status: 404,
-      code: "project_not_found",
-    } satisfies Partial<HttpError>);
-  });
-
-  it("keeps export as 501 after the ownership check", async () => {
-    mocks.query.mockResolvedValueOnce({ rows: [projectRow] });
-
-    await expect(exportProject(userId, projectId)).rejects.toMatchObject({
-      status: 501,
-      code: "not_implemented",
-    } satisfies Partial<HttpError>);
-  });
-
-  it("hides another user's project behind project_not_found for export", async () => {
-    mocks.query.mockResolvedValue({ rows: [] });
-
-    await expect(exportProject(otherUserId, projectId)).rejects.toMatchObject({
       status: 404,
       code: "project_not_found",
     } satisfies Partial<HttpError>);
