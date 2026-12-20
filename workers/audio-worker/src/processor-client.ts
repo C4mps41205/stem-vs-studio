@@ -256,6 +256,8 @@ function validateTempoOutput(value: unknown, payload: TempoAnalysisPayload): Tem
     output.timeSignatureDen > 16 ||
     typeof output.beatOffsetMs !== "number" ||
     !Number.isInteger(output.beatOffsetMs) ||
+    output.beatOffsetMs < -60_000 ||
+    output.beatOffsetMs > 60_000 ||
     typeof output.beatCount !== "number" ||
     !Number.isInteger(output.beatCount) ||
     output.beatCount < 2 ||

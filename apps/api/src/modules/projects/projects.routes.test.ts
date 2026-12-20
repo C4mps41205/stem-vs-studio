@@ -153,6 +153,7 @@ describe("timeline routes", () => {
     mocks.createTimelineVersion.mockReset();
     mocks.setCurrentTimelineVersion.mockReset();
     mocks.exportProject.mockReset();
+    mocks.createTempoAnalysisJob.mockReset();
   });
 
   it("GET /api/projects/:projectId/timeline returns the current version", async () => {
@@ -258,6 +259,34 @@ describe("timeline routes", () => {
 
     expect(res.status).toBe(404);
     expect(res.body.error).toBe("timeline_not_found");
+  });
+
+  it("POST /api/projects/:projectId/tempo-analysis creates an analyze_tempo job", async () => {
+    mocks.createTempoAnalysisJob.mockResolvedValue({
+      id: "job-1",
+      type: "analyze_tempo",
+      status: "queued",
+    });
+
+    const res = await request(app)
+      .post(`/api/projects/${projectId}/tempo-analysis`)
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(201);
+    expect(mocks.createTempoAnalysisJob).toHaveBeenCalledWith(userId, projectId);
+  });
+
+  it("POST /api/projects/:projectId/tempo-analysis maps the active-job conflict", async () => {
+    mocks.createTempoAnalysisJob.mockRejectedValue(
+      new HttpError(409, "active_job_exists", "User already has a queued or running job.")
+    );
+
+    const res = await request(app)
+      .post(`/api/projects/${projectId}/tempo-analysis`)
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe("active_job_exists");
   });
 
   it("returns 501 for POST /api/projects/:projectId/export until M1 export lands", async () => {

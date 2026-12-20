@@ -343,6 +343,14 @@ export async function markTempoJobSucceeded(
     if (!jobResult.rows[0]) {
       throw new Error("Job is no longer running; refusing to persist tempo analysis");
     }
+    // Serialize with manual timeline edits, which lock the project row too.
+    const projectLock = await client.query<{ id: string }>(
+      `SELECT id FROM projects WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL FOR UPDATE`,
+      [payload.projectId, payload.userId]
+    );
+    if (!projectLock.rows[0]) {
+      throw new Error("Project is no longer available for this job");
+    }
 
     const next = await client.query<{ version_number: number }>(
       `SELECT COALESCE(MAX(version_number),0)+1 AS version_number
@@ -372,10 +380,10 @@ export async function markTempoJobSucceeded(
 
     const updatedJob = await client.query(
       `UPDATE jobs
-       SET status='succeeded',output_json=$2::jsonb,error_code=NULL,error_message=NULL,
-           finished_at=NOW(),updated_at=NOW()
+       SET status='succeeded',timeline_version_id=$3,output_json=$2::jsonb,
+           error_code=NULL,error_message=NULL,finished_at=NOW(),updated_at=NOW()
        WHERE id=$1 AND status='running'`,
-      [payload.jobId, JSON.stringify({ timelineVersionId, ...output })]
+      [payload.jobId, JSON.stringify({ timelineVersionId, ...output }), timelineVersionId]
     );
     const updatedProject = await client.query(
       `UPDATE projects SET current_timeline_version_id=$1,updated_at=NOW()

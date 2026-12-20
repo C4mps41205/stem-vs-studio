@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Pool, PoolClient } from "pg";
-import { markJobSucceeded } from "./db.js";
-import type { ProcessorOutput, SeparationPayload } from "./processor-client.js";
+import { markJobSucceeded, markTempoJobRunning, markTempoJobSucceeded } from "./db.js";
+import type {
+  ProcessorOutput,
+  SeparationPayload,
+  TempoAnalysisOutput,
+  TempoAnalysisPayload,
+} from "./processor-client.js";
 
 const payload: SeparationPayload = {
   jobId: "00000000-0000-0000-0000-000000000001",
@@ -121,4 +126,105 @@ test("does not finalize a job if its waveform audio object is missing", async ()
   );
   assert.ok(calls.some((call) => call.query === "ROLLBACK"));
   assert.ok(!calls.some((call) => call.query.includes("SET status='succeeded'")));
+});
+
+const tempoPayload: TempoAnalysisPayload = {
+  jobId: "00000000-0000-0000-0000-000000000001",
+  projectId: "00000000-0000-0000-0000-000000000002",
+  userId: "00000000-0000-0000-0000-000000000003",
+  sourceObjectKey: "users/user-id/uploads/source.wav",
+};
+
+const tempoOutput: TempoAnalysisOutput = {
+  bpm: 120.5,
+  timeSignatureNum: 4,
+  timeSignatureDen: 4,
+  beatOffsetMs: 0,
+  tempoMap: [
+    { positionMs: 0, bpm: 120.5 },
+    { positionMs: 30_000, bpm: 122 },
+  ],
+  beatCount: 64,
+  durationMs: 30_000,
+  confidence: 0.7,
+};
+
+function createTempoPool(options: { jobRunning?: boolean } = {}) {
+  const calls: Array<{ query: string; values?: unknown[] }> = [];
+  const client = {
+    async query(query: string, values?: unknown[]) {
+      calls.push({ query, values });
+      if (query.includes("JOIN projects") && query.includes("FOR UPDATE OF j,p")) {
+        return {
+          rows: [
+            {
+              status: "queued",
+              project_id: tempoPayload.projectId,
+              user_id: tempoPayload.userId,
+              type: "analyze_tempo",
+              source_object_key: tempoPayload.sourceObjectKey,
+              upload_status: "uploaded",
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (query.includes("SELECT id FROM jobs")) {
+        return {
+          rows: options.jobRunning === false ? [] : [{ id: tempoPayload.jobId }],
+          rowCount: 1,
+        };
+      }
+      if (query.includes("SELECT id FROM projects") && query.includes("FOR UPDATE")) {
+        return { rows: [{ id: tempoPayload.projectId }], rowCount: 1 };
+      }
+      if (query.includes("COALESCE(MAX(version_number)")) {
+        return { rows: [{ version_number: 3 }], rowCount: 1 };
+      }
+      if (query.includes("INSERT INTO timeline_versions")) {
+        return { rows: [{ id: "version-3" }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+    release() {},
+  } as unknown as PoolClient;
+  return { pool: { connect: async () => client } as unknown as Pool, calls };
+}
+
+test("marks a queued tempo job running without touching project status", async () => {
+  const { pool, calls } = createTempoPool();
+
+  assert.equal(await markTempoJobRunning(pool, tempoPayload), true);
+  assert.ok(calls.some((call) => call.query.includes("SET status='running'")));
+  assert.ok(!calls.some((call) => call.query.includes("UPDATE projects")));
+  assert.ok(calls.some((call) => call.query === "COMMIT"));
+});
+
+test("persists an immutable auto timeline version for a succeeded tempo job", async () => {
+  const { pool, calls } = createTempoPool();
+
+  await markTempoJobSucceeded(pool, tempoPayload, tempoOutput);
+
+  const insert = calls.find((call) => call.query.includes("INSERT INTO timeline_versions"));
+  assert.ok(insert);
+  assert.ok(insert.query.includes("'auto'"));
+  assert.equal(insert.values?.[1], 3);
+  assert.equal(insert.values?.[0], tempoPayload.projectId);
+  const projectLock = calls.find(
+    (call) => call.query.includes("SELECT id FROM projects") && call.query.includes("FOR UPDATE")
+  );
+  assert.ok(projectLock, "the project row must be locked before computing the version number");
+  const jobUpdate = calls.find((call) => call.query.includes("SET status='succeeded'"));
+  assert.equal(jobUpdate?.values?.[2], "version-3");
+  const pointerUpdate = calls.find((call) => call.query.includes("current_timeline_version_id"));
+  assert.equal(pointerUpdate?.values?.[0], "version-3");
+  assert.ok(calls.some((call) => call.query === "COMMIT"));
+});
+
+test("rolls back when the tempo job is no longer running", async () => {
+  const { pool, calls } = createTempoPool({ jobRunning: false });
+
+  await assert.rejects(markTempoJobSucceeded(pool, tempoPayload, tempoOutput));
+  assert.ok(calls.some((call) => call.query === "ROLLBACK"));
+  assert.ok(!calls.some((call) => call.query.includes("INSERT INTO timeline_versions")));
 });
