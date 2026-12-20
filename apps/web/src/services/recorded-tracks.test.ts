@@ -127,6 +127,9 @@ describe("recorded tracks client", () => {
     await expect(saveRecording(projectId, { blob, startOffsetMs: 4200 })).resolves.toEqual(track);
 
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    // The take is padded up to the playhead offset before it is uploaded.
+    const sent = mocks.fetch.mock.calls[0][1].body as Blob;
+    expect(sent.size).toBeGreaterThan(blob.size);
     expect(mocks.authenticatedRequest.mock.calls.map(([path]) => path)).toEqual([
       `/api/projects/${projectId}/recorded-tracks/uploads`,
       `/api/projects/${projectId}/recorded-tracks/${upload.fileId}/complete`,

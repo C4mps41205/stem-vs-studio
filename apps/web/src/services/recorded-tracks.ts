@@ -117,7 +117,8 @@ export async function uploadRecordingBlob(
       body: blob,
       signal
     });
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error;
     throw new ApiError(0, "network_error", "The recording could not be uploaded. Check your connection.");
   }
   if (!response.ok) {

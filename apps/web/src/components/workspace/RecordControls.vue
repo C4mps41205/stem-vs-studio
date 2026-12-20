@@ -104,9 +104,10 @@ function onDeviceChange(event: Event) {
     </div>
 
     <p
-      aria-live="polite"
+      :aria-live="state.phase === 'error' ? 'assertive' : 'polite'"
       class="text-xs"
       :class="state.phase === 'error' ? 'text-rose-200' : 'text-muted'"
+      :role="state.phase === 'error' ? 'alert' : undefined"
     >
       {{ statusText }}
     </p>

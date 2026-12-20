@@ -134,6 +134,29 @@ describe("recording session", () => {
     expect(session.getState()).toEqual({ phase: "idle" });
   });
 
+  it("cancel during stem playback never starts a recorder", async () => {
+    let resolvePlay!: () => void;
+    const { deps } = createDeps({
+      playStems: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolvePlay = resolve;
+          })
+      )
+    });
+    const session = createRecordingSession(deps);
+
+    const started = session.start();
+    await vi.waitFor(() => expect(deps.playStems).toHaveBeenCalled());
+    session.cancel();
+    resolvePlay();
+    await started;
+
+    expect(deps.createRecorder).not.toHaveBeenCalled();
+    expect(deps.pauseStems).toHaveBeenCalled();
+    expect(session.getState()).toEqual({ phase: "idle" });
+  });
+
   it("cancel while recording discards the take and pauses the stems", async () => {
     const { deps, recorder } = createDeps();
     const session = createRecordingSession(deps);

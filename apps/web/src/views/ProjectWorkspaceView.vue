@@ -1048,7 +1048,7 @@ onBeforeUnmount(() => {
     <template v-else-if="project">
       <div class="flex items-center justify-between gap-2 px-3 pt-2 sm:px-5">
         <p class="text-[11px] uppercase tracking-wider text-muted">
-          {{ workspaceTracks.length }} {{ workspaceTracks.length === 1 ? "track" : "tracks" }} · source, metronome and stems
+          {{ workspaceTracks.length }} {{ workspaceTracks.length === 1 ? "track" : "tracks" }} · source, metronome, stems and takes
         </p>
         <div v-if="timelineScroll.canScrollLeft || timelineScroll.canScrollRight" class="flex items-center gap-2">
           <button

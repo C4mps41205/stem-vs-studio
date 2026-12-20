@@ -30,23 +30,24 @@ export type RecordingSession = {
   cancel(): void;
 };
 
+function stopTracks(stream: MediaStream | null) {
+  if (!stream) return;
+  for (const track of stream.getTracks()) track.stop();
+}
+
 export function createRecordingSession(deps: RecordingSessionDeps): RecordingSession {
   let state: RecordingState = { phase: "idle" };
   let recorder: Recorder | null = null;
   let activeStream: MediaStream | null = null;
   let startOffsetMs = 0;
   let playingStems = false;
-  let canceled = false;
+  // Every start (and every cancel) bumps the generation; a stale start never
+  // mutates state or keeps resources after its awaits settle.
+  let startGeneration = 0;
 
   function setState(next: RecordingState) {
     state = next;
     deps.onStateChange?.(next);
-  }
-
-  function releaseStream() {
-    if (!activeStream) return;
-    for (const track of activeStream.getTracks()) track.stop();
-    activeStream = null;
   }
 
   function stopStems() {
@@ -56,34 +57,52 @@ export function createRecordingSession(deps: RecordingSessionDeps): RecordingSes
   }
 
   function isBusy(): boolean {
-    return state.phase === "requesting" || state.phase === "countin" || state.phase === "recording" || state.phase === "uploading";
+    return (
+      state.phase === "requesting" ||
+      state.phase === "countin" ||
+      state.phase === "recording" ||
+      state.phase === "uploading"
+    );
   }
 
   async function start(deviceId?: string): Promise<void> {
     if (isBusy()) return;
-    canceled = false;
+    const generation = ++startGeneration;
+    const isCurrent = () => generation === startGeneration;
+    let stream: MediaStream | null = null;
+
     setState({ phase: "requesting" });
     try {
-      const stream = await deps.requestMicrophone(deviceId);
-      activeStream = stream;
-      if (canceled) {
-        releaseStream();
-        setState({ phase: "idle" });
+      stream = await deps.requestMicrophone(deviceId);
+      if (!isCurrent()) {
+        stopTracks(stream);
         return;
       }
+      activeStream = stream;
 
       setState({ phase: "countin", beat: 0 });
       await deps.countIn(deps.beatsPerBar(), deps.getBpm(), (beat) => {
-        if (!canceled) setState({ phase: "countin", beat });
+        if (isCurrent()) setState({ phase: "countin", beat });
       });
-      if (canceled) {
-        releaseStream();
-        setState({ phase: "idle" });
+      if (!isCurrent()) {
+        if (activeStream === stream) {
+          stopTracks(stream);
+          activeStream = null;
+        }
         return;
       }
 
-      await deps.playStems();
       playingStems = true;
+      await deps.playStems();
+      if (!isCurrent()) {
+        stopStems();
+        if (activeStream === stream) {
+          stopTracks(stream);
+          activeStream = null;
+        }
+        return;
+      }
+
       const current = deps.createRecorder({
         onAutoStop: () => {
           void finishTake();
@@ -91,16 +110,34 @@ export function createRecordingSession(deps: RecordingSessionDeps): RecordingSes
       });
       recorder = current;
       await current.start(stream, (level) => {
-        if (state.phase === "recording") setState({ phase: "recording", level, startOffsetMs });
+        if (isCurrent() && state.phase === "recording") {
+          setState({ phase: "recording", level, startOffsetMs });
+        }
       });
+      if (!isCurrent()) {
+        current.cancel();
+        recorder = null;
+        stopStems();
+        if (activeStream === stream) {
+          stopTracks(stream);
+          activeStream = null;
+        }
+        return;
+      }
+
       // Sampled after the capture really started so the take is not placed early.
       startOffsetMs = deps.currentPlayheadMs();
       activeStream = null;
       setState({ phase: "recording", level: null, startOffsetMs });
     } catch (error) {
-      releaseStream();
+      if (stream) stopTracks(stream);
+      if (activeStream === stream) activeStream = null;
+      if (recorder) {
+        recorder.cancel();
+        recorder = null;
+      }
       stopStems();
-      recorder = null;
+      if (!isCurrent()) return;
       setState({ phase: "error", message: errorMessage(error, "Recording could not start.") });
     }
   }
@@ -128,8 +165,9 @@ export function createRecordingSession(deps: RecordingSessionDeps): RecordingSes
   }
 
   function cancel(): void {
-    canceled = true;
-    releaseStream();
+    startGeneration += 1;
+    stopTracks(activeStream);
+    activeStream = null;
     recorder?.cancel();
     recorder = null;
     stopStems();
