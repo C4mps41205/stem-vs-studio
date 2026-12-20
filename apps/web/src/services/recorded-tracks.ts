@@ -64,7 +64,7 @@ function parseUpload(value: unknown): RecordedUpload {
     uploadUrl: value.uploadUrl,
     method: value.method,
     headers,
-    expiresInSeconds: value.expiresInSeconds
+    expiresInSeconds: value.expiresInSeconds,
   };
 }
 
@@ -77,14 +77,18 @@ function parseTrack(value: unknown): RecordedTrack {
     !(value.sourceFileId === null || typeof value.sourceFileId === "string") ||
     typeof value.startOffsetMs !== "number"
   ) {
-    throw new ApiError(502, "invalid_recording_response", "The API returned an invalid recorded track.");
+    throw new ApiError(
+      502,
+      "invalid_recording_response",
+      "The API returned an invalid recorded track."
+    );
   }
   return {
     id: value.id,
     type: value.type,
     name: value.name,
     sourceFileId: value.sourceFileId,
-    startOffsetMs: value.startOffsetMs
+    startOffsetMs: value.startOffsetMs,
   };
 }
 
@@ -98,7 +102,7 @@ export async function initiateRecordedUpload(
     {
       method: "POST",
       body: { contentType: input.contentType ?? "audio/wav", sizeBytes: input.sizeBytes },
-      signal
+      signal,
     }
   );
   return parseUpload(response);
@@ -115,11 +119,15 @@ export async function uploadRecordingBlob(
       method: upload.method,
       headers: upload.headers,
       body: blob,
-      signal
+      signal,
     });
   } catch (error) {
     if (signal?.aborted) throw error;
-    throw new ApiError(0, "network_error", "The recording could not be uploaded. Check your connection.");
+    throw new ApiError(
+      0,
+      "network_error",
+      "The recording could not be uploaded. Check your connection."
+    );
   }
   if (!response.ok) {
     throw new ApiError(response.status, "upload_failed", "The recording could not be uploaded.");
@@ -147,7 +155,7 @@ export async function uploadRecordingWaveform(
   await authenticatedRequest<unknown>(`/api/files/${encodeURIComponent(fileId)}/waveform`, {
     method: "POST",
     body: waveform,
-    signal
+    signal,
   });
 }
 
@@ -156,18 +164,21 @@ export async function updateRecordedTrack(
   update: RecordedTrackUpdate,
   signal?: AbortSignal
 ): Promise<RecordedTrack> {
-  const response = await authenticatedRequest<unknown>(`/api/tracks/${encodeURIComponent(trackId)}`, {
-    method: "PATCH",
-    body: update,
-    signal
-  });
+  const response = await authenticatedRequest<unknown>(
+    `/api/tracks/${encodeURIComponent(trackId)}`,
+    {
+      method: "PATCH",
+      body: update,
+      signal,
+    }
+  );
   return parseTrack(response);
 }
 
 export async function deleteRecordedTrack(trackId: string, signal?: AbortSignal): Promise<void> {
   await authenticatedRequest<unknown>(`/api/tracks/${encodeURIComponent(trackId)}`, {
     method: "DELETE",
-    signal
+    signal,
   });
 }
 
@@ -213,7 +224,11 @@ function parseWav(wav: ArrayBuffer): ParsedWav {
 
   const frames = channels > 0 ? Math.floor(dataLength / (2 * channels)) : 0;
   if (bitsPerSample !== 16 || channels <= 0 || sampleRate <= 0 || dataOffset < 0 || frames <= 0) {
-    throw new ApiError(400, "invalid_wav", "The recorded audio is not a valid 16-bit PCM WAV file.");
+    throw new ApiError(
+      400,
+      "invalid_wav",
+      "The recorded audio is not a valid 16-bit PCM WAV file."
+    );
   }
 
   const samples = new Float32Array(frames);
@@ -249,7 +264,7 @@ export function computeWaveformPeaks(wav: ArrayBuffer, bucketCount = 1024): Wave
     algorithm: "ffmpeg-mono-peak-v1",
     normalization: "global_peak",
     durationMs: Math.max(1, Math.round((frames / sampleRate) * 1000)),
-    peaks: normalized
+    peaks: normalized,
   };
 }
 

@@ -18,8 +18,8 @@ const mocks = vi.hoisted(() => ({
     resume: vi.fn(() => Promise.resolve()),
     suspend: vi.fn(() => Promise.resolve()),
     dispose: vi.fn(),
-    latencySeconds: vi.fn(() => 0)
-  }
+    latencySeconds: vi.fn(() => 0),
+  },
 }));
 
 vi.mock("vue-router", () => ({
@@ -27,25 +27,25 @@ vi.mock("vue-router", () => ({
   useRouter: () => ({ replace: vi.fn() }),
   RouterLink: {
     props: ["to"],
-    template: "<a><slot /></a>"
-  }
+    template: "<a><slot /></a>",
+  },
 }));
 
 vi.mock("../services/projects", () => ({
   getProjectDetails: mocks.getProjectDetails,
-  updatePlaybackPreferences: mocks.updatePlaybackPreferences
+  updatePlaybackPreferences: mocks.updatePlaybackPreferences,
 }));
 
 vi.mock("../services/separation", () => ({
   getSeparationJob: mocks.getSeparationJob,
   listProjectSeparationJobs: vi.fn(),
-  SEPARATION_MODELS: [{ value: "2stems", label: "2 stems" }]
+  SEPARATION_MODELS: [{ value: "2stems", label: "2 stems" }],
 }));
 
 vi.mock("../services/audio-media", () => ({
   downloadAudioFile: vi.fn(),
   getFileMediaUrl: mocks.getFileMediaUrl,
-  getFileWaveform: mocks.getFileWaveform
+  getFileWaveform: mocks.getFileWaveform,
 }));
 
 vi.mock("../services/pitch-shift", async (importOriginal) => {
@@ -84,9 +84,12 @@ describe("project workspace", () => {
     mocks.pitchShift.latencySeconds.mockReturnValue(0);
     mocks.detectKey.mockResolvedValue({ key: "C", confidence: 0 });
     mocks.updatePlaybackPreferences.mockImplementation(
-      async (_projectId: string, update: { originalKey?: string | null; pitchOffset?: number }) => ({
+      async (
+        _projectId: string,
+        update: { originalKey?: string | null; pitchOffset?: number }
+      ) => ({
         originalKey: update.originalKey ?? null,
-        pitchOffset: update.pitchOffset ?? 0
+        pitchOffset: update.pitchOffset ?? 0,
       })
     );
     mocks.getProjectDetails.mockResolvedValue({
@@ -99,7 +102,7 @@ describe("project workspace", () => {
       pitchOffset: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
-      tracks: []
+      tracks: [],
     });
     mocks.getSeparationJob.mockResolvedValue({
       id: "job-1",
@@ -110,13 +113,13 @@ describe("project workspace", () => {
       errorMessage: null,
       stems: [
         { fileObjectId: "vocals-file", stemKind: "vocals", name: "vocals.wav", sizeBytes: 100 },
-        { fileObjectId: "other-file", stemKind: "other", name: "other.wav", sizeBytes: 100 }
-      ]
+        { fileObjectId: "other-file", stemKind: "other", name: "other.wav", sizeBytes: 100 },
+      ],
     });
     mocks.getFileMediaUrl.mockImplementation(async (fileId: string) => ({
       fileId,
       url: `https://storage.example/${fileId}`,
-      expiresInSeconds: 3600
+      expiresInSeconds: 3600,
     }));
     mocks.getFileWaveform.mockImplementation(async (fileId: string) => ({
       fileId,
@@ -125,8 +128,8 @@ describe("project workspace", () => {
         algorithm: "ffmpeg-mono-peak-v1",
         durationMs: 6000,
         normalization: "global_peak",
-        peaks: [0.5]
-      }
+        peaks: [0.5],
+      },
     }));
   });
 
@@ -150,7 +153,7 @@ describe("project workspace", () => {
       clientWidth: { configurable: true, value: 320 },
       scrollWidth: { configurable: true, value: 864 },
       scrollLeft: { configurable: true, writable: true, value: 0 },
-      scrollBy: { configurable: true, value: scrollBy }
+      scrollBy: { configurable: true, value: scrollBy },
     });
     await viewport.trigger("scroll");
     await nextTick();
@@ -163,14 +166,19 @@ describe("project workspace", () => {
     element.scrollLeft = 240;
     await viewport.trigger("scroll");
     await nextTick();
-    expect((wrapper.get('button[aria-label="Scroll timeline left"]').element as HTMLButtonElement).disabled).toBe(false);
+    expect(
+      (wrapper.get('button[aria-label="Scroll timeline left"]').element as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
   });
 
   it("mutes the original mix by default when separated stems are available", async () => {
     const wrapper = mount(ProjectWorkspaceView);
     await flushPromises();
 
-    expect(wrapper.get('button[aria-label="Unmute Original mix"]').attributes("aria-pressed")).toBe("true");
+    expect(wrapper.get('button[aria-label="Unmute Original mix"]').attributes("aria-pressed")).toBe(
+      "true"
+    );
   });
 
   it("routes transport pitch changes to the shifter", async () => {
@@ -192,7 +200,7 @@ describe("project workspace", () => {
       pitchOffset: -3,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
-      tracks: []
+      tracks: [],
     });
 
     const wrapper = mount(ProjectWorkspaceView);
@@ -207,9 +215,12 @@ describe("project workspace", () => {
     const blob = {
       size: 8,
       arrayBuffer: vi.fn(async () => new ArrayBuffer(8)),
-      slice: vi.fn()
+      slice: vi.fn(),
     };
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, blob: async () => blob })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, blob: async () => blob }))
+    );
     const restoreObjectUrls = stubObjectUrls();
     mocks.detectKey.mockResolvedValue({ key: "G", confidence: 0.8 });
 
@@ -230,9 +241,12 @@ describe("project workspace", () => {
     const blob = {
       size: 8,
       arrayBuffer: vi.fn(async () => new ArrayBuffer(8)),
-      slice: vi.fn()
+      slice: vi.fn(),
     };
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, blob: async () => blob })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, blob: async () => blob }))
+    );
     const restoreObjectUrls = stubObjectUrls();
     mocks.getProjectDetails.mockResolvedValue({
       id: "project-1",
@@ -244,7 +258,7 @@ describe("project workspace", () => {
       pitchOffset: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
-      tracks: []
+      tracks: [],
     });
     mocks.detectKey.mockResolvedValue({ key: "G", confidence: 0.8 });
 
@@ -271,7 +285,7 @@ describe("project workspace", () => {
       pitchOffset: 2,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
-      tracks: []
+      tracks: [],
     });
 
     const wrapper = mount(ProjectWorkspaceView);
@@ -288,7 +302,7 @@ describe("project workspace", () => {
     await vi.advanceTimersByTimeAsync(700);
     expect(mocks.updatePlaybackPreferences).toHaveBeenCalledWith("project-1", {
       originalKey: "D",
-      pitchOffset: 3
+      pitchOffset: 3,
     });
     wrapper.unmount();
   });

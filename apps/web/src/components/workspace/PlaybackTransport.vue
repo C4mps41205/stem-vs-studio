@@ -25,7 +25,7 @@ const props = withDefaults(
     keyLabel: "C",
     pitchOffset: 0,
     masterVolume: 1,
-    gridUnit: "beats"
+    gridUnit: "beats",
   }
 );
 
@@ -80,7 +80,9 @@ function togglePlayback() {
 </script>
 
 <template>
-  <footer class="sticky bottom-0 z-20 border-t border-line bg-panel/95 shadow-[0_-12px_30px_rgba(0,0,0,0.28)] backdrop-blur">
+  <footer
+    class="sticky bottom-0 z-20 border-t border-line bg-panel/95 shadow-[0_-12px_30px_rgba(0,0,0,0.28)] backdrop-blur"
+  >
     <input
       class="block h-1.5 w-full cursor-pointer accent-accent disabled:cursor-not-allowed"
       aria-label="Seek through the song"
@@ -100,7 +102,9 @@ function togglePlayback() {
           >
             <i aria-hidden="true" class="fa-solid fa-bars text-base" />
           </summary>
-          <div class="menu-panel menu-panel-up absolute bottom-full left-0 z-30 mb-2 w-48 origin-bottom rounded-lg border border-line bg-panel p-1 shadow-xl shadow-black/30">
+          <div
+            class="menu-panel menu-panel-up absolute bottom-full left-0 z-30 mb-2 w-48 origin-bottom rounded-lg border border-line bg-panel p-1 shadow-xl shadow-black/30"
+          >
             <button
               class="flex w-full items-center rounded-md px-3 py-2 text-left text-xs font-medium text-muted hover:bg-panel-raised hover:text-primary"
               type="button"
@@ -155,7 +159,11 @@ function togglePlayback() {
           </button>
           <button
             class="flex size-9 items-center justify-center rounded-full border transition-colors"
-            :class="loop ? 'border-accent bg-accent/10 text-accent' : 'border-transparent text-muted hover:bg-panel-raised hover:text-primary'"
+            :class="
+              loop
+                ? 'border-accent bg-accent/10 text-accent'
+                : 'border-transparent text-muted hover:bg-panel-raised hover:text-primary'
+            "
             aria-label="Toggle loop"
             :aria-pressed="loop"
             type="button"
@@ -202,7 +210,9 @@ function togglePlayback() {
             +
           </button>
         </div>
-        <div class="hidden items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-muted md:flex">
+        <div
+          class="hidden items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-muted md:flex"
+        >
           <span class="tabular-nums text-primary">{{ bpm }}</span>
           <span>BPM</span>
           <span>·</span>
@@ -213,9 +223,14 @@ function togglePlayback() {
             class="flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-semibold text-muted hover:border-accent/50 hover:text-primary [&::-webkit-details-marker]:hidden"
           >
             Export
-            <i aria-hidden="true" class="fa-solid fa-chevron-down text-sm transition-transform group-open:rotate-180" />
+            <i
+              aria-hidden="true"
+              class="fa-solid fa-chevron-down text-sm transition-transform group-open:rotate-180"
+            />
           </summary>
-          <div class="menu-panel menu-panel-up absolute bottom-full right-0 z-30 mb-2 w-48 origin-bottom rounded-lg border border-line bg-panel p-1 shadow-xl shadow-black/30">
+          <div
+            class="menu-panel menu-panel-up absolute bottom-full right-0 z-30 mb-2 w-48 origin-bottom rounded-lg border border-line bg-panel p-1 shadow-xl shadow-black/30"
+          >
             <button
               class="flex w-full items-center rounded-md px-3 py-2 text-left text-xs font-medium text-muted hover:bg-panel-raised hover:text-primary"
               type="button"

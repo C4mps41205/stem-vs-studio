@@ -39,7 +39,7 @@ export const REDACT_PATHS = [
   "*.*.refreshToken",
   "accessToken",
   "*.accessToken",
-  "*.*.accessToken"
+  "*.*.accessToken",
 ];
 
 const ERROR_FIELDS = ["message", "stack", "status", "statusCode", "code"] as const;
@@ -52,7 +52,11 @@ export function serializeError(error: unknown): Record<string, unknown> {
   if (!error || typeof error !== "object") return {};
   const source = error as Record<string, unknown>;
   const type =
-    typeof source.type === "string" ? source.type : typeof source.name === "string" ? source.name : "Error";
+    typeof source.type === "string"
+      ? source.type
+      : typeof source.name === "string"
+        ? source.name
+        : "Error";
   const serialized: Record<string, unknown> = { type };
   for (const field of ERROR_FIELDS) {
     const value = source[field];
@@ -74,7 +78,7 @@ export function serializeRequest(request: Record<string, unknown>): Record<strin
     url: url.split("?")[0],
     headers: request.headers,
     remoteAddress: request.remoteAddress,
-    remotePort: request.remotePort
+    remotePort: request.remotePort,
   };
 }
 
@@ -82,7 +86,7 @@ const LEVELS_BY_RANK: Array<{ min: number; level: LogLevel }> = [
   { min: 50, level: "error" },
   { min: 40, level: "warn" },
   { min: 30, level: "info" },
-  { min: 0, level: "debug" }
+  { min: 0, level: "debug" },
 ];
 
 const IGNORED_RECORD_KEYS = new Set(["level", "time", "msg", "pid", "hostname", "service"]);
@@ -110,7 +114,8 @@ export function toLogEntry(record: Record<string, unknown>): LogEntry | undefine
   for (const [key, value] of Object.entries(record)) {
     if (!IGNORED_RECORD_KEYS.has(key)) contextSource[key] = value;
   }
-  const context = Object.keys(contextSource).length > 0 ? sanitizeContext(contextSource) : undefined;
+  const context =
+    Object.keys(contextSource).length > 0 ? sanitizeContext(contextSource) : undefined;
 
   return {
     id: randomUUID(),
@@ -118,7 +123,7 @@ export function toLogEntry(record: Record<string, unknown>): LogEntry | undefine
     level,
     source: "api",
     message: typeof record.msg === "string" ? record.msg : "",
-    ...(context ? { context } : {})
+    ...(context ? { context } : {}),
   };
 }
 
@@ -137,7 +142,7 @@ function ingest(line: string): void {
 export const bufferDestination: pino.DestinationStream = {
   write(chunk: string): void {
     for (const line of chunk.split("\n")) ingest(line);
-  }
+  },
 };
 
 /**
@@ -156,7 +161,7 @@ export function buildLoggerOptions(level: string): pino.LoggerOptions {
     level,
     base: { service: "stem-vs-studio-api" },
     serializers: { err: serializeError, req: serializeRequest },
-    redact: { paths: REDACT_PATHS, censor: "[redacted]" }
+    redact: { paths: REDACT_PATHS, censor: "[redacted]" },
   };
 }
 
@@ -166,7 +171,7 @@ function createLogger(): pino.Logger {
     buildLoggerOptions(env.LOG_LEVEL),
     pino.multistream([
       { level: env.LOG_LEVEL, stream: process.stdout },
-      { level: "trace", stream: bufferDestination }
+      { level: "trace", stream: bufferDestination },
     ])
   );
 }

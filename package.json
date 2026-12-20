@@ -1,0 +1,20 @@
+{
+  "name": "stem-vs-studio",
+  "private": true,
+  "description": "Shared development tooling for the Stem VS Studio monorepo.",
+  "scripts": {
+    "lint": "eslint apps workers",
+    "lint:fix": "eslint apps workers --fix",
+    "format": "prettier --write \"apps/**/*.{ts,vue,json,css}\" \"workers/**/*.{ts,json}\" \"*.{json,mjs,yml,yaml}\"",
+    "format:check": "prettier --check \"apps/**/*.{ts,vue,json,css}\" \"workers/**/*.{ts,json}\" \"*.{json,mjs,yml,yaml}\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "typescript-eslint": "^8.76.0",
+    "vue-eslint-parser": "^10.5.1"
+  }
+}

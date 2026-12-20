@@ -15,7 +15,7 @@ const adminUrl = process.env.TEST_DATABASE_URL;
 const suite = adminUrl ? describe : describe.skip;
 
 const mail = vi.hoisted(() => ({
-  sent: [] as { to: string; subject: string; token: string }[]
+  sent: [] as { to: string; subject: string; token: string }[],
 }));
 
 vi.mock("../../lib/mailer.js", () => ({
@@ -25,13 +25,13 @@ vi.mock("../../lib/mailer.js", () => ({
   buildVerificationEmail: ({ email, token }: { email: string; token: string }) => ({
     to: email,
     subject: "verify",
-    token
+    token,
   }),
   buildPasswordResetEmail: ({ email, token }: { email: string; token: string }) => ({
     to: email,
     subject: "reset",
-    token
-  })
+    token,
+  }),
 }));
 
 const meta = { ip: "127.0.0.1", userAgent: "vitest-integration" };
@@ -69,7 +69,9 @@ suite("auth integration against disposable Postgres", () => {
   }, 60_000);
 
   function lastMailFor(to: string, subject: string): { token: string } {
-    const found = [...mail.sent].reverse().find((entry) => entry.to === to && entry.subject === subject);
+    const found = [...mail.sent]
+      .reverse()
+      .find((entry) => entry.to === to && entry.subject === subject);
     if (!found) throw new Error(`No ${subject} mail captured for ${to}`);
     return found;
   }
@@ -93,7 +95,7 @@ suite("auth integration against disposable Postgres", () => {
     await auth.register({ email, password: "Password123!" }, meta);
     await expect(auth.login({ email, password: "Password123!" }, meta)).rejects.toMatchObject({
       status: 403,
-      code: "email_not_verified"
+      code: "email_not_verified",
     });
 
     await auth.verifyEmail(lastMailFor(email, "verify").token, meta);
@@ -109,11 +111,11 @@ suite("auth integration against disposable Postgres", () => {
     // Reusing the rotated token must revoke the whole family.
     await expect(auth.refresh(login.refreshToken, meta)).rejects.toMatchObject({
       status: 401,
-      code: "invalid_refresh_token"
+      code: "invalid_refresh_token",
     });
     await expect(auth.refresh(rotated.refreshToken, meta)).rejects.toMatchObject({
       status: 401,
-      code: "invalid_refresh_token"
+      code: "invalid_refresh_token",
     });
 
     const second = (await auth.login({ email, password: "Password123!" }, meta)) as {
@@ -122,7 +124,7 @@ suite("auth integration against disposable Postgres", () => {
     await auth.logout(second.refreshToken, meta);
     await expect(auth.refresh(second.refreshToken, meta)).rejects.toMatchObject({
       status: 401,
-      code: "invalid_refresh_token"
+      code: "invalid_refresh_token",
     });
   });
 
@@ -139,19 +141,19 @@ suite("auth integration against disposable Postgres", () => {
     await auth.resetPassword(token, "NewPassword456!", meta);
     await expect(auth.resetPassword(token, "Another789!", meta)).rejects.toMatchObject({
       status: 400,
-      code: "invalid_or_expired_token"
+      code: "invalid_or_expired_token",
     });
 
     await expect(auth.login({ email, password: "Password123!" }, meta)).rejects.toMatchObject({
       status: 401,
-      code: "invalid_credentials"
+      code: "invalid_credentials",
     });
     await expect(auth.refresh(session.refreshToken, meta)).rejects.toMatchObject({
       status: 401,
-      code: "invalid_refresh_token"
+      code: "invalid_refresh_token",
     });
     await expect(auth.login({ email, password: "NewPassword456!" }, meta)).resolves.toMatchObject({
-      accessToken: expect.any(String)
+      accessToken: expect.any(String),
     });
   });
 
@@ -162,34 +164,41 @@ suite("auth integration against disposable Postgres", () => {
     const userId = user.rows[0].id;
 
     const setup = await auth.setupTotp(userId, meta);
-    const confirm = await auth.confirmTotp(userId, (await totpFor(setup.secret)), meta);
+    const confirm = await auth.confirmTotp(userId, await totpFor(setup.secret), meta);
     expect(confirm.recoveryCodes).toHaveLength(10);
 
     await expect(auth.login({ email, password: "Password123!" }, meta)).resolves.toEqual({
-      requiresTwoFactor: true
+      requiresTwoFactor: true,
     });
     await expect(
       auth.login({ email, password: "Password123!", totpCode: "000000" }, meta)
     ).rejects.toMatchObject({ status: 401, code: "invalid_two_factor_code" });
 
     await expect(
-      auth.login({ email, password: "Password123!", totpCode: (await totpFor(setup.secret)) }, meta)
+      auth.login({ email, password: "Password123!", totpCode: await totpFor(setup.secret) }, meta)
     ).resolves.toMatchObject({ accessToken: expect.any(String) });
 
     const recoveryCode = confirm.recoveryCodes[0];
-    await expect(auth.login({ email, password: "Password123!", recoveryCode }, meta)).resolves.toMatchObject({
-      accessToken: expect.any(String)
+    await expect(
+      auth.login({ email, password: "Password123!", recoveryCode }, meta)
+    ).resolves.toMatchObject({
+      accessToken: expect.any(String),
     });
-    await expect(auth.login({ email, password: "Password123!", recoveryCode }, meta)).rejects.toMatchObject({
+    await expect(
+      auth.login({ email, password: "Password123!", recoveryCode }, meta)
+    ).rejects.toMatchObject({
       status: 401,
-      code: "invalid_two_factor_code"
+      code: "invalid_two_factor_code",
     });
 
-    await auth.disableTotp(userId, (await totpFor(setup.secret)), meta);
+    await auth.disableTotp(userId, await totpFor(setup.secret), meta);
     await expect(auth.login({ email, password: "Password123!" }, meta)).resolves.toMatchObject({
-      accessToken: expect.any(String)
+      accessToken: expect.any(String),
     });
-    await expect(auth.getMe(userId)).resolves.toMatchObject({ twoFactorEnabled: false, emailVerified: true });
+    await expect(auth.getMe(userId)).resolves.toMatchObject({
+      twoFactorEnabled: false,
+      emailVerified: true,
+    });
   });
 
   it("stores only hashes for verification, refresh and recovery secrets", async () => {
@@ -221,4 +230,3 @@ suite("auth integration against disposable Postgres", () => {
     expect(refreshRows.rows[0].user_agent).toBe(meta.userAgent);
   });
 });
-

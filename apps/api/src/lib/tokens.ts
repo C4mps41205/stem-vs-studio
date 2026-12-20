@@ -18,13 +18,13 @@ export type RefreshTokenPayload = {
 
 export function signAccessToken(payload: Omit<AccessTokenPayload, "type">): string {
   return jwt.sign({ ...payload, type: "access" }, env.JWT_ACCESS_SECRET, {
-    expiresIn: `${env.ACCESS_TOKEN_TTL_MINUTES}m`
+    expiresIn: `${env.ACCESS_TOKEN_TTL_MINUTES}m`,
   });
 }
 
 export function signRefreshToken(payload: Omit<RefreshTokenPayload, "type">): string {
   return jwt.sign({ ...payload, type: "refresh" }, env.JWT_REFRESH_SECRET, {
-    expiresIn: `${env.REFRESH_TOKEN_TTL_DAYS}d`
+    expiresIn: `${env.REFRESH_TOKEN_TTL_DAYS}d`,
   });
 }
 

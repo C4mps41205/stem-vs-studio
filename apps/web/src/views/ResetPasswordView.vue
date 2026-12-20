@@ -37,11 +37,22 @@ async function submit() {
 </script>
 
 <template>
-  <AuthShell title="Choose a new password" description="Use a strong password you have not used for this account before.">
-    <p v-if="invalidLink" class="rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm leading-6 text-rose-200" role="alert">
+  <AuthShell
+    title="Choose a new password"
+    description="Use a strong password you have not used for this account before."
+  >
+    <p
+      v-if="invalidLink"
+      class="rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm leading-6 text-rose-200"
+      role="alert"
+    >
       This reset link is missing its token. Request a new password reset link.
     </p>
-    <p v-if="error" class="mb-5 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-200" role="alert">
+    <p
+      v-if="error"
+      class="mb-5 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-sm text-rose-200"
+      role="alert"
+    >
       {{ error }}
     </p>
     <form v-if="!invalidLink" class="grid gap-5" @submit.prevent="submit">
@@ -74,7 +85,9 @@ async function submit() {
       </BaseButton>
     </form>
     <template #footer>
-      <RouterLink class="font-medium text-accent underline-offset-4 hover:underline" to="/login">Back to sign in</RouterLink>
+      <RouterLink class="font-medium text-accent underline-offset-4 hover:underline" to="/login"
+        >Back to sign in</RouterLink
+      >
     </template>
   </AuthShell>
 </template>

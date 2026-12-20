@@ -1,5 +1,12 @@
 ﻿import { pool } from "../../db/pool.js";
-import { decryptSecret, encryptSecret, hashIp, randomToken, randomTokenPair, sha256 } from "../../lib/crypto.js";
+import {
+  decryptSecret,
+  encryptSecret,
+  hashIp,
+  randomToken,
+  randomTokenPair,
+  sha256,
+} from "../../lib/crypto.js";
 import { hashPassword, verifyPassword } from "../../lib/password.js";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../../lib/tokens.js";
 import { buildPasswordResetEmail, buildVerificationEmail, sendMail } from "../../lib/mailer.js";
@@ -29,11 +36,24 @@ type DbUser = {
 
 type RequestMeta = { ip?: string; userAgent?: string };
 
-function nowPlusHours(hours: number): Date { return new Date(Date.now() + hours * 3600_000); }
-function nowPlusMinutes(minutes: number): Date { return new Date(Date.now() + minutes * 60_000); }
-function nowPlusDays(days: number): Date { return new Date(Date.now() + days * 86_400_000); }
+function nowPlusHours(hours: number): Date {
+  return new Date(Date.now() + hours * 3600_000);
+}
+function nowPlusMinutes(minutes: number): Date {
+  return new Date(Date.now() + minutes * 60_000);
+}
+function nowPlusDays(days: number): Date {
+  return new Date(Date.now() + days * 86_400_000);
+}
 
-async function audit(userId: string | null, action: string, entityType: string, entityId: string | null, metadata: Record<string, unknown>, meta: RequestMeta) {
+async function audit(
+  userId: string | null,
+  action: string,
+  entityType: string,
+  entityId: string | null,
+  metadata: Record<string, unknown>,
+  meta: RequestMeta
+) {
   await pool.query(
     `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata_json, ip_hash)
      VALUES ($1,$2,$3,$4,$5::jsonb,$6)`,
@@ -42,11 +62,17 @@ async function audit(userId: string | null, action: string, entityType: string, 
 }
 
 async function findUserByEmail(email: string): Promise<DbUser | null> {
-  const r = await pool.query<DbUser>(`SELECT id,email,password_hash,email_verified_at,is_active FROM users WHERE email=$1 LIMIT 1`, [email]);
+  const r = await pool.query<DbUser>(
+    `SELECT id,email,password_hash,email_verified_at,is_active FROM users WHERE email=$1 LIMIT 1`,
+    [email]
+  );
   return r.rows[0] ?? null;
 }
 async function findUserById(id: string): Promise<DbUser | null> {
-  const r = await pool.query<DbUser>(`SELECT id,email,password_hash,email_verified_at,is_active FROM users WHERE id=$1 LIMIT 1`, [id]);
+  const r = await pool.query<DbUser>(
+    `SELECT id,email,password_hash,email_verified_at,is_active FROM users WHERE id=$1 LIMIT 1`,
+    [id]
+  );
   return r.rows[0] ?? null;
 }
 
@@ -58,7 +84,15 @@ async function issueTokens(user: DbUser, meta: RequestMeta) {
   await pool.query(
     `INSERT INTO refresh_tokens (id, user_id, token_family_id, token_hash, expires_at, user_agent, ip_hash)
      VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-    [refreshRowId, user.id, fid, sha256(refreshToken), nowPlusDays(env.REFRESH_TOKEN_TTL_DAYS), meta.userAgent ?? null, hashIp(meta.ip)]
+    [
+      refreshRowId,
+      user.id,
+      fid,
+      sha256(refreshToken),
+      nowPlusDays(env.REFRESH_TOKEN_TTL_DAYS),
+      meta.userAgent ?? null,
+      hashIp(meta.ip),
+    ]
   );
   return { accessToken, refreshToken };
 }
@@ -75,7 +109,14 @@ async function createEmailVerification(userId: string, email: string) {
 export async function register(input: { email: string; password: string }, meta: RequestMeta) {
   const existing = await findUserByEmail(input.email);
   if (existing) {
-    await audit(existing.id, "auth.register.duplicate", "user", existing.id, { email: input.email }, meta);
+    await audit(
+      existing.id,
+      "auth.register.duplicate",
+      "user",
+      existing.id,
+      { email: input.email },
+      meta
+    );
     return { ok: true, message: "If the email is valid, a verification link will be sent." };
   }
   const passwordHash = await hashPassword(input.password);
@@ -91,27 +132,52 @@ export async function register(input: { email: string; password: string }, meta:
 
 export async function verifyEmail(token: string, meta: RequestMeta) {
   const tokenHash = sha256(token);
-  const r = await pool.query<{ id: string; user_id: string; expires_at: Date; used_at: Date | null }>(
+  const r = await pool.query<{
+    id: string;
+    user_id: string;
+    expires_at: Date;
+    used_at: Date | null;
+  }>(
     `SELECT id, user_id, expires_at, used_at FROM email_verification_tokens WHERE token_hash=$1 LIMIT 1`,
     [tokenHash]
   );
   const row = r.rows[0];
   if (!row || row.used_at || row.expires_at.getTime() < Date.now()) {
-    throw new AuthError(400, "invalid_or_expired_token", "Verification token is invalid or expired.");
+    throw new AuthError(
+      400,
+      "invalid_or_expired_token",
+      "Verification token is invalid or expired."
+    );
   }
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query(`UPDATE email_verification_tokens SET used_at=NOW() WHERE id=$1 AND used_at IS NULL`, [row.id]);
-    await client.query(`UPDATE users SET email_verified_at=COALESCE(email_verified_at, NOW()) WHERE id=$1`, [row.user_id]);
+    await client.query(
+      `UPDATE email_verification_tokens SET used_at=NOW() WHERE id=$1 AND used_at IS NULL`,
+      [row.id]
+    );
+    await client.query(
+      `UPDATE users SET email_verified_at=COALESCE(email_verified_at, NOW()) WHERE id=$1`,
+      [row.user_id]
+    );
     await client.query("COMMIT");
-  } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
   await audit(row.user_id, "auth.email_verified", "user", row.user_id, {}, meta);
   return { ok: true };
 }
 
 async function getTotpMethod(userId: string) {
-  const r = await pool.query<{ id: string; secret_encrypted: string; is_enabled: boolean; confirmed_at: Date | null }>(
+  const r = await pool.query<{
+    id: string;
+    secret_encrypted: string;
+    is_enabled: boolean;
+    confirmed_at: Date | null;
+  }>(
     `SELECT id, secret_encrypted, is_enabled, confirmed_at FROM user_two_factor_methods WHERE user_id=$1 AND type='totp' LIMIT 1`,
     [userId]
   );
@@ -127,9 +193,13 @@ async function consumeRecoveryCode(userId: string, code: string): Promise<boolea
   return Boolean(r.rows[0]);
 }
 
-export async function login(input: { email: string; password: string; totpCode?: string; recoveryCode?: string }, meta: RequestMeta) {
+export async function login(
+  input: { email: string; password: string; totpCode?: string; recoveryCode?: string },
+  meta: RequestMeta
+) {
   const user = await findUserByEmail(input.email);
-  if (!user || !user.is_active) throw new AuthError(401, "invalid_credentials", "Invalid email or password.");
+  if (!user || !user.is_active)
+    throw new AuthError(401, "invalid_credentials", "Invalid email or password.");
   const valid = await verifyPassword(user.password_hash, input.password);
   if (!valid) {
     await audit(user.id, "auth.login.failed", "user", user.id, { reason: "bad_password" }, meta);
@@ -144,7 +214,14 @@ export async function login(input: { email: string; password: string; totpCode?:
     if (input.recoveryCode) {
       const used = await consumeRecoveryCode(user.id, input.recoveryCode);
       if (!used) {
-        await audit(user.id, "auth.login.failed", "user", user.id, { reason: "bad_recovery_code" }, meta);
+        await audit(
+          user.id,
+          "auth.login.failed",
+          "user",
+          user.id,
+          { reason: "bad_recovery_code" },
+          meta
+        );
         throw new AuthError(401, "invalid_two_factor_code", "Invalid recovery code.");
       }
     } else {
@@ -162,26 +239,42 @@ export async function login(input: { email: string; password: string; totpCode?:
 }
 
 export async function refresh(refreshToken: string, meta: RequestMeta) {
-  let payload;
-  try { payload = verifyRefreshToken(refreshToken); } catch { throw new AuthError(401, "invalid_refresh_token", "Invalid refresh token."); }
+  try {
+    verifyRefreshToken(refreshToken);
+  } catch {
+    throw new AuthError(401, "invalid_refresh_token", "Invalid refresh token.");
+  }
   const tokenHash = sha256(refreshToken);
-  const r = await pool.query<{ id: string; user_id: string; token_family_id: string; revoked_at: Date | null; expires_at: Date }>(
+  const r = await pool.query<{
+    id: string;
+    user_id: string;
+    token_family_id: string;
+    revoked_at: Date | null;
+    expires_at: Date;
+  }>(
     `SELECT id, user_id, token_family_id, revoked_at, expires_at FROM refresh_tokens WHERE token_hash=$1 LIMIT 1`,
     [tokenHash]
   );
   const row = r.rows[0];
   if (!row || row.revoked_at || row.expires_at.getTime() < Date.now()) {
     if (row?.token_family_id) {
-      await pool.query(`UPDATE refresh_tokens SET revoked_at=NOW() WHERE token_family_id=$1 AND revoked_at IS NULL`, [row.token_family_id]);
+      await pool.query(
+        `UPDATE refresh_tokens SET revoked_at=NOW() WHERE token_family_id=$1 AND revoked_at IS NULL`,
+        [row.token_family_id]
+      );
     }
     throw new AuthError(401, "invalid_refresh_token", "Invalid refresh token.");
   }
   const user = await findUserById(row.user_id);
-  if (!user || !user.is_active) throw new AuthError(401, "invalid_refresh_token", "Invalid refresh token.");
+  if (!user || !user.is_active)
+    throw new AuthError(401, "invalid_refresh_token", "Invalid refresh token.");
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const update = await client.query(`UPDATE refresh_tokens SET revoked_at=NOW() WHERE id=$1 AND revoked_at IS NULL RETURNING id`, [row.id]);
+    const update = await client.query(
+      `UPDATE refresh_tokens SET revoked_at=NOW() WHERE id=$1 AND revoked_at IS NULL RETURNING id`,
+      [row.id]
+    );
     if (!update.rows[0]) throw new Error("Refresh token already used");
     const fid = row.token_family_id;
     const refreshRowId = crypto.randomUUID();
@@ -190,12 +283,25 @@ export async function refresh(refreshToken: string, meta: RequestMeta) {
     await client.query(
       `INSERT INTO refresh_tokens (id, user_id, token_family_id, token_hash, expires_at, user_agent, ip_hash)
        VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [refreshRowId, user.id, fid, sha256(newRefresh), nowPlusDays(env.REFRESH_TOKEN_TTL_DAYS), meta.userAgent ?? null, hashIp(meta.ip)]
+      [
+        refreshRowId,
+        user.id,
+        fid,
+        sha256(newRefresh),
+        nowPlusDays(env.REFRESH_TOKEN_TTL_DAYS),
+        meta.userAgent ?? null,
+        hashIp(meta.ip),
+      ]
     );
     await client.query("COMMIT");
     await audit(user.id, "auth.refresh", "user", user.id, {}, meta);
     return { accessToken, refreshToken: newRefresh, user: { id: user.id, email: user.email } };
-  } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
 }
 
 export async function logout(refreshToken: string | undefined, meta: RequestMeta) {
@@ -214,8 +320,10 @@ export async function forgotPassword(email: string, meta: RequestMeta) {
   const user = await findUserByEmail(email);
   if (user) {
     const { token, tokenHash } = randomTokenPair(32);
-    await pool.query(`INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1,$2,$3)`,
-      [user.id, tokenHash, nowPlusMinutes(env.PASSWORD_RESET_TTL_MINUTES)]);
+    await pool.query(
+      `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1,$2,$3)`,
+      [user.id, tokenHash, nowPlusMinutes(env.PASSWORD_RESET_TTL_MINUTES)]
+    );
     await sendMail(buildPasswordResetEmail({ email: user.email, token }));
     await audit(user.id, "auth.password_reset.requested", "user", user.id, {}, meta);
   }
@@ -224,8 +332,14 @@ export async function forgotPassword(email: string, meta: RequestMeta) {
 
 export async function resetPassword(token: string, newPassword: string, meta: RequestMeta) {
   const tokenHash = sha256(token);
-  const r = await pool.query<{ id: string; user_id: string; expires_at: Date; used_at: Date | null }>(
-    `SELECT id,user_id,expires_at,used_at FROM password_reset_tokens WHERE token_hash=$1 LIMIT 1`, [tokenHash]
+  const r = await pool.query<{
+    id: string;
+    user_id: string;
+    expires_at: Date;
+    used_at: Date | null;
+  }>(
+    `SELECT id,user_id,expires_at,used_at FROM password_reset_tokens WHERE token_hash=$1 LIMIT 1`,
+    [tokenHash]
   );
   const row = r.rows[0];
   if (!row || row.used_at || row.expires_at.getTime() < Date.now()) {
@@ -235,19 +349,38 @@ export async function resetPassword(token: string, newPassword: string, meta: Re
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const used = await client.query(`UPDATE password_reset_tokens SET used_at=NOW() WHERE id=$1 AND used_at IS NULL RETURNING id`, [row.id]);
+    const used = await client.query(
+      `UPDATE password_reset_tokens SET used_at=NOW() WHERE id=$1 AND used_at IS NULL RETURNING id`,
+      [row.id]
+    );
     if (!used.rows[0]) throw new Error("Reset token already used");
-    await client.query(`UPDATE users SET password_hash=$1 WHERE id=$2`, [passwordHash, row.user_id]);
-    await client.query(`UPDATE refresh_tokens SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL`, [row.user_id]);
+    await client.query(`UPDATE users SET password_hash=$1 WHERE id=$2`, [
+      passwordHash,
+      row.user_id,
+    ]);
+    await client.query(
+      `UPDATE refresh_tokens SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL`,
+      [row.user_id]
+    );
     await client.query("COMMIT");
-  } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
   await audit(row.user_id, "auth.password_reset.completed", "user", row.user_id, {}, meta);
   return { ok: true };
 }
 
 export async function setupTotp(userId: string, meta: RequestMeta) {
   const existing = await getTotpMethod(userId);
-  if (existing?.is_enabled) throw new AuthError(409, "two_factor_already_enabled", "Two-factor authentication is already enabled.");
+  if (existing?.is_enabled)
+    throw new AuthError(
+      409,
+      "two_factor_already_enabled",
+      "Two-factor authentication is already enabled."
+    );
   const user = await findUserById(userId);
   if (!user) throw new AuthError(404, "not_found", "User not found.");
   const secret = generateSecret();
@@ -267,7 +400,8 @@ export async function setupTotp(userId: string, meta: RequestMeta) {
 
 export async function confirmTotp(userId: string, code: string, meta: RequestMeta) {
   const method = await getTotpMethod(userId);
-  if (!method || method.is_enabled) throw new AuthError(400, "invalid_two_factor_setup", "No pending two-factor setup found.");
+  if (!method || method.is_enabled)
+    throw new AuthError(400, "invalid_two_factor_setup", "No pending two-factor setup found.");
   const secret = decryptSecret(method.secret_encrypted, env.TOTP_ENCRYPTION_SECRET);
   if (!verifySync({ token: code, secret }).valid) {
     throw new AuthError(401, "invalid_two_factor_code", "Invalid two-factor code.");
@@ -283,17 +417,26 @@ export async function confirmTotp(userId: string, code: string, meta: RequestMet
     );
     await client.query(`DELETE FROM two_factor_recovery_codes WHERE user_id=$1`, [userId]);
     for (const codeValue of codes) {
-      await client.query(`INSERT INTO two_factor_recovery_codes (user_id, code_hash) VALUES ($1,$2)`, [userId, sha256(codeValue)]);
+      await client.query(
+        `INSERT INTO two_factor_recovery_codes (user_id, code_hash) VALUES ($1,$2)`,
+        [userId, sha256(codeValue)]
+      );
     }
     await client.query("COMMIT");
-  } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
   await audit(userId, "auth.totp.confirmed", "user", userId, {}, meta);
   return { enabled: true, recoveryCodes: codes };
 }
 
 export async function disableTotp(userId: string, code: string, meta: RequestMeta) {
   const method = await getTotpMethod(userId);
-  if (!method?.is_enabled) throw new AuthError(400, "two_factor_not_enabled", "Two-factor authentication is not enabled.");
+  if (!method?.is_enabled)
+    throw new AuthError(400, "two_factor_not_enabled", "Two-factor authentication is not enabled.");
   const secret = decryptSecret(method.secret_encrypted, env.TOTP_ENCRYPTION_SECRET);
   if (!verifySync({ token: code, secret }).valid) {
     throw new AuthError(401, "invalid_two_factor_code", "Invalid two-factor code.");
@@ -301,20 +444,40 @@ export async function disableTotp(userId: string, code: string, meta: RequestMet
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query(`UPDATE user_two_factor_methods SET is_enabled=FALSE, confirmed_at=NULL, updated_at=NOW() WHERE id=$1`, [method.id]);
+    await client.query(
+      `UPDATE user_two_factor_methods SET is_enabled=FALSE, confirmed_at=NULL, updated_at=NOW() WHERE id=$1`,
+      [method.id]
+    );
     await client.query(`DELETE FROM two_factor_recovery_codes WHERE user_id=$1`, [userId]);
     await client.query("COMMIT");
-  } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
   await audit(userId, "auth.totp.disabled", "user", userId, {}, meta);
   return { enabled: false };
 }
 
 export async function getMe(userId: string) {
-  const r = await pool.query<{ id: string; email: string; email_verified_at: Date | null; created_at: Date }>(
-    `SELECT id,email,email_verified_at,created_at FROM users WHERE id=$1 LIMIT 1`, [userId]
-  );
+  const r = await pool.query<{
+    id: string;
+    email: string;
+    email_verified_at: Date | null;
+    created_at: Date;
+  }>(`SELECT id,email,email_verified_at,created_at FROM users WHERE id=$1 LIMIT 1`, [userId]);
   const user = r.rows[0];
   if (!user) throw new AuthError(404, "not_found", "User not found.");
-  const tfa = await pool.query<{ is_enabled: boolean }>(`SELECT is_enabled FROM user_two_factor_methods WHERE user_id=$1 AND type='totp' LIMIT 1`, [userId]);
-  return { id: user.id, email: user.email, emailVerified: Boolean(user.email_verified_at), twoFactorEnabled: Boolean(tfa.rows[0]?.is_enabled), createdAt: user.created_at };
+  const tfa = await pool.query<{ is_enabled: boolean }>(
+    `SELECT is_enabled FROM user_two_factor_methods WHERE user_id=$1 AND type='totp' LIMIT 1`,
+    [userId]
+  );
+  return {
+    id: user.id,
+    email: user.email,
+    emailVerified: Boolean(user.email_verified_at),
+    twoFactorEnabled: Boolean(tfa.rows[0]?.is_enabled),
+    createdAt: user.created_at,
+  };
 }

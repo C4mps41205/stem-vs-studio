@@ -9,7 +9,7 @@ function audioElement(): PlaybackAudioElement {
     volume: 1,
     muted: false,
     play: vi.fn(async () => undefined),
-    pause: vi.fn()
+    pause: vi.fn(),
   };
 }
 
@@ -56,7 +56,7 @@ describe("synchronized audio playback", () => {
         set: (next: number) => {
           writes += 1;
           value = next;
-        }
+        },
       });
       return { element, writes: () => writes };
     }

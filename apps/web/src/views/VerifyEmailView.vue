@@ -13,7 +13,8 @@ onMounted(async () => {
   const token = route.query.token;
   if (typeof token !== "string" || !token) {
     status.value = "error";
-    message.value = "This link is missing its token. Open the complete link from the email or contact the project maintainer if it has expired.";
+    message.value =
+      "This link is missing its token. Open the complete link from the email or contact the project maintainer if it has expired.";
     return;
   }
 
@@ -26,16 +27,26 @@ onMounted(async () => {
     message.value =
       error instanceof ApiError && error.code === "invalid_or_expired_token"
         ? "This verification link is invalid or expired. The app cannot resend verification yet; contact the project maintainer for help."
-        : errorMessage(error, "Email verification failed. Check that you opened the complete link from the email.");
+        : errorMessage(
+            error,
+            "Email verification failed. Check that you opened the complete link from the email."
+          );
   }
 });
 </script>
 
 <template>
-  <AuthShell title="Verify your email" description="Complete account verification before signing in.">
+  <AuthShell
+    title="Verify your email"
+    description="Complete account verification before signing in."
+  >
     <p
       class="rounded-lg border px-3 py-3 text-sm leading-6"
-      :class="status === 'error' ? 'border-rose-300/30 bg-rose-300/10 text-rose-200' : 'border-accent/30 bg-accent/10 text-accent'"
+      :class="
+        status === 'error'
+          ? 'border-rose-300/30 bg-rose-300/10 text-rose-200'
+          : 'border-accent/30 bg-accent/10 text-accent'
+      "
       :role="status === 'error' ? 'alert' : 'status'"
     >
       {{ message }}

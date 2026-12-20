@@ -5,7 +5,7 @@ import {
   filterProjects,
   getProjectDetails,
   updatePlaybackPreferences,
-  type ProjectSummary
+  type ProjectSummary,
 } from "./projects";
 
 vi.mock("./auth", () => ({ authenticatedRequest: vi.fn() }));
@@ -20,7 +20,7 @@ const projects: ProjectSummary[] = [
     durationMs: 180_000,
     sourceFileId: "file-1",
     createdAt: "2026-12-10T10:00:00.000Z",
-    updatedAt: "2026-12-12T10:00:00.000Z"
+    updatedAt: "2026-12-12T10:00:00.000Z",
   },
   {
     id: "project-2",
@@ -29,7 +29,7 @@ const projects: ProjectSummary[] = [
     durationMs: null,
     sourceFileId: "file-2",
     createdAt: "2026-12-11T10:00:00.000Z",
-    updatedAt: "2026-12-13T10:00:00.000Z"
+    updatedAt: "2026-12-13T10:00:00.000Z",
   },
   {
     id: "project-3",
@@ -38,8 +38,8 @@ const projects: ProjectSummary[] = [
     durationMs: null,
     sourceFileId: "file-3",
     createdAt: "2026-12-09T10:00:00.000Z",
-    updatedAt: "2026-12-14T10:00:00.000Z"
-  }
+    updatedAt: "2026-12-14T10:00:00.000Z",
+  },
 ];
 
 describe("project library", () => {
@@ -48,15 +48,19 @@ describe("project library", () => {
   });
 
   it("searches case-insensitively and filters by project state", () => {
-    expect(filterProjects(projects, "  ACOUSTIC ", "processing").map((project) => project.id)).toEqual(["project-2"]);
-    expect(filterProjects(projects, "", "ready").map((project) => project.id)).toEqual(["project-1"]);
+    expect(
+      filterProjects(projects, "  ACOUSTIC ", "processing").map((project) => project.id)
+    ).toEqual(["project-2"]);
+    expect(filterProjects(projects, "", "ready").map((project) => project.id)).toEqual([
+      "project-1",
+    ]);
   });
 
   it("sorts recent projects by update time without mutating the API result", () => {
     expect(filterProjects(projects, "", "all").map((project) => project.id)).toEqual([
       "project-3",
       "project-2",
-      "project-1"
+      "project-1",
     ]);
     expect(projects[0]?.id).toBe("project-1");
   });
@@ -90,7 +94,7 @@ describe("playback preferences", () => {
     sourceFileId: "file-1",
     createdAt: "2026-12-10T10:00:00.000Z",
     updatedAt: "2026-12-12T10:00:00.000Z",
-    tracks: []
+    tracks: [],
   };
 
   beforeEach(() => {
@@ -109,7 +113,7 @@ describe("playback preferences", () => {
     requestMock.mockResolvedValueOnce({ ...details, originalKey: null, pitchOffset: 0 });
     await expect(getProjectDetails("project-1")).resolves.toMatchObject({
       originalKey: null,
-      pitchOffset: 0
+      pitchOffset: 0,
     });
 
     requestMock.mockResolvedValueOnce({ ...details, originalKey: "C", pitchOffset: 13 });
@@ -125,7 +129,7 @@ describe("playback preferences", () => {
     expect(requestMock).toHaveBeenCalledWith("/api/projects/project-1/playback-preferences", {
       method: "PATCH",
       body: { originalKey: "D", pitchOffset: -3 },
-      signal: undefined
+      signal: undefined,
     });
   });
 });

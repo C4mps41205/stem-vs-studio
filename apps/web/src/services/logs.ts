@@ -71,12 +71,18 @@ function parseLogEntry(value: unknown): LogEntry {
     level: value.level,
     source: value.source,
     message: value.message,
-    ...(value.context ? { context: value.context } : {})
+    ...(value.context ? { context: value.context } : {}),
   };
 }
 
-export async function listLogs(filters: LogFilters = {}, signal?: AbortSignal): Promise<LogEntry[]> {
-  const response = await authenticatedRequest<unknown>(`/api/system/logs${buildLogQuery(filters)}`, { signal });
+export async function listLogs(
+  filters: LogFilters = {},
+  signal?: AbortSignal
+): Promise<LogEntry[]> {
+  const response = await authenticatedRequest<unknown>(
+    `/api/system/logs${buildLogQuery(filters)}`,
+    { signal }
+  );
   if (!isRecord(response) || !Array.isArray(response.entries)) {
     throw new ApiError(502, "invalid_logs_response", "The API returned an invalid log list.");
   }

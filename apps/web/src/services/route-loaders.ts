@@ -13,7 +13,7 @@ export const routeLoaders = {
   separation: () => import("../views/SeparationView.vue"),
   logs: () => import("../views/LogsView.vue"),
   project: () => import("../views/ProjectWorkspaceView.vue"),
-  layout: () => import("../layouts/AppLayout.vue")
+  layout: () => import("../layouts/AppLayout.vue"),
 } as const;
 
 export type RouteLoaderKey = keyof typeof routeLoaders;

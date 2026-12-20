@@ -13,7 +13,7 @@ function viewStub(key: keyof typeof mounts, name: string) {
     setup() {
       mounts[key] += 1;
       return () => h("div", { "data-view": key }, key);
-    }
+    },
   });
 }
 
@@ -23,10 +23,18 @@ function createTestRouter(): Router {
     routes: [
       { path: "/", redirect: "/library" },
       { path: "/library", name: "library", component: viewStub("library", "LibraryView") },
-      { path: "/separate", name: "separation", component: viewStub("separation", "SeparationView") },
+      {
+        path: "/separate",
+        name: "separation",
+        component: viewStub("separation", "SeparationView"),
+      },
       { path: "/logs", name: "logs", component: viewStub("logs", "LogsView") },
-      { path: "/projects/:projectId", name: "project", component: viewStub("project", "ProjectWorkspaceView") }
-    ]
+      {
+        path: "/projects/:projectId",
+        name: "project",
+        component: viewStub("project", "ProjectWorkspaceView"),
+      },
+    ],
   });
 }
 

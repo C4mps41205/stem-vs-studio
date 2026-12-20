@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_LYRICS_CONTENT_LENGTH,
   projectIdParamSchema,
-  upsertLyricsSchema
+  upsertLyricsSchema,
 } from "./lyrics.schemas.js";
 
 describe("lyrics schemas", () => {
@@ -30,7 +30,7 @@ describe("lyrics schemas", () => {
   it("accepts timed segments", () => {
     const segments = [
       { startMs: 0, endMs: 1200, text: "line one" },
-      { startMs: 1200, text: "line two" }
+      { startMs: 1200, text: "line two" },
     ];
     expect(upsertLyricsSchema.parse({ content: "line one", segments }).segments).toEqual(segments);
   });

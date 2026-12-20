@@ -7,7 +7,7 @@ import {
   serializeError,
   serializeRequest,
   shouldIgnoreRequest,
-  toLogEntry
+  toLogEntry,
 } from "./logger.js";
 import { logStore } from "../modules/system/logs.store.js";
 
@@ -31,7 +31,7 @@ describe("mapPinoLevel", () => {
     ["fatal", "error"],
     ["silent", undefined],
     ["verbose", undefined],
-    [undefined, undefined]
+    [undefined, undefined],
   ])("maps %j to %j", (input, expected) => {
     expect(mapPinoLevel(input)).toBe(expected);
   });
@@ -47,7 +47,7 @@ describe("toLogEntry", () => {
       hostname: "host",
       service: "api",
       keep: "value",
-      password: "secret"
+      password: "secret",
     });
 
     expect(entry).toMatchObject({
@@ -55,7 +55,7 @@ describe("toLogEntry", () => {
       source: "api",
       message: "hello",
       timestamp: "2026-01-01T00:00:00.000Z",
-      context: { keep: "value" }
+      context: { keep: "value" },
     });
     expect(entry?.id).toBeTruthy();
   });
@@ -75,7 +75,7 @@ describe("bufferDestination", () => {
       level: "warn",
       source: "api",
       message: "warned",
-      timestamp: "1970-01-01T00:00:00.000Z"
+      timestamp: "1970-01-01T00:00:00.000Z",
     });
   });
 
@@ -104,12 +104,12 @@ describe("bufferDestination", () => {
             referer: "https://app.example/reset?token=referer-secret-value",
             "x-api-key": "api-key-value",
             "x-auth-token": "auth-token-value",
-            "proxy-authorization": "proxy-value"
+            "proxy-authorization": "proxy-value",
           },
-          body: { password: "body-password-value" }
+          body: { password: "body-password-value" },
         },
         password: "password-value",
-        nested: { refreshToken: "refresh-value", keep: "ok" }
+        nested: { refreshToken: "refresh-value", keep: "ok" },
       },
       "hello"
     );
@@ -126,7 +126,7 @@ describe("bufferDestination", () => {
       "body-password-value",
       "password-value",
       "refresh-value",
-      "url-secret-value"
+      "url-secret-value",
     ]) {
       expect(serialized).not.toContain(secret);
     }
@@ -154,7 +154,7 @@ describe("serializeError", () => {
       status: 400,
       statusCode: 400,
       code: "ERR_PARSE",
-      raw: { secret: "SUPER-SECRET" }
+      raw: { secret: "SUPER-SECRET" },
     });
 
     expect(serializeError(error)).toEqual({
@@ -163,7 +163,7 @@ describe("serializeError", () => {
       stack: expect.any(String),
       status: 400,
       statusCode: 400,
-      code: "ERR_PARSE"
+      code: "ERR_PARSE",
     });
   });
 
@@ -175,7 +175,7 @@ describe("serializeError", () => {
         stack: "stack",
         body: '{"password":"SUPER-SECRET"}',
         status: 400,
-        raw: {}
+        raw: {},
       })
     ).toEqual({ type: "SyntaxError", message: "bad json", stack: "stack", status: 400 });
   });
@@ -197,7 +197,7 @@ describe("serializeRequest", () => {
       query: { token: "SUPER-SECRET" },
       params: { id: "1" },
       remoteAddress: "127.0.0.1",
-      remotePort: 1234
+      remotePort: 1234,
     });
 
     expect(serialized).toEqual({
@@ -206,7 +206,7 @@ describe("serializeRequest", () => {
       url: "/api/auth/reset-password",
       headers: { referer: "https://app.example/reset?token=SUPER-SECRET" },
       remoteAddress: "127.0.0.1",
-      remotePort: 1234
+      remotePort: 1234,
     });
     expect(serialized).not.toHaveProperty("body");
     expect(serialized).not.toHaveProperty("query");
@@ -219,7 +219,7 @@ describe("buildLoggerOptions", () => {
     const logger = pino(buildLoggerOptions("info"), { write: (line) => lines.push(line) });
     const error = Object.assign(new SyntaxError("Unexpected token"), {
       body: '{"password":"SUPER-SECRET"}',
-      status: 400
+      status: 400,
     });
 
     logger.error({ err: error }, "parse failed");
@@ -229,7 +229,7 @@ describe("buildLoggerOptions", () => {
       type: "SyntaxError",
       message: "Unexpected token",
       stack: expect.any(String),
-      status: 400
+      status: 400,
     });
     expect(JSON.stringify(record)).not.toContain("SUPER-SECRET");
   });
@@ -238,7 +238,10 @@ describe("buildLoggerOptions", () => {
     const lines: string[] = [];
     const logger = pino(buildLoggerOptions("info"), { write: (line) => lines.push(line) });
 
-    logger.info({ req: { id: 1, method: "GET", url: "/api/system/logs?token=SUPER-SECRET" } }, "request");
+    logger.info(
+      { req: { id: 1, method: "GET", url: "/api/system/logs?token=SUPER-SECRET" } },
+      "request"
+    );
 
     const record = JSON.parse(lines[0]);
     expect(record.req).toMatchObject({ method: "GET", url: "/api/system/logs" });
@@ -255,7 +258,7 @@ describe("shouldIgnoreRequest", () => {
     ["/api/system/logs/client", true],
     ["/api/system/logsXYZ", false],
     ["/api/projects", false],
-    ["/", false]
+    ["/", false],
   ])("returns %j for %j", (url, expected) => {
     expect(shouldIgnoreRequest(url)).toBe(expected);
   });

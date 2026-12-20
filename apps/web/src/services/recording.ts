@@ -4,11 +4,7 @@ export type InputDevice = {
 };
 
 export type RecordingErrorCode =
-  | "unsupported"
-  | "permission_denied"
-  | "device_not_found"
-  | "device_busy"
-  | "capture_failed";
+  "unsupported" | "permission_denied" | "device_not_found" | "device_busy" | "capture_failed";
 
 export class RecordingError extends Error {
   code: RecordingErrorCode;
@@ -77,7 +73,7 @@ export async function listInputDevices(): Promise<InputDevice[]> {
     .filter((device) => device.kind === "audioinput")
     .map((device, index) => ({
       deviceId: device.deviceId,
-      label: device.label || `Microphone ${index + 1}`
+      label: device.label || `Microphone ${index + 1}`,
     }));
 }
 
@@ -96,8 +92,8 @@ export async function requestMicrophone(deviceId?: string): Promise<MediaStream>
         // Raw input: no browser processing on the recorded take.
         echoCancellation: false,
         noiseSuppression: false,
-        autoGainControl: false
-      }
+        autoGainControl: false,
+      },
     });
   } catch (error) {
     const name = (error as { name?: string } | null)?.name;
@@ -168,7 +164,11 @@ export function encodeWav(channels: Float32Array[], sampleRate: number): Blob {
 }
 
 /** Waits `beats` clicks before the capture starts. */
-export function countIn(beats: number, bpm: number, onBeat?: (beat: number) => void): Promise<void> {
+export function countIn(
+  beats: number,
+  bpm: number,
+  onBeat?: (beat: number) => void
+): Promise<void> {
   const totalBeats = Math.max(0, Math.floor(beats));
   if (totalBeats === 0) return Promise.resolve();
   const safeBpm = Number.isFinite(bpm) && bpm > 0 ? bpm : 120;
@@ -260,7 +260,7 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
       blob: encodeWav([captured], sampleRate),
       durationMs,
       sampleRate,
-      startContextTimeSeconds
+      startContextTimeSeconds,
     };
     samples = new Float32Array(0);
     sampleCount = 0;
@@ -270,12 +270,13 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
   function finalizeAuto() {
     if (!recording) return;
     recording = false;
-    let result: CaptureResult | null = null;
-    try {
-      result = buildResult();
-    } finally {
-      teardown();
-    }
+    const result = (() => {
+      try {
+        return buildResult();
+      } finally {
+        teardown();
+      }
+    })();
     finalResult = result;
     options.onAutoStop?.(result);
   }
@@ -296,7 +297,7 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
       levelListener({
         rms: Math.sqrt(sum / Math.max(1, channel.length)),
         peak,
-        clipping: peak >= CLIPPING_THRESHOLD
+        clipping: peak >= CLIPPING_THRESHOLD,
       });
     }
     if ((sampleCount / sampleRate) * 1000 >= maxDurationMs) finalizeAuto();
@@ -322,7 +323,11 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
         throw new RecordingError("capture_failed", "The recording was canceled before it started.");
       }
       const inputSource = ctx.createMediaStreamSource(input);
-      const inputProcessor = ctx.createScriptProcessor(normalizeBufferSize(options.bufferSize), 1, 1);
+      const inputProcessor = ctx.createScriptProcessor(
+        normalizeBufferSize(options.bufferSize),
+        1,
+        1
+      );
       // A zero-gain path keeps the processor pulling without monitoring the mic.
       const gain = ctx.createGain();
       gain.gain.value = 0;
@@ -389,6 +394,6 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
     start,
     stop,
     cancel,
-    isRecording: () => recording
+    isRecording: () => recording,
   };
 }

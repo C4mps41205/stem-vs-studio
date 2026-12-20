@@ -12,7 +12,7 @@ import {
   KRUMHANSL_MAJOR_PROFILE,
   MAX_KEY_DETECTION_BYTES,
   parseKeyName,
-  transposeKey
+  transposeKey,
 } from "./key-detection";
 
 const SAMPLE_RATE = 44100;
@@ -159,7 +159,7 @@ describe("key detection math", () => {
             sampleRate: SAMPLE_RATE,
             length,
             numberOfChannels: 1,
-            getChannelData: () => samples
+            getChannelData: () => samples,
           };
         }
       }

@@ -38,7 +38,7 @@ const envSchema = z.object({
   APP_NAME: z.string().default("Stem VS Studio"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   LOGS_VIEWER_ENABLED: z.enum(["true", "false"]).optional(),
-  LOGS_VIEWER_ALLOWED_EMAILS: z.string().optional()
+  LOGS_VIEWER_ALLOWED_EMAILS: z.string().optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

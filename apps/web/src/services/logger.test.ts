@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   authState: { user: null as { id: string; email: string } | null },
   authenticatedRequest: vi.fn(),
-  setApiFailureListener: vi.fn()
+  setApiFailureListener: vi.fn(),
 }));
 
 vi.mock("./auth", async () => {
@@ -13,12 +13,12 @@ vi.mock("./auth", async () => {
   mocks.authState = reactive(mocks.authState);
   return {
     authState: mocks.authState,
-    authenticatedRequest: mocks.authenticatedRequest
+    authenticatedRequest: mocks.authenticatedRequest,
   };
 });
 
 vi.mock("./api", () => ({
-  setApiFailureListener: mocks.setApiFailureListener
+  setApiFailureListener: mocks.setApiFailureListener,
 }));
 
 type LoggerModule = typeof import("./logger");
@@ -116,7 +116,10 @@ describe("frontend logger", () => {
     logger.recordLog("error", "something broke");
 
     expect(transport).toHaveBeenCalledTimes(1);
-    expect(transport.mock.calls[0]?.[0]?.[0]).toMatchObject({ level: "error", message: "something broke" });
+    expect(transport.mock.calls[0]?.[0]?.[0]).toMatchObject({
+      level: "error",
+      message: "something broke",
+    });
   });
 
   it("drops a failed batch silently", async () => {
@@ -150,13 +153,13 @@ describe("frontend logger", () => {
       filename: "app.js",
       lineno: 4,
       colno: 2,
-      error: new Error("Boom")
+      error: new Error("Boom"),
     } as ErrorEvent);
     logger.handleUnhandledRejection({ reason: new Error("Rejected") } as PromiseRejectionEvent);
 
     expect(logger.getBufferedLogs().map((entry) => entry.message)).toEqual([
       "Uncaught error: Boom",
-      "Unhandled rejection: Rejected"
+      "Unhandled rejection: Rejected",
     ]);
   });
 
@@ -178,7 +181,7 @@ describe("frontend logger", () => {
     expect(entries[0]).toMatchObject({
       level: "error",
       message: "POST /api/projects failed with HTTP 500",
-      context: { method: "POST", path: "/api/projects", status: 500 }
+      context: { method: "POST", path: "/api/projects", status: 500 },
     });
     expect(entries[1]?.level).toBe("warn");
     expect(entries[2]?.message).toBe("GET /api/projects failed with a network error");
@@ -198,7 +201,9 @@ describe("frontend logger", () => {
 
     expect(mocks.setApiFailureListener).toHaveBeenCalledWith(logger.logApiFailure);
     app.config.errorHandler?.(new Error("oops"), null, "setup");
-    expect(logger.getBufferedLogs().some((entry) => entry.message === "Vue error (setup): oops")).toBe(true);
+    expect(
+      logger.getBufferedLogs().some((entry) => entry.message === "Vue error (setup): oops")
+    ).toBe(true);
 
     cleanup();
     expect(mocks.setApiFailureListener).toHaveBeenLastCalledWith(null);

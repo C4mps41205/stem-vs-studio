@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { createRecordingSession, type RecordingSessionDeps, type RecordingState } from "./recording-session";
+import {
+  createRecordingSession,
+  type RecordingSessionDeps,
+  type RecordingState,
+} from "./recording-session";
 
 function createDeps(overrides: Partial<RecordingSessionDeps> = {}) {
   const track = { stop: vi.fn() };
@@ -10,10 +14,10 @@ function createDeps(overrides: Partial<RecordingSessionDeps> = {}) {
       blob: new Blob(["take"]),
       durationMs: 1000,
       sampleRate: 48000,
-      startContextTimeSeconds: 0
+      startContextTimeSeconds: 0,
     }),
     cancel: vi.fn(),
-    isRecording: vi.fn(() => true)
+    isRecording: vi.fn(() => true),
   };
   const states: RecordingState[] = [];
   const deps: RecordingSessionDeps = {
@@ -27,7 +31,7 @@ function createDeps(overrides: Partial<RecordingSessionDeps> = {}) {
     getBpm: vi.fn(() => 120),
     beatsPerBar: vi.fn(() => 4),
     onStateChange: (state) => states.push(state),
-    ...overrides
+    ...overrides,
   };
   return { deps, recorder, states, track, stream };
 }
@@ -62,7 +66,7 @@ describe("recording session", () => {
     expect(session.getState()).toEqual({
       phase: "recording",
       level: { rms: 0.2, peak: 0.4, clipping: false },
-      startOffsetMs: 4200
+      startOffsetMs: 4200,
     });
   });
 
@@ -98,7 +102,7 @@ describe("recording session", () => {
 
   it("reports permission failures without starting playback", async () => {
     const { deps } = createDeps({
-      requestMicrophone: vi.fn().mockRejectedValue(new Error("Microphone permission was denied."))
+      requestMicrophone: vi.fn().mockRejectedValue(new Error("Microphone permission was denied.")),
     });
     const session = createRecordingSession(deps);
 
@@ -107,7 +111,7 @@ describe("recording session", () => {
     expect(deps.playStems).not.toHaveBeenCalled();
     expect(session.getState()).toEqual({
       phase: "error",
-      message: "Microphone permission was denied."
+      message: "Microphone permission was denied.",
     });
   });
 
@@ -119,7 +123,7 @@ describe("recording session", () => {
           new Promise<void>((resolve) => {
             resolveCount = resolve;
           })
-      )
+      ),
     });
     const session = createRecordingSession(deps);
 
@@ -142,7 +146,7 @@ describe("recording session", () => {
           new Promise<void>((resolve) => {
             resolvePlay = resolve;
           })
-      )
+      ),
     });
     const session = createRecordingSession(deps);
 
@@ -171,7 +175,9 @@ describe("recording session", () => {
   });
 
   it("reports save failures", async () => {
-    const { deps } = createDeps({ saveTake: vi.fn().mockRejectedValue(new Error("Upload failed.")) });
+    const { deps } = createDeps({
+      saveTake: vi.fn().mockRejectedValue(new Error("Upload failed.")),
+    });
     const session = createRecordingSession(deps);
 
     await session.start();

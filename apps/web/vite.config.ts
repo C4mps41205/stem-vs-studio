@@ -6,9 +6,9 @@ export default defineConfig({
   plugins: [vue(), tailwindcss()],
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"]
+    include: ["src/**/*.test.ts"],
   },
   server: {
-    port: 5173
-  }
+    port: 5173,
+  },
 });

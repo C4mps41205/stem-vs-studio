@@ -39,7 +39,7 @@ function normalizeEntry(entry: LogEntry): LogEntry {
     message:
       entry.message.length > LOG_MESSAGE_MAX_LENGTH
         ? entry.message.slice(0, LOG_MESSAGE_MAX_LENGTH)
-        : entry.message
+        : entry.message,
   };
   const context = entry.context ? sanitizeContext(entry.context) : undefined;
   if (context) normalized.context = context;
@@ -47,7 +47,8 @@ function normalizeEntry(entry: LogEntry): LogEntry {
 }
 
 function resolveLimit(limit: number | undefined): number {
-  const requested = limit !== undefined && Number.isFinite(limit) ? Math.trunc(limit) : LOG_QUERY_DEFAULT_LIMIT;
+  const requested =
+    limit !== undefined && Number.isFinite(limit) ? Math.trunc(limit) : LOG_QUERY_DEFAULT_LIMIT;
   return Math.min(Math.max(requested, 1), LOG_QUERY_MAX_LIMIT);
 }
 

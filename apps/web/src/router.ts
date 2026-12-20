@@ -21,24 +21,29 @@ const router = createRouter({
         { path: "library", name: "library", component: routeLoaders.library },
         { path: "separate", name: "separation", component: routeLoaders.separation },
         { path: "logs", name: "logs", component: routeLoaders.logs },
-        { path: "projects/:projectId", name: "project", component: routeLoaders.project }
-      ]
+        { path: "projects/:projectId", name: "project", component: routeLoaders.project },
+      ],
     },
     { path: "/login", name: "login", component: routeLoaders.login, meta: { guestOnly: true } },
-    { path: "/register", name: "register", component: routeLoaders.register, meta: { guestOnly: true } },
+    {
+      path: "/register",
+      name: "register",
+      component: routeLoaders.register,
+      meta: { guestOnly: true },
+    },
     { path: "/verify-email", name: "verify-email", component: routeLoaders["verify-email"] },
     {
       path: "/forgot-password",
       name: "forgot-password",
       component: routeLoaders["forgot-password"],
-      meta: { guestOnly: true }
+      meta: { guestOnly: true },
     },
     { path: "/reset-password", name: "reset-password", component: routeLoaders["reset-password"] },
-    { path: "/:pathMatch(.*)*", redirect: { name: "library" } }
+    { path: "/:pathMatch(.*)*", redirect: { name: "library" } },
   ],
   scrollBehavior(_to, _from, savedPosition) {
     return savedPosition ?? { top: 0 };
-  }
+  },
 });
 
 router.beforeEach(async (to) => {
@@ -48,7 +53,7 @@ router.beforeEach(async (to) => {
     if (authState.status === "unavailable") {
       return {
         name: "login",
-        query: { redirect: to.fullPath, notice: "session-unavailable" }
+        query: { redirect: to.fullPath, notice: "session-unavailable" },
       };
     }
     if (!authState.user) {

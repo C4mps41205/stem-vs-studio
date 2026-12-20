@@ -11,20 +11,16 @@ import {
   pollSeparationJob,
   transferAudioFile,
   validateAudioFile,
-  type SeparationJob
+  type SeparationJob,
 } from "./separation";
 
 vi.mock("./auth", () => ({
-  authenticatedRequest: vi.fn()
+  authenticatedRequest: vi.fn(),
 }));
 
 const request = vi.mocked(authenticatedRequest);
 
-function audioFile(
-  name = "song.mp3",
-  type = "audio/mpeg",
-  size = 4
-): File {
+function audioFile(name = "song.mp3", type = "audio/mpeg", size = 4): File {
   return new File([new Uint8Array(size)], name, { type, lastModified: 1 });
 }
 
@@ -45,7 +41,7 @@ function job(
     status,
     model,
     errorMessage,
-    stems: []
+    stems: [],
   };
 }
 
@@ -62,7 +58,7 @@ function jobResponse(
     status: parsedJob.status,
     errorMessage: parsedJob.errorMessage,
     input: { model: parsedJob.model },
-    output: null
+    output: null,
   };
 }
 
@@ -74,14 +70,22 @@ describe("audio separation flow", () => {
   });
 
   it("rejects empty, unsupported, oversized, and non-audio files before requesting an upload", async () => {
-    expect(validateAudioFile({ name: "empty.wav", size: 0, type: "audio/wav" })).toContain("not empty");
-    expect(validateAudioFile({ name: "notes.txt", size: 20, type: "text/plain" })).toContain("WAV, MP3");
+    expect(validateAudioFile({ name: "empty.wav", size: 0, type: "audio/wav" })).toContain(
+      "not empty"
+    );
+    expect(validateAudioFile({ name: "notes.txt", size: 20, type: "text/plain" })).toContain(
+      "WAV, MP3"
+    );
     expect(validateAudioFile({ name: "max.wav", size: MAX_AUDIO_FILE_BYTES, type: "" })).toBeNull();
-    expect(validateAudioFile({ name: "large.mp3", size: MAX_AUDIO_FILE_BYTES + 1, type: "audio/mpeg" })).toContain("100 MB");
-    expect(validateAudioFile({ name: "archive.mp3", size: 20, type: "application/zip" })).toContain("not recognized as audio");
+    expect(
+      validateAudioFile({ name: "large.mp3", size: MAX_AUDIO_FILE_BYTES + 1, type: "audio/mpeg" })
+    ).toContain("100 MB");
+    expect(validateAudioFile({ name: "archive.mp3", size: 20, type: "application/zip" })).toContain(
+      "not recognized as audio"
+    );
 
     await expect(createUploadTicket(audioFile("empty.wav", "audio/wav", 0))).rejects.toMatchObject({
-      code: "invalid_audio_file"
+      code: "invalid_audio_file",
     });
     expect(request).not.toHaveBeenCalled();
   });
@@ -92,7 +96,7 @@ describe("audio separation flow", () => {
         fileId: "file-1",
         uploadUrl: "http://localhost:9000/signed-upload",
         method: "PUT",
-        headers: { "Content-Type": "audio/mpeg" }
+        headers: { "Content-Type": "audio/mpeg" },
       },
       { id: "file-1", status: "uploaded" }
     );
@@ -106,52 +110,56 @@ describe("audio separation flow", () => {
 
     expect(request.mock.calls.map(([path]) => path)).toEqual([
       "/api/uploads/source",
-      "/api/uploads/file-1/complete"
+      "/api/uploads/file-1/complete",
     ]);
     expect(request.mock.calls[0]?.[1]).toMatchObject({
       method: "POST",
-      body: { fileName: "song.mp3", contentType: "audio/mpeg", sizeBytes: file.size }
+      body: { fileName: "song.mp3", contentType: "audio/mpeg", sizeBytes: file.size },
     });
     expect(fetchMock).toHaveBeenCalledWith(
       "http://localhost:9000/signed-upload",
       expect.objectContaining({
         method: "PUT",
         credentials: "omit",
-        body: file
+        body: file,
       })
     );
   });
 
   it("keeps a failed storage upload from being marked complete", async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response("denied", { status: 403 }));
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response("denied", { status: 403 }));
     vi.stubGlobal("fetch", fetchMock);
     const ticket = {
       fileId: "file-1",
       uploadUrl: "http://localhost:9000/signed-upload",
       method: "PUT" as const,
-      headers: { "Content-Type": "audio/mpeg" }
+      headers: { "Content-Type": "audio/mpeg" },
     };
 
     await expect(transferAudioFile(audioFile(), ticket)).rejects.toMatchObject({
       status: 403,
-      code: "source_upload_failed"
+      code: "source_upload_failed",
     });
     expect(request).not.toHaveBeenCalled();
   });
 
   it("reports interrupted network uploads as recoverable failures", async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new TypeError("network disconnected"));
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValue(new TypeError("network disconnected"));
     vi.stubGlobal("fetch", fetchMock);
     const ticket = {
       fileId: "file-1",
       uploadUrl: "http://localhost:9000/signed-upload",
       method: "PUT" as const,
-      headers: { "Content-Type": "audio/mpeg" }
+      headers: { "Content-Type": "audio/mpeg" },
     };
 
     await expect(transferAudioFile(audioFile(), ticket)).rejects.toMatchObject({
       code: "source_upload_failed",
-      message: expect.stringContaining("interrupted")
+      message: expect.stringContaining("interrupted"),
     });
   });
 
@@ -181,22 +189,19 @@ describe("audio separation flow", () => {
     expect(completed.status).toBe("succeeded");
     expect(request.mock.calls.map(([path]) => path)).toEqual([
       "/api/projects/project-1/separation-jobs",
-      "/api/projects/project-1/separation-jobs"
+      "/api/projects/project-1/separation-jobs",
     ]);
     expect(request.mock.calls[0]?.[1]?.body).toEqual({ model: "4stems" });
   });
 
   it("finds an existing job after an ambiguous submit response", async () => {
     queueApiResponses({
-      items: [
-        jobResponse("running", null, "2stems"),
-        jobResponse("queued", null, "4stems")
-      ]
+      items: [jobResponse("running", null, "2stems"), jobResponse("queued", null, "4stems")],
     });
     await expect(findResumableSeparationJob("project-1", "4stems")).resolves.toMatchObject({
       id: "job-1",
       status: "queued",
-      model: "4stems"
+      model: "4stems",
     });
     expect(request).toHaveBeenCalledWith("/api/projects/project-1/jobs", { signal: undefined });
   });
@@ -206,7 +211,7 @@ describe("audio separation flow", () => {
 
     await expect(findResumableSeparationJob("project-1", "2stems")).resolves.toMatchObject({
       status: "succeeded",
-      model: "2stems"
+      model: "2stems",
     });
   });
 
@@ -215,8 +220,8 @@ describe("audio separation flow", () => {
     response.output = {
       stems: [
         { fileObjectId: "file-vocals", stemKind: "vocals", name: "vocals", sizeBytes: 1200 },
-        { fileObjectId: "file-other", stemKind: "other", name: "other", sizeBytes: 1800 }
-      ]
+        { fileObjectId: "file-other", stemKind: "other", name: "other", sizeBytes: 1800 },
+      ],
     };
     queueApiResponses({ items: [response] });
 
@@ -226,30 +231,32 @@ describe("audio separation flow", () => {
         model: "2stems",
         stems: [
           { fileObjectId: "file-vocals", stemKind: "vocals" },
-          { fileObjectId: "file-other", stemKind: "other" }
-        ]
-      }
+          { fileObjectId: "file-other", stemKind: "other" },
+        ],
+      },
     ]);
   });
 
   it("rejects malformed completed stem metadata instead of creating broken tracks", async () => {
     const response = jobResponse("succeeded", null, "2stems");
     response.output = {
-      stems: [{ stemKind: "vocals", name: "vocals", sizeBytes: 1200 }]
+      stems: [{ stemKind: "vocals", name: "vocals", sizeBytes: 1200 }],
     };
     queueApiResponses({ items: [response] });
 
     await expect(listProjectSeparationJobs("project-1")).rejects.toMatchObject({
-      code: "invalid_job_response"
+      code: "invalid_job_response",
     });
   });
 
   it("surfaces queue unavailability instead of fabricating a job state", async () => {
-    request.mockRejectedValueOnce(new ApiError(503, "queue_unavailable", "Unable to enqueue separation job."));
+    request.mockRejectedValueOnce(
+      new ApiError(503, "queue_unavailable", "Unable to enqueue separation job.")
+    );
 
     await expect(createSeparationJob("project-1", "2stems")).rejects.toMatchObject({
       status: 503,
-      code: "queue_unavailable"
+      code: "queue_unavailable",
     });
   });
 });

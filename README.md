@@ -44,6 +44,15 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 - Node.js >= 20, npm
 - Docker + Docker Compose
 
+### 0) Development tooling (lint/format)
+One ESLint + Prettier standard shared by web, API and worker:
+```bash
+npm install        # root tooling only
+npm run lint       # ESLint over apps/ and workers/
+npm run format     # Prettier write
+npm run format:check
+```
+
 ### 1) Start infrastructure
 ```bash
 cp .env.example .env

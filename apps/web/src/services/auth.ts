@@ -31,7 +31,7 @@ export const authState = reactive<{
   user: null,
   status: "loading",
   initialized: false,
-  sessionError: null
+  sessionError: null,
 });
 
 let accessToken: string | null = null;
@@ -58,7 +58,7 @@ function clearSession(status: AuthStatus) {
 async function refreshSession(): Promise<void> {
   const response = await apiRequest<SessionResponse>("/api/auth/refresh", {
     method: "POST",
-    body: {}
+    body: {},
   });
   setSession(response);
 }
@@ -90,7 +90,7 @@ export function initializeSession(force = false): Promise<void> {
 export async function login(input: LoginInput): Promise<{ requiresTwoFactor: boolean }> {
   const response = await apiRequest<LoginResponse>("/api/auth/login", {
     method: "POST",
-    body: input
+    body: input,
   });
   if ("accessToken" in response) {
     setSession(response);
@@ -102,28 +102,28 @@ export async function login(input: LoginInput): Promise<{ requiresTwoFactor: boo
 export async function register(email: string, password: string): Promise<{ message: string }> {
   return apiRequest("/api/auth/register", {
     method: "POST",
-    body: { email, password }
+    body: { email, password },
   });
 }
 
 export async function verifyEmail(token: string): Promise<void> {
   await apiRequest("/api/auth/verify-email", {
     method: "POST",
-    body: { token }
+    body: { token },
   });
 }
 
 export async function requestPasswordReset(email: string): Promise<{ message: string }> {
   return apiRequest("/api/auth/forgot-password", {
     method: "POST",
-    body: { email }
+    body: { email },
   });
 }
 
 export async function resetPassword(token: string, newPassword: string): Promise<void> {
   await apiRequest("/api/auth/reset-password", {
     method: "POST",
-    body: { token, newPassword }
+    body: { token, newPassword },
   });
   clearSession("anonymous");
 }
@@ -133,14 +133,16 @@ export async function logout(): Promise<void> {
   try {
     await apiRequest("/api/auth/logout", {
       method: "POST",
-      body: {}
+      body: {},
     });
   } catch (error) {
     failure = error;
     throw error;
   } finally {
     clearSession("anonymous");
-    authState.sessionError = failure ? errorMessage(failure, "The server could not confirm logout.") : null;
+    authState.sessionError = failure
+      ? errorMessage(failure, "The server could not confirm logout.")
+      : null;
   }
 }
 

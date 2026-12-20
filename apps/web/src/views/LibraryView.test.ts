@@ -12,23 +12,23 @@ const mocks = vi.hoisted(() => ({
       durationMs: 222000,
       sourceFileId: "source-1",
       createdAt: "2026-01-01T00:00:00.000Z",
-      updatedAt: "2026-01-02T00:00:00.000Z"
-    }
+      updatedAt: "2026-01-02T00:00:00.000Z",
+    },
   ],
-  replace: vi.fn()
+  replace: vi.fn(),
 }));
 
 vi.mock("vue-router", () => ({
   useRouter: () => ({ replace: mocks.replace }),
   RouterLink: {
     props: ["to"],
-    template: "<a><slot /></a>"
-  }
+    template: "<a><slot /></a>",
+  },
 }));
 
 vi.mock("../services/auth", () => ({
   authState: { user: { email: "listener@example.com" } },
-  logout: vi.fn()
+  logout: vi.fn(),
 }));
 
 vi.mock("../services/projects", () => ({
@@ -36,13 +36,14 @@ vi.mock("../services/projects", () => ({
     projects: { value: mocks.projects },
     status: { value: "ready" },
     error: { value: null },
-    load: vi.fn()
+    load: vi.fn(),
   }),
   filterProjects: (projects: typeof mocks.projects, search: string, status: string) =>
-    projects.filter((project) =>
-      (!search || project.name.toLowerCase().includes(search.trim().toLowerCase())) &&
-      (status === "all" || project.status === status)
-    )
+    projects.filter(
+      (project) =>
+        (!search || project.name.toLowerCase().includes(search.trim().toLowerCase())) &&
+        (status === "all" || project.status === status)
+    ),
 }));
 
 describe("library dashboard", () => {
