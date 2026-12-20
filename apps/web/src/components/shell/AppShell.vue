@@ -28,6 +28,10 @@ const router = useRouter();
 const collapsed = ref(props.collapsedByDefault);
 const signingOut = ref(false);
 
+// Versioning follows the GitHub releases: the release tag is injected at build
+// time. Local builds without it show "dev" instead of a made-up number.
+const appVersion = computed(() => import.meta.env.VITE_APP_VERSION?.trim() ?? "");
+
 // The shell now survives route changes, so follow the active view's preference
 // (the workspace wants a collapsed sidebar, library/separation an expanded one).
 watch(
@@ -148,29 +152,26 @@ async function signOut() {
         </div>
       </nav>
 
-      <div class="mt-4 space-y-3">
-        <div class="border-t border-line pt-3">
-          <details class="group relative">
+      <div class="mt-4 space-y-2 border-t border-line pt-3">
+        <div class="flex items-center gap-2 px-1" :class="collapsed ? 'flex-col' : ''">
+          <span
+            aria-hidden="true"
+            class="flex size-9 shrink-0 items-center justify-center rounded-full bg-panel-raised text-xs font-semibold text-accent"
+          >
+            {{ initials }}
+          </span>
+          <span v-if="!collapsed" class="hidden min-w-0 flex-1 truncate text-sm font-medium text-primary md:block">
+            {{ userEmail }}
+          </span>
+          <details class="group relative shrink-0">
             <summary
-              class="flex cursor-pointer list-none items-center gap-3 rounded-lg px-1 py-1 [&::-webkit-details-marker]:hidden"
-              :aria-label="`Account menu for ${userEmail}`"
+              aria-label="Settings"
+              class="flex size-8 cursor-pointer list-none items-center justify-center rounded-md text-muted transition-colors hover:bg-panel-raised hover:text-primary [&::-webkit-details-marker]:hidden"
             >
-              <span aria-hidden="true" class="flex size-9 shrink-0 items-center justify-center rounded-full bg-panel-raised text-xs font-semibold text-accent">
-                {{ initials }}
-              </span>
-              <span v-if="!collapsed" class="hidden min-w-0 flex-1 md:block">
-                <span class="block truncate text-sm font-medium text-primary">{{ userEmail }}</span>
-                <span class="block text-[11px] uppercase tracking-wider text-muted">Account</span>
-              </span>
-              <i
-                v-if="!collapsed"
-                aria-hidden="true"
-                class="fa-solid fa-chevron-down hidden text-base shrink-0 text-muted transition-transform group-open:rotate-180 md:block"
-              />
+              <i aria-hidden="true" class="fa-solid fa-gear text-base" />
             </summary>
             <div
-              class="menu-panel menu-panel-up absolute bottom-full z-20 mb-2 w-56 origin-bottom rounded-xl border border-line bg-panel p-1 shadow-xl shadow-black/30"
-              :class="collapsed ? 'left-0 md:left-0' : 'left-0'"
+              class="menu-panel menu-panel-up absolute bottom-full right-0 z-20 mb-2 w-56 origin-bottom rounded-xl border border-line bg-panel p-1 shadow-xl shadow-black/30"
             >
               <p class="truncate px-3 py-2 text-xs text-muted">{{ userEmail }}</p>
               <button
@@ -184,6 +185,9 @@ async function signOut() {
             </div>
           </details>
         </div>
+        <p v-if="!collapsed" class="hidden px-1 text-[10px] tracking-wide text-muted md:block">
+          {{ appVersion ? `v${appVersion}` : "dev" }}
+        </p>
       </div>
     </aside>
 

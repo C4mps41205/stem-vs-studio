@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onBeforeUnmount, onDeactivated, ref } from "vue";
 import { useRouter } from "vue-router";
-import ActionBar from "../components/shell/ActionBar.vue";
 import BaseButton from "../components/ui/BaseButton.vue";
-import BaseInput from "../components/ui/BaseInput.vue";
 import StatusBadge from "../components/ui/StatusBadge.vue";
 import { ApiError } from "../services/api";
 import { listProjects } from "../services/projects";
@@ -43,7 +41,7 @@ type WorkflowStage =
 const router = useRouter();
 const selectedFile = ref<File | null>(null);
 const projectName = ref("");
-const selectedModel = ref<SeparationModel>("2stems");
+const selectedModel = ref<SeparationModel>("5stems");
 const uploadTicket = ref<UploadTicket | null>(null);
 const uploadTransferred = ref(false);
 const sourceFileId = ref<string | null>(null);
@@ -54,6 +52,31 @@ const busy = ref(false);
 const dragging = ref(false);
 const error = ref("");
 let activeRequest: AbortController | null = null;
+
+const connection = ref<"checking" | "connected" | "offline">("checking");
+
+const modelTags: Record<SeparationModel, string[]> = {
+  "2stems": ["Vocals", "Accompaniment"],
+  "4stems": ["Vocals", "Drums", "Bass", "Other"],
+  "5stems": ["Vocals", "Drums", "Bass", "Piano", "Other"]
+};
+
+const modelStemCounts: Record<SeparationModel, number> = {
+  "2stems": 2,
+  "4stems": 4,
+  "5stems": 5
+};
+
+const estimatedTracks = computed(() => modelStemCounts[selectedModel.value]);
+
+async function checkConnection() {
+  try {
+    await listProjects();
+    connection.value = "connected";
+  } catch {
+    connection.value = "offline";
+  }
+}
 
 const acceptedExtensions = AUDIO_FILE_EXTENSIONS.join(", ");
 const maxFileSizeLabel = `${MAX_AUDIO_FILE_BYTES / (1024 * 1024)} MB`;
@@ -334,6 +357,7 @@ onDeactivated(() => {
 });
 
 onActivated(() => {
+  void checkConnection();
   if (IN_FLIGHT_STAGES.includes(stage.value)) {
     stage.value = job.value ? "poll_error" : "error";
     error.value = "The last operation was interrupted when you left this page. Retry to continue.";
@@ -342,38 +366,37 @@ onActivated(() => {
 </script>
 
 <template>
-  <div class="flex min-h-full flex-col">
-    <div class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-8 sm:py-8">
-      <header class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+  <div class="min-h-full bg-canvas text-primary">
+    <div class="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-8">
+      <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div class="min-w-0">
-          <p class="text-xs font-semibold uppercase tracking-widest text-accent">New separation</p>
-          <h1 class="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Separate a song into stems</h1>
-          <p class="mt-2 max-w-2xl text-sm leading-6 text-muted">
-            Upload one audio file, choose a Spleeter model, and follow the real job status from the API.
+          <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">New separation</p>
+          <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Separate a song into stems</h1>
+          <p class="mt-2 hidden max-w-xl text-sm leading-6 text-muted sm:block">
+            Upload one audio file, choose a separation model and follow the job status.
           </p>
         </div>
-        <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Separation model">
-          <button
-            v-for="model in SEPARATION_MODELS"
-            :key="model.value"
-            :aria-pressed="selectedModel === model.value"
-            :disabled="busy"
-            :title="model.description"
-            class="min-h-10 rounded-lg border px-4 text-sm font-semibold transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
-            :class="selectedModel === model.value ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-accent/50 hover:text-primary'"
-            type="button"
-            @click="selectedModel = model.value"
-          >
-            {{ model.label }}
-          </button>
-        </div>
+        <span
+          class="inline-flex shrink-0 items-center gap-2 self-start rounded-full border border-line bg-panel px-3 py-1.5 text-xs font-medium text-muted"
+        >
+          <span
+            aria-hidden="true"
+            class="size-1.5 rounded-full"
+            :class="connection === 'connected' ? 'bg-emerald-400' : connection === 'checking' ? 'bg-amber-300' : 'bg-rose-400'"
+          />
+          {{ connection === "connected" ? "Connected" : connection === "checking" ? "Checking…" : "Offline" }}
+        </span>
       </header>
 
-      <form id="separation-form" class="mt-6 space-y-6" @submit.prevent="startSeparation">
-        <div class="rounded-2xl border border-line bg-panel p-5 sm:p-8">
+      <form
+        id="separation-form"
+        class="mt-6 grid grid-cols-1 items-start gap-6 sm:mt-8 sm:gap-8 lg:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)]"
+        @submit.prevent="startSeparation"
+      >
+        <div class="min-w-0 space-y-6">
           <div
-            class="rounded-2xl border border-dashed p-6 text-center transition-colors sm:p-12"
-            :class="dragging ? 'border-accent bg-accent/10' : 'border-line bg-canvas'"
+            class="rounded-xl border bg-panel p-5 transition-colors sm:p-6"
+            :class="dragging ? 'border-accent/60 bg-accent/[0.04]' : 'border-line'"
             @dragenter.prevent="dragging = true"
             @dragover.prevent="dragging = true"
             @dragleave.prevent="dragging = false"
@@ -387,90 +410,136 @@ onActivated(() => {
               :accept="AUDIO_FILE_EXTENSIONS.join(',')"
               @change="onFileChange"
             />
-            <label for="audio-file" class="block cursor-pointer rounded-xl focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-accent">
-              <span class="mx-auto flex size-14 items-center justify-center rounded-2xl bg-panel-raised text-accent">
-                <i aria-hidden="true" class="fa-solid fa-upload text-3xl" />
+            <label
+              for="audio-file"
+              class="flex cursor-pointer flex-col items-center rounded-lg px-2 py-6 text-center focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-accent sm:py-8"
+            >
+              <span class="flex size-12 items-center justify-center rounded-xl border border-line bg-panel-raised text-accent">
+                <i aria-hidden="true" class="fa-solid fa-upload text-xl" />
               </span>
-              <span class="mt-4 block font-semibold">{{ selectedFile ? "Choose a different file" : "Drop a song here or browse" }}</span>
-              <span class="mt-2 block text-sm text-muted">{{ acceptedExtensions.toUpperCase() }} audio · up to {{ maxFileSizeLabel }}</span>
-              <span class="mt-5 inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-5 text-sm font-semibold text-canvas">
+              <span class="mt-4 text-sm font-medium">
+                {{ selectedFile ? "Choose a different file" : "Drop an audio file here or browse" }}
+              </span>
+              <span class="mt-1.5 break-words px-2 text-xs text-muted">
+                {{ acceptedExtensions.toUpperCase() }} · up to {{ maxFileSizeLabel }}
+              </span>
+              <span class="mt-5 inline-flex min-h-9 w-full items-center justify-center rounded-md border border-line px-4 text-xs font-semibold text-primary transition-colors hover:border-accent/50 sm:w-auto">
                 Choose an audio file
               </span>
             </label>
-            <p v-if="selectedFile" class="mt-4 break-all text-sm text-primary">
+            <p v-if="selectedFile" class="mt-3 break-all text-center text-xs text-muted">
               {{ selectedFile.name }} · {{ (selectedFile.size / (1024 * 1024)).toFixed(1) }} MB
             </p>
           </div>
 
-          <div class="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
-            <BaseInput
+          <div>
+            <label for="project-name" class="text-xs font-semibold uppercase tracking-wider text-muted">
+              Project name
+            </label>
+            <input
               id="project-name"
               v-model="projectName"
+              class="mt-2 w-full rounded-md border border-line bg-transparent px-3 py-2 text-sm text-primary transition-colors placeholder:text-muted focus:border-accent/60 focus:outline-none disabled:opacity-60"
               :disabled="busy || Boolean(projectId)"
-              label="Project name"
-              :max-length="120"
+              :maxlength="120"
               name="projectName"
+              placeholder="Enter project name..."
               required
             />
-            <div class="rounded-xl border border-line bg-canvas p-4">
-              <p class="text-xs font-semibold uppercase tracking-widest text-muted">Selected model</p>
-              <p class="mt-2 font-semibold text-primary">{{ modelDetails.label }}</p>
-              <p class="mt-2 text-sm leading-6 text-muted">{{ modelDetails.description }}</p>
-            </div>
           </div>
 
-          <p v-if="error" class="state-in mt-5 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-3 text-sm leading-6 text-rose-200" role="alert">
+          <p
+            v-if="error"
+            class="break-words rounded-md border border-rose-300/30 bg-rose-300/5 px-3 py-2.5 text-sm leading-6 text-rose-200"
+            role="alert"
+          >
             {{ error }}
           </p>
 
           <section
             v-if="stage !== 'idle'"
             aria-live="polite"
-            class="state-in mt-5 rounded-xl border border-line bg-canvas p-4"
+            class="rounded-xl border border-line bg-panel p-4"
           >
             <div class="flex flex-wrap items-center justify-between gap-3">
               <StatusBadge :status="badgeStatus" :label="badgeLabel" />
               <span v-if="job" class="text-xs text-muted">Job status: {{ jobStatusLabel }}</span>
             </div>
-            <p class="mt-3 text-sm leading-6 text-muted">{{ stageMessage }}</p>
-            <p v-if="stage === 'failed' && job?.errorMessage" class="mt-2 text-sm text-rose-200">
+            <p class="mt-3 break-words text-sm leading-6 text-muted">{{ stageMessage }}</p>
+            <p v-if="stage === 'failed' && job?.errorMessage" class="mt-2 break-words text-sm text-rose-200">
               {{ job.errorMessage }}
             </p>
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+              <BaseButton
+                v-if="stage === 'poll_error' && job"
+                :disabled="busy"
+                type="button"
+                variant="secondary"
+                @click="retryStatusCheck"
+              >
+                Retry status check
+              </BaseButton>
+              <BaseButton
+                v-if="uploadTicket && !sourceFileId && !projectId && stage === 'error'"
+                :disabled="busy"
+                type="button"
+                variant="secondary"
+                @click="restartUpload"
+              >
+                Start a fresh upload
+              </BaseButton>
+            </div>
           </section>
+
+        </div>
+
+        <div class="min-w-0 space-y-4 lg:sticky lg:top-6">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-muted">Separation model</h2>
+          <div class="space-y-2" role="radiogroup" aria-label="Separation model">
+            <button
+              v-for="model in SEPARATION_MODELS"
+              :key="model.value"
+              :aria-checked="selectedModel === model.value"
+              :disabled="busy"
+              class="relative w-full rounded-lg border px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+              :class="selectedModel === model.value ? 'border-accent/60 bg-accent/[0.04]' : 'border-line bg-panel hover:border-accent/30'"
+              role="radio"
+              type="button"
+              @click="selectedModel = model.value"
+            >
+              <i
+                v-if="selectedModel === model.value"
+                aria-hidden="true"
+                class="fa-solid fa-check absolute right-3 top-3 text-xs text-accent"
+              />
+              <p class="text-sm font-semibold">{{ model.label }}</p>
+              <p class="mt-0.5 hidden text-xs text-muted sm:block">{{ model.description }}</p>
+              <div class="mt-2 flex flex-wrap gap-1">
+                <span
+                  v-for="tag in modelTags[model.value]"
+                  :key="tag"
+                  class="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted"
+                >
+                  {{ tag }}
+                </span>
+              </div>
+              <p v-if="model.value === '5stems'" class="mt-1.5 text-[11px] text-muted">
+                Includes piano separation
+              </p>
+            </button>
+          </div>
+          <p class="text-[11px] text-muted sm:text-xs">Estimated: ~45s · {{ estimatedTracks }} individual tracks</p>
+          <BaseButton
+            class="w-full"
+            :disabled="busy || !selectedFile"
+            type="submit"
+            variant="primary"
+          >
+            {{ busy ? "Working..." : projectId ? "Retry separation" : stage === "error" ? "Retry this step" : "Upload and separate" }}
+            <i aria-hidden="true" class="fa-solid fa-arrow-right text-base" />
+          </BaseButton>
         </div>
       </form>
     </div>
-
-    <ActionBar>
-      <div class="mr-auto flex flex-wrap items-center gap-2">
-        <BaseButton
-          v-if="stage === 'poll_error' && job"
-          :disabled="busy"
-          type="button"
-          variant="secondary"
-          @click="retryStatusCheck"
-        >
-          Retry status check
-        </BaseButton>
-        <BaseButton
-          v-if="uploadTicket && !sourceFileId && !projectId && stage === 'error'"
-          :disabled="busy"
-          type="button"
-          variant="secondary"
-          @click="restartUpload"
-        >
-          Start a fresh upload
-        </BaseButton>
-      </div>
-      <BaseButton
-        :disabled="busy || !selectedFile"
-        form="separation-form"
-        type="submit"
-        variant="primary"
-      >
-        {{ busy ? "Working..." : projectId ? "Retry separation" : stage === "error" ? "Retry this step" : "Upload and separate" }}
-        <i aria-hidden="true" class="fa-solid fa-arrow-right text-base" />
-      </BaseButton>
-    </ActionBar>
   </div>
 </template>

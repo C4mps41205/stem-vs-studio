@@ -64,3 +64,10 @@ From this directory, run:
 ```bash
 npm run build
 ```
+
+## Versioning
+
+The version shown in the shell footer comes from the GitHub releases: set
+`VITE_APP_VERSION` to the release tag (for example `1.4.2`) when building a
+release. Local builds without it show `dev`.
+
