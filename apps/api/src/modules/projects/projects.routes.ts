@@ -8,6 +8,9 @@ import {
   createUploadSchema,
   playbackPreferencesSchema,
   separationModelSchema,
+  setCurrentTimelineVersionSchema,
+  timelineVersionInputSchema,
+  timelineVersionsQuerySchema,
 } from "./projects.schemas.js";
 import {
   completeRecordedTrackSchema,
@@ -146,24 +149,6 @@ projectsRouter.get("/jobs/:jobId", async (req: AuthenticatedRequest, res) => {
   }
 });
 
-// Temporary API notes: timeline version retrieval and export answer 501
-// (error "not_implemented") until M1 implements them.
-
-projectsRouter.post("/projects/:projectId/timeline", async (req: AuthenticatedRequest, res) => {
-  try {
-    const { timelineVersionId } = req.body as { timelineVersionId?: string };
-    res.json(
-      await projectService.setTimelineVersion(
-        req.user!.id,
-        req.params.projectId,
-        timelineVersionId ?? ""
-      )
-    );
-  } catch (err) {
-    handleRouteError(err, res);
-  }
-});
-
 projectsRouter.get("/projects/:projectId/timeline", async (req: AuthenticatedRequest, res) => {
   try {
     res.json(await projectService.getTimelineVersion(req.user!.id, req.params.projectId));
@@ -171,6 +156,49 @@ projectsRouter.get("/projects/:projectId/timeline", async (req: AuthenticatedReq
     handleRouteError(err, res);
   }
 });
+
+projectsRouter.get(
+  "/projects/:projectId/timeline/versions",
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const { limit } = timelineVersionsQuerySchema.parse(req.query);
+      res.json(
+        await projectService.listTimelineVersions(req.user!.id, req.params.projectId, limit)
+      );
+    } catch (err) {
+      handleRouteError(err, res);
+    }
+  }
+);
+
+projectsRouter.post("/projects/:projectId/timeline", async (req: AuthenticatedRequest, res) => {
+  try {
+    const body = timelineVersionInputSchema.parse(req.body);
+    res
+      .status(201)
+      .json(await projectService.createTimelineVersion(req.user!.id, req.params.projectId, body));
+  } catch (err) {
+    handleRouteError(err, res);
+  }
+});
+
+projectsRouter.put(
+  "/projects/:projectId/timeline/current",
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const { timelineVersionId } = setCurrentTimelineVersionSchema.parse(req.body);
+      res.json(
+        await projectService.setCurrentTimelineVersion(
+          req.user!.id,
+          req.params.projectId,
+          timelineVersionId
+        )
+      );
+    } catch (err) {
+      handleRouteError(err, res);
+    }
+  }
+);
 
 projectsRouter.post("/projects/:projectId/export", async (req: AuthenticatedRequest, res) => {
   try {

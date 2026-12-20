@@ -7,6 +7,9 @@ import { HttpError } from "../../lib/http.js";
 const mocks = vi.hoisted(() => ({
   updatePlaybackPreferences: vi.fn(),
   getTimelineVersion: vi.fn(),
+  listTimelineVersions: vi.fn(),
+  createTimelineVersion: vi.fn(),
+  setCurrentTimelineVersion: vi.fn(),
   exportProject: vi.fn(),
 }));
 
@@ -23,8 +26,10 @@ vi.mock("./projects.service.js", () => ({
   createProject: vi.fn(),
   listProjects: vi.fn(),
   getProject: vi.fn(),
-  setTimelineVersion: vi.fn(),
   getTimelineVersion: mocks.getTimelineVersion,
+  listTimelineVersions: mocks.listTimelineVersions,
+  createTimelineVersion: mocks.createTimelineVersion,
+  setCurrentTimelineVersion: mocks.setCurrentTimelineVersion,
   exportProject: mocks.exportProject,
   getFileDownloadUrl: vi.fn(),
   getFileWaveform: vi.fn(),
@@ -124,24 +129,122 @@ describe("PATCH /api/projects/:projectId/playback-preferences", () => {
   });
 });
 
-describe("timeline and export stubs", () => {
-  it("returns 501 for GET /api/projects/:projectId/timeline", async () => {
+describe("timeline routes", () => {
+  const version = {
+    id: "00000000-0000-4000-8000-000000000010",
+    versionNumber: 1,
+    source: "manual",
+    bpmMode: "fixed",
+    bpm: 120,
+    beatOffsetMs: 0,
+    timeSignatureNum: 4,
+    timeSignatureDen: 4,
+    tempoMap: [],
+    clickSettings: {},
+    markers: [],
+    guideCues: [],
+  };
+
+  beforeEach(() => {
+    mocks.getTimelineVersion.mockReset();
+    mocks.listTimelineVersions.mockReset();
+    mocks.createTimelineVersion.mockReset();
+    mocks.setCurrentTimelineVersion.mockReset();
+    mocks.exportProject.mockReset();
+  });
+
+  it("GET /api/projects/:projectId/timeline returns the current version", async () => {
+    mocks.getTimelineVersion.mockResolvedValue(version);
+
+    const res = await request(app)
+      .get(`/api/projects/${projectId}/timeline`)
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(version);
+    expect(mocks.getTimelineVersion).toHaveBeenCalledWith(userId, projectId);
+  });
+
+  it("maps timeline_not_found to 404", async () => {
     mocks.getTimelineVersion.mockRejectedValue(
-      new HttpError(501, "not_implemented", "Timeline version retrieval is not implemented yet.")
+      new HttpError(404, "timeline_not_found", "This project has no timeline version yet.")
     );
 
     const res = await request(app)
       .get(`/api/projects/${projectId}/timeline`)
       .set("Authorization", `Bearer ${token}`);
 
-    expect(res.status).toBe(501);
-    expect(res.body).toEqual({
-      error: "not_implemented",
-      message: "Timeline version retrieval is not implemented yet.",
-    });
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe("timeline_not_found");
   });
 
-  it("returns 501 for POST /api/projects/:projectId/export", async () => {
+  it("GET /api/projects/:projectId/timeline/versions parses the limit", async () => {
+    mocks.listTimelineVersions.mockResolvedValue([version]);
+
+    const res = await request(app)
+      .get(`/api/projects/${projectId}/timeline/versions?limit=5`)
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(mocks.listTimelineVersions).toHaveBeenCalledWith(userId, projectId, 5);
+  });
+
+  it("rejects an invalid versions limit", async () => {
+    const res = await request(app)
+      .get(`/api/projects/${projectId}/timeline/versions?limit=0`)
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("validation_error");
+    expect(mocks.listTimelineVersions).not.toHaveBeenCalled();
+  });
+
+  it("POST /api/projects/:projectId/timeline creates a version", async () => {
+    mocks.createTimelineVersion.mockResolvedValue(version);
+
+    const res = await request(app)
+      .post(`/api/projects/${projectId}/timeline`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ bpm: 100, timeSignatureNum: 3, timeSignatureDen: 4 });
+
+    expect(res.status).toBe(201);
+    expect(mocks.createTimelineVersion).toHaveBeenCalledWith(
+      userId,
+      projectId,
+      expect.objectContaining({
+        bpm: 100,
+        bpmMode: "fixed",
+        source: "manual",
+        timeSignatureNum: 3,
+        timeSignatureDen: 4,
+      })
+    );
+  });
+
+  it("POST /api/projects/:projectId/timeline rejects invalid payloads", async () => {
+    const res = await request(app)
+      .post(`/api/projects/${projectId}/timeline`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ bpm: 500 });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("validation_error");
+    expect(mocks.createTimelineVersion).not.toHaveBeenCalled();
+  });
+
+  it("PUT /api/projects/:projectId/timeline/current selects an existing version", async () => {
+    mocks.setCurrentTimelineVersion.mockResolvedValue(version);
+
+    const res = await request(app)
+      .put(`/api/projects/${projectId}/timeline/current`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ timelineVersionId: version.id });
+
+    expect(res.status).toBe(200);
+    expect(mocks.setCurrentTimelineVersion).toHaveBeenCalledWith(userId, projectId, version.id);
+  });
+
+  it("returns 501 for POST /api/projects/:projectId/export until M1 export lands", async () => {
     mocks.exportProject.mockRejectedValue(
       new HttpError(501, "not_implemented", "Project export is not implemented yet.")
     );

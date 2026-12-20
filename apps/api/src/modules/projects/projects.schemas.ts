@@ -27,3 +27,85 @@ export const playbackPreferencesSchema = z.object({
   originalKey: z.string().trim().max(8).nullable().optional(),
   pitchOffset: z.number().int().min(-12).max(12).optional(),
 });
+
+export const MAX_TIMELINE_MARKERS = 500;
+export const MAX_GUIDE_CUES = 500;
+export const MAX_TEMPO_MAP_ENTRIES = 1000;
+
+export const clickSettingsSchema = z.object({
+  timbre: z.enum(["click", "beep", "wood"]).default("click"),
+  subdivision: z.enum(["1", "2", "4"]).default("1"),
+  accent: z.boolean().default(true),
+  countInBars: z.number().int().min(0).max(4).default(1),
+});
+
+export const tempoMapEntrySchema = z.object({
+  positionMs: z.number().int().nonnegative(),
+  bpm: z.number().min(40).max(240),
+  timeSignatureNum: z.number().int().min(1).max(16).optional(),
+  timeSignatureDen: z.number().int().min(1).max(16).optional(),
+});
+
+export const timelineMarkerInputSchema = z.object({
+  label: z.string().trim().min(1).max(120),
+  positionMs: z.number().int().nonnegative(),
+  bar: z.number().int().positive().nullable().optional(),
+  beat: z.number().int().min(0).nullable().optional(),
+  color: z.string().trim().max(32).nullable().optional(),
+  sortOrder: z.number().int().min(0).optional(),
+});
+
+export const guideCueInputSchema = z.object({
+  trackId: z.uuid(),
+  cueAssetId: z.uuid(),
+  startMs: z.number().int().nonnegative(),
+  gainDb: z.number().min(-60).max(12).optional(),
+});
+
+export const timelineVersionInputSchema = z
+  .object({
+    source: z.enum(["manual", "auto", "hybrid"]).default("manual"),
+    bpmMode: z.enum(["fixed", "auto_map"]).default("fixed"),
+    bpm: z.number().min(40).max(240).nullable().optional(),
+    beatOffsetMs: z.number().int().min(-60000).max(60000).default(0),
+    timeSignatureNum: z.number().int().min(1).max(16).default(4),
+    timeSignatureDen: z.number().int().min(1).max(16).default(4),
+    tempoMap: z.array(tempoMapEntrySchema).max(MAX_TEMPO_MAP_ENTRIES).default([]),
+    clickSettings: clickSettingsSchema.default(() => ({
+      timbre: "click" as const,
+      subdivision: "1" as const,
+      accent: true,
+      countInBars: 1,
+    })),
+    markers: z.array(timelineMarkerInputSchema).max(MAX_TIMELINE_MARKERS).default([]),
+    guideCues: z.array(guideCueInputSchema).max(MAX_GUIDE_CUES).default([]),
+  })
+  .superRefine((value, ctx) => {
+    if (value.bpmMode === "fixed" && (value.bpm === null || value.bpm === undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["bpm"],
+        message: "bpm is required when bpmMode is fixed",
+      });
+    }
+    if (value.bpmMode === "auto_map" && value.tempoMap.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["tempoMap"],
+        message: "tempoMap must not be empty when bpmMode is auto_map",
+      });
+    }
+  });
+
+export const setCurrentTimelineVersionSchema = z.object({
+  timelineVersionId: z.uuid(),
+});
+
+export const timelineVersionsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export type TimelineVersionInput = z.infer<typeof timelineVersionInputSchema>;
+export type TimelineMarkerInput = z.infer<typeof timelineMarkerInputSchema>;
+export type GuideCueInput = z.infer<typeof guideCueInputSchema>;
+export type ClickSettings = z.infer<typeof clickSettingsSchema>;

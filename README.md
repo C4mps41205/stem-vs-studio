@@ -116,9 +116,11 @@ Jobs:
 - `GET /api/jobs/:jobId`
 
 Timeline and export:
-- `POST /api/projects/:projectId/timeline` (sets the current timeline version)
-- `GET /api/projects/:projectId/timeline` (temporary `501 not_implemented` until M1)
-- `POST /api/projects/:projectId/export` (temporary `501 not_implemented` until M1)
+- `GET /api/projects/:projectId/timeline` (current version with markers and guide cues)
+- `GET /api/projects/:projectId/timeline/versions?limit=` (version history)
+- `POST /api/projects/:projectId/timeline` (creates an immutable version and makes it current)
+- `PUT /api/projects/:projectId/timeline/current` (selects an existing version)
+- `POST /api/projects/:projectId/export` (temporary `501 not_implemented` until the M1 export issue)
 
 Lyrics:
 - `GET /api/projects/:projectId/lyrics`
