@@ -44,7 +44,7 @@ const clientLogsSchema = z.object({
         level: logLevelSchema,
         message: z.string().min(1).max(2000),
         timestamp: isoDateTimeSchema.optional(),
-        context: z.record(z.unknown()).optional()
+        context: z.record(z.string(), z.unknown()).optional()
       })
     )
     .max(20)

@@ -14,7 +14,7 @@ export const completeUploadSchema = z.object({
 
 export const createProjectSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  fileId: z.string().uuid()
+  fileId: z.uuid()
 });
 
 export const separationModelSchema = z.enum(["2stems", "4stems", "5stems"]);
