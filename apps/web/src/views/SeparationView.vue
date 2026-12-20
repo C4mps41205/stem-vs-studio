@@ -4,12 +4,7 @@ import { useRouter } from "vue-router";
 import BaseButton from "../components/ui/BaseButton.vue";
 import StatusBadge from "../components/ui/StatusBadge.vue";
 import { ApiError } from "../services/api";
-import {
-  getProjectDetails,
-  listProjects,
-  type ProjectStatus,
-  type ProjectSummary
-} from "../services/projects";
+import { listProjects } from "../services/projects";
 import {
   AUDIO_FILE_EXTENSIONS,
   completeAudioUpload,
@@ -58,8 +53,6 @@ const dragging = ref(false);
 const error = ref("");
 let activeRequest: AbortController | null = null;
 
-const recentProjects = ref<ProjectSummary[]>([]);
-const recentStemCounts = ref<Record<string, number>>({});
 const connection = ref<"checking" | "connected" | "offline">("checking");
 
 const modelTags: Record<SeparationModel, string[]> = {
@@ -76,48 +69,13 @@ const modelStemCounts: Record<SeparationModel, number> = {
 
 const estimatedTracks = computed(() => modelStemCounts[selectedModel.value]);
 
-async function loadRecent() {
+async function checkConnection() {
   try {
-    const projects = await listProjects();
+    await listProjects();
     connection.value = "connected";
-    recentProjects.value = projects.slice(0, 5);
-    const counts: Record<string, number> = {};
-    await Promise.allSettled(
-      recentProjects.value.map(async (project) => {
-        try {
-          const details = await getProjectDetails(project.id);
-          counts[project.id] = details.tracks.filter((track) => track.type === "stem").length;
-        } catch {
-          // The stem count is optional metadata in the recent list.
-        }
-      })
-    );
-    recentStemCounts.value = counts;
   } catch {
     connection.value = "offline";
   }
-}
-
-function timeAgo(isoDate: string): string {
-  const elapsedMs = Date.now() - Date.parse(isoDate);
-  if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return "just now";
-  const minutes = Math.floor(elapsedMs / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
-}
-
-function recentStatusLabel(status: ProjectStatus): string {
-  if (status === "ready") return "Completed";
-  if (status === "processing") return "Processing";
-  if (status === "failed") return "Failed";
-  return "Draft";
-}
-
-function openRecent(projectId: string) {
-  void router.push({ name: "project", params: { projectId } });
 }
 
 const acceptedExtensions = AUDIO_FILE_EXTENSIONS.join(", ");
@@ -399,7 +357,7 @@ onDeactivated(() => {
 });
 
 onActivated(() => {
-  void loadRecent();
+  void checkConnection();
   if (IN_FLIGHT_STAGES.includes(stage.value)) {
     stage.value = job.value ? "poll_error" : "error";
     error.value = "The last operation was interrupted when you left this page. Retry to continue.";
@@ -533,33 +491,6 @@ onActivated(() => {
             </div>
           </section>
 
-          <section>
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-muted">Recent</h2>
-            <ul class="mt-2 border-t border-line">
-              <li v-for="item in recentProjects" :key="item.id" class="border-b border-line">
-                <button
-                  class="flex w-full items-center gap-3 py-3 text-left text-sm transition-colors hover:text-accent"
-                  type="button"
-                  @click="openRecent(item.id)"
-                >
-                  <span class="min-w-0 flex-1 truncate font-medium">{{ item.name }}</span>
-                  <span class="shrink-0 text-xs text-muted">
-                    {{ recentStemCounts[item.id] !== undefined ? `${recentStemCounts[item.id]} stems` : "" }}
-                  </span>
-                  <span
-                    class="shrink-0 text-xs"
-                    :class="item.status === 'failed' ? 'text-rose-200' : 'text-muted'"
-                  >
-                    {{ recentStatusLabel(item.status) }}
-                  </span>
-                  <span class="w-14 shrink-0 text-right text-xs tabular-nums text-muted">{{ timeAgo(item.updatedAt) }}</span>
-                </button>
-              </li>
-              <li v-if="!recentProjects.length" class="border-b border-line py-3 text-xs text-muted">
-                {{ connection === "offline" ? "Recent projects are unavailable while offline." : "No recent separations yet." }}
-              </li>
-            </ul>
-          </section>
         </div>
 
         <div class="min-w-0 space-y-4 lg:sticky lg:top-6">
