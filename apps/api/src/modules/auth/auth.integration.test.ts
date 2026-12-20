@@ -1,18 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { Client } from "pg";
+import {
+  applyMigrations,
+  createDisposableDatabase,
+  hasTestDatabase,
+  type DisposableDatabase,
+} from "../../test-utils/disposable-db.js";
 
 /**
  * Integration tests against a disposable real Postgres database.
- *
- * Set TEST_DATABASE_URL to a maintenance connection (e.g.
- * postgresql://svs:change_me_dev@localhost:5432/postgres). The suite creates a
- * throwaway database `svs_it_*`, applies every migration to it and drops it at
- * the end. It never touches the development database. Without the variable the
- * suite is skipped with a clear reason.
+ * Set TEST_DATABASE_URL to a maintenance connection (see test-utils).
+ * Without the variable the suite is skipped.
  */
 
-const adminUrl = process.env.TEST_DATABASE_URL;
-const suite = adminUrl ? describe : describe.skip;
+const suite = hasTestDatabase() ? describe : describe.skip;
 
 const mail = vi.hoisted(() => ({
   sent: [] as { to: string; subject: string; token: string }[],
@@ -37,24 +37,13 @@ vi.mock("../../lib/mailer.js", () => ({
 const meta = { ip: "127.0.0.1", userAgent: "vitest-integration" };
 
 suite("auth integration against disposable Postgres", () => {
-  let admin: Client | undefined;
+  let disposable: DisposableDatabase | undefined;
   let pool: import("pg").Pool;
   let auth: typeof import("./auth.service.js");
-  let dbName: string;
 
   beforeAll(async () => {
-    const baseUrl = adminUrl!;
-    dbName = `svs_it_${Date.now()}_${Math.floor(Math.random() * 1_000_000)}`;
-    admin = new Client({ connectionString: baseUrl });
-    await admin.connect();
-    await admin.query(`CREATE DATABASE "${dbName}"`);
-
-    const url = new URL(baseUrl);
-    url.pathname = `/${dbName}`;
-    process.env.DATABASE_URL = url.toString();
-
-    const { runMigrations } = await import("../../db/migrate.js");
-    await runMigrations();
+    disposable = await createDisposableDatabase();
+    await applyMigrations();
 
     ({ pool } = await import("../../db/pool.js"));
     auth = await import("./auth.service.js");
@@ -62,24 +51,7 @@ suite("auth integration against disposable Postgres", () => {
 
   afterAll(async () => {
     await pool?.end();
-    if (!admin) return;
-    try {
-      if (dbName) {
-        // No FORCE: it would terminate lingering sockets and surface as unhandled
-        // client errors. Retry briefly instead while connections finish closing.
-        for (let attempt = 0; attempt < 10; attempt += 1) {
-          try {
-            await admin.query(`DROP DATABASE IF EXISTS "${dbName}"`);
-            break;
-          } catch (caught) {
-            if (attempt === 9) throw caught;
-            await new Promise((resolve) => setTimeout(resolve, 200));
-          }
-        }
-      }
-    } finally {
-      await admin.end();
-    }
+    await disposable?.drop();
   }, 60_000);
 
   function lastMailFor(to: string, subject: string): { token: string } {

@@ -33,11 +33,13 @@ vi.mock("../../lib/s3.js", () => ({
 }));
 
 import {
+  createTimelineVersion,
   exportProject,
   getFileDownloadUrl,
   getFileWaveform,
   getProject,
   getTimelineVersion,
+  listTimelineVersions,
   updatePlaybackPreferences,
 } from "./projects.service.js";
 
@@ -296,17 +298,122 @@ describe("file playback and waveform access", () => {
   });
 });
 
-describe("timeline and export stubs", () => {
-  it("returns 501 for an owned project timeline instead of fabricated data", async () => {
-    mocks.query.mockResolvedValueOnce({ rows: [projectRow] });
+describe("timeline versions", () => {
+  const timelineRow = {
+    id: "00000000-0000-4000-8000-000000000010",
+    project_id: projectId,
+    version_number: 2,
+    source: "manual",
+    bpm_mode: "fixed",
+    bpm: "100.00",
+    beat_offset_ms: 0,
+    time_signature_num: 3,
+    time_signature_den: 4,
+    tempo_map_json: [],
+    click_settings_json: { accent: true },
+    created_at: new Date("2026-01-01T00:00:00Z"),
+  };
+  const markerRow = {
+    id: "00000000-0000-4000-8000-000000000011",
+    timeline_version_id: timelineRow.id,
+    project_id: projectId,
+    label: "Verse",
+    position_ms: 1000,
+    bar: 1,
+    beat: 1,
+    color: null,
+    sort_order: 0,
+    created_at: new Date("2026-01-01T00:00:00Z"),
+  };
+  const guideCueRow = {
+    id: "00000000-0000-4000-8000-000000000012",
+    project_id: projectId,
+    timeline_version_id: timelineRow.id,
+    track_id: "00000000-0000-4000-8000-000000000013",
+    cue_asset_id: "00000000-0000-4000-8000-000000000014",
+    start_ms: 1000,
+    gain_db: "0.00",
+    created_at: new Date("2026-01-01T00:00:00Z"),
+    updated_at: new Date("2026-01-01T00:00:00Z"),
+  };
 
-    await expect(getTimelineVersion(userId, projectId)).rejects.toMatchObject({
-      status: 501,
-      code: "not_implemented",
+  it("returns 404 project_not_found for another user's project", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [] });
+
+    await expect(getTimelineVersion(otherUserId, projectId)).rejects.toMatchObject({
+      status: 404,
+      code: "project_not_found",
     } satisfies Partial<HttpError>);
   });
 
-  it("returns 501 for export instead of a fake URL", async () => {
+  it("returns 404 timeline_not_found when the project has no version", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [projectRow] }).mockResolvedValueOnce({ rows: [] });
+
+    await expect(getTimelineVersion(userId, projectId)).rejects.toMatchObject({
+      status: 404,
+      code: "timeline_not_found",
+    } satisfies Partial<HttpError>);
+  });
+
+  it("returns the current version with its markers and guide cues", async () => {
+    mocks.query
+      .mockResolvedValueOnce({
+        rows: [{ ...projectRow, current_timeline_version_id: timelineRow.id }],
+      })
+      .mockResolvedValueOnce({ rows: [timelineRow] })
+      .mockResolvedValueOnce({ rows: [markerRow] })
+      .mockResolvedValueOnce({ rows: [guideCueRow] });
+
+    await expect(getTimelineVersion(userId, projectId)).resolves.toMatchObject({
+      id: timelineRow.id,
+      versionNumber: 2,
+      bpm: 100,
+      timeSignatureNum: 3,
+      markers: [{ label: "Verse", positionMs: 1000, sortOrder: 0 }],
+      guideCues: [{ trackId: guideCueRow.track_id, startMs: 1000, gainDb: 0 }],
+    });
+    expect(mocks.query).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("WHERE id=$1 AND project_id=$2"),
+      [timelineRow.id, projectId]
+    );
+  });
+
+  it("lists versions newest first with a bounded limit", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [projectRow] })
+      .mockResolvedValueOnce({ rows: [timelineRow] });
+
+    await expect(listTimelineVersions(userId, projectId, 5)).resolves.toHaveLength(1);
+    expect(mocks.query).toHaveBeenLastCalledWith(
+      expect.stringContaining("ORDER BY version_number DESC LIMIT $2"),
+      [projectId, 5]
+    );
+  });
+
+  it("rejects creating a version for another user's project before opening a transaction", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [] });
+
+    await expect(
+      createTimelineVersion(otherUserId, projectId, {
+        source: "manual",
+        bpmMode: "fixed",
+        bpm: 100,
+        beatOffsetMs: 0,
+        timeSignatureNum: 4,
+        timeSignatureDen: 4,
+        tempoMap: [],
+        clickSettings: { timbre: "click", subdivision: "1", accent: true, countInBars: 1 },
+        markers: [],
+        guideCues: [],
+      })
+    ).rejects.toMatchObject({
+      status: 404,
+      code: "project_not_found",
+    } satisfies Partial<HttpError>);
+  });
+
+  it("keeps export as 501 after the ownership check", async () => {
     mocks.query.mockResolvedValueOnce({ rows: [projectRow] });
 
     await expect(exportProject(userId, projectId)).rejects.toMatchObject({
@@ -315,13 +422,9 @@ describe("timeline and export stubs", () => {
     } satisfies Partial<HttpError>);
   });
 
-  it("hides another user's project behind project_not_found for both stubs", async () => {
+  it("hides another user's project behind project_not_found for export", async () => {
     mocks.query.mockResolvedValue({ rows: [] });
 
-    await expect(getTimelineVersion(otherUserId, projectId)).rejects.toMatchObject({
-      status: 404,
-      code: "project_not_found",
-    } satisfies Partial<HttpError>);
     await expect(exportProject(otherUserId, projectId)).rejects.toMatchObject({
       status: 404,
       code: "project_not_found",

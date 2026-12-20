@@ -10,7 +10,7 @@ import {
   ObjectSizeLimitError,
   objectExists,
 } from "../../lib/s3.js";
-import { allowedAudioExtensions } from "./projects.schemas.js";
+import { allowedAudioExtensions, type TimelineVersionInput } from "./projects.schemas.js";
 import { MAX_WAVEFORM_BYTES, MAX_WAVEFORM_PEAKS, WAVEFORM_MIME_TYPE } from "./waveform.schemas.js";
 
 const env = loadEnv();
@@ -69,6 +69,33 @@ type TimelineRow = {
   click_settings_json: unknown;
 };
 
+type TimelineVersionRow = TimelineRow & { project_id: string; created_at: Date };
+
+type MarkerRow = {
+  id: string;
+  timeline_version_id: string;
+  project_id: string;
+  label: string;
+  position_ms: number;
+  bar: number | null;
+  beat: number | null;
+  color: string | null;
+  sort_order: number;
+  created_at: Date;
+};
+
+type GuideCueRow = {
+  id: string;
+  project_id: string;
+  timeline_version_id: string;
+  track_id: string;
+  cue_asset_id: string;
+  start_ms: number;
+  gain_db: string;
+  created_at: Date;
+  updated_at: Date;
+};
+
 export type TrackRow = {
   id: string;
   type: string;
@@ -102,6 +129,28 @@ function mapTimeline(row: TimelineRow | undefined) {
     timeSignatureDen: row.time_signature_den,
     tempoMap: row.tempo_map_json,
     clickSettings: row.click_settings_json,
+  };
+}
+
+function mapMarker(row: MarkerRow) {
+  return {
+    id: row.id,
+    label: row.label,
+    positionMs: row.position_ms,
+    bar: row.bar,
+    beat: row.beat,
+    color: row.color,
+    sortOrder: row.sort_order,
+  };
+}
+
+function mapGuideCue(row: GuideCueRow) {
+  return {
+    id: row.id,
+    trackId: row.track_id,
+    cueAssetId: row.cue_asset_id,
+    startMs: row.start_ms,
+    gainDb: Number(row.gain_db),
   };
 }
 
@@ -448,35 +497,206 @@ export async function getSourceObjectKey(userId: string, projectId: string): Pro
   return file.object_key;
 }
 
-export async function setTimelineVersion(
+export async function createTimelineVersion(
   userId: string,
   projectId: string,
-  timelineVersionId: string
-): Promise<Record<string, unknown>> {
+  input: TimelineVersionInput
+) {
   const project = await findOwnedProject(userId, projectId);
   if (!project) fail(404, "project_not_found", "Project not found.");
+  let versionRow: TimelineVersionRow | undefined;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query(`UPDATE projects SET current_timeline_version_id=$1 WHERE id=$2`, [
-      timelineVersionId,
-      projectId,
-    ]);
+    const locked = await client.query<{ id: string }>(
+      `SELECT id FROM projects WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL FOR UPDATE`,
+      [projectId, userId]
+    );
+    if (!locked.rows[0]) fail(404, "project_not_found", "Project not found.");
+
+    const next = await client.query<{ version_number: number }>(
+      `SELECT COALESCE(MAX(version_number),0)+1 AS version_number FROM timeline_versions WHERE project_id=$1`,
+      [projectId]
+    );
+    const inserted = await client.query<TimelineVersionRow>(
+      `INSERT INTO timeline_versions
+         (project_id,version_number,source,bpm_mode,bpm,beat_offset_ms,time_signature_num,
+          time_signature_den,tempo_map_json,click_settings_json,created_by_user_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11)
+       RETURNING ${TIMELINE_VERSION_COLUMNS}`,
+      [
+        projectId,
+        next.rows[0]!.version_number,
+        input.source,
+        input.bpmMode,
+        input.bpm ?? null,
+        input.beatOffsetMs,
+        input.timeSignatureNum,
+        input.timeSignatureDen,
+        JSON.stringify(input.tempoMap),
+        JSON.stringify(input.clickSettings),
+        userId,
+      ]
+    );
+    versionRow = inserted.rows[0]!;
+    const versionId = versionRow.id;
+
+    if (input.markers.length > 0) {
+      const placeholders: string[] = [];
+      const params: unknown[] = [versionId, projectId];
+      input.markers.forEach((marker, index) => {
+        const base = 2 + index * 6;
+        placeholders.push(
+          `($1,$2,$${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6})`
+        );
+        params.push(
+          marker.label,
+          marker.positionMs,
+          marker.bar ?? null,
+          marker.beat ?? null,
+          marker.color ?? null,
+          marker.sortOrder ?? index
+        );
+      });
+      await client.query(
+        `INSERT INTO timeline_markers
+           (timeline_version_id,project_id,label,position_ms,bar,beat,color,sort_order)
+         VALUES ${placeholders.join(",")}`,
+        params
+      );
+    }
+
+    if (input.guideCues.length > 0) {
+      const trackIds = [...new Set(input.guideCues.map((cue) => cue.trackId))];
+      const tracks = await client.query<{ id: string }>(
+        `SELECT id FROM tracks WHERE project_id=$1 AND type='guide' AND id = ANY($2::uuid[])`,
+        [projectId, trackIds]
+      );
+      if (tracks.rows.length !== trackIds.length) {
+        fail(400, "invalid_guide_cue", "Guide cue track must be a guide track of this project.");
+      }
+      const assetIds = [...new Set(input.guideCues.map((cue) => cue.cueAssetId))];
+      const assets = await client.query<{ id: string }>(
+        `SELECT id FROM cue_assets WHERE is_active=TRUE AND id = ANY($1::uuid[])`,
+        [assetIds]
+      );
+      if (assets.rows.length !== assetIds.length) {
+        fail(400, "invalid_guide_cue", "Guide cue asset is not available.");
+      }
+      const placeholders: string[] = [];
+      const params: unknown[] = [projectId, versionId];
+      input.guideCues.forEach((cue, index) => {
+        const base = 2 + index * 4;
+        placeholders.push(`($1,$2,$${base + 1},$${base + 2},$${base + 3},$${base + 4})`);
+        params.push(cue.trackId, cue.cueAssetId, cue.startMs, cue.gainDb ?? 0);
+      });
+      await client.query(
+        `INSERT INTO guide_cues
+           (project_id,timeline_version_id,track_id,cue_asset_id,start_ms,gain_db)
+         VALUES ${placeholders.join(",")}`,
+        params
+      );
+    }
+
+    await client.query(
+      `UPDATE projects SET current_timeline_version_id=$1, updated_at=NOW() WHERE id=$2`,
+      [versionId, projectId]
+    );
     await client.query("COMMIT");
   } catch (err) {
-    await client.query("ROLLBACK");
+    await client.query("ROLLBACK").catch(() => undefined);
     throw err;
   } finally {
     client.release();
   }
-  return (await getProject(userId, projectId)) as Record<string, unknown>;
+  if (!versionRow) throw new HttpError(500, "internal_error", "Timeline version was not created.");
+  return await loadTimelineDetail(versionRow);
 }
 
-export async function getTimelineVersion(userId: string, projectId: string): Promise<never> {
+export async function setCurrentTimelineVersion(
+  userId: string,
+  projectId: string,
+  timelineVersionId: string
+) {
   const project = await findOwnedProject(userId, projectId);
   if (!project) fail(404, "project_not_found", "Project not found.");
-  // Implemented in M1 together with timeline persistence.
-  fail(501, "not_implemented", "Timeline version retrieval is not implemented yet.");
+  const version = await pool.query<TimelineVersionRow>(
+    `SELECT ${TIMELINE_VERSION_COLUMNS} FROM timeline_versions WHERE id=$1 AND project_id=$2 LIMIT 1`,
+    [timelineVersionId, projectId]
+  );
+  const row = version.rows[0];
+  if (!row) fail(404, "timeline_not_found", "Timeline version not found.");
+  await pool.query(
+    `UPDATE projects SET current_timeline_version_id=$1, updated_at=NOW()
+     WHERE id=$2 AND user_id=$3 AND deleted_at IS NULL`,
+    [timelineVersionId, projectId, userId]
+  );
+  return await loadTimelineDetail(row);
+}
+
+const TIMELINE_VERSION_COLUMNS = `id,project_id,version_number,source,bpm_mode,bpm,beat_offset_ms,
+  time_signature_num,time_signature_den,tempo_map_json,click_settings_json,created_at`;
+
+async function loadTimelineDetail(row: TimelineVersionRow) {
+  const [markers, guideCues] = await Promise.all([
+    pool.query<MarkerRow>(
+      `SELECT id,timeline_version_id,project_id,label,position_ms,bar,beat,color,sort_order,created_at
+       FROM timeline_markers
+       WHERE timeline_version_id=$1 AND project_id=$2
+       ORDER BY position_ms, sort_order, id`,
+      [row.id, row.project_id]
+    ),
+    pool.query<GuideCueRow>(
+      `SELECT id,project_id,timeline_version_id,track_id,cue_asset_id,start_ms,gain_db,created_at,updated_at
+       FROM guide_cues
+       WHERE timeline_version_id=$1 AND project_id=$2
+       ORDER BY start_ms, id`,
+      [row.id, row.project_id]
+    ),
+  ]);
+  return {
+    ...(mapTimeline(row) as NonNullable<ReturnType<typeof mapTimeline>>),
+    projectId: row.project_id,
+    createdAt: row.created_at,
+    markers: markers.rows.map(mapMarker),
+    guideCues: guideCues.rows.map(mapGuideCue),
+  };
+}
+
+export async function getTimelineVersion(userId: string, projectId: string) {
+  const project = await findOwnedProject(userId, projectId);
+  if (!project) fail(404, "project_not_found", "Project not found.");
+
+  const row = project.current_timeline_version_id
+    ? (
+        await pool.query<TimelineVersionRow>(
+          `SELECT ${TIMELINE_VERSION_COLUMNS} FROM timeline_versions WHERE id=$1 AND project_id=$2 LIMIT 1`,
+          [project.current_timeline_version_id, projectId]
+        )
+      ).rows[0]
+    : (
+        await pool.query<TimelineVersionRow>(
+          `SELECT ${TIMELINE_VERSION_COLUMNS} FROM timeline_versions WHERE project_id=$1 ORDER BY version_number DESC LIMIT 1`,
+          [projectId]
+        )
+      ).rows[0];
+  if (!row) fail(404, "timeline_not_found", "This project has no timeline version yet.");
+  return await loadTimelineDetail(row);
+}
+
+export async function listTimelineVersions(userId: string, projectId: string, limit = 20) {
+  const project = await findOwnedProject(userId, projectId);
+  if (!project) fail(404, "project_not_found", "Project not found.");
+  const result = await pool.query<TimelineVersionRow>(
+    `SELECT ${TIMELINE_VERSION_COLUMNS} FROM timeline_versions
+     WHERE project_id=$1 ORDER BY version_number DESC LIMIT $2`,
+    [projectId, limit]
+  );
+  return result.rows.map((row) => ({
+    ...(mapTimeline(row) as NonNullable<ReturnType<typeof mapTimeline>>),
+    projectId: row.project_id,
+    createdAt: row.created_at,
+  }));
 }
 
 export async function exportProject(userId: string, projectId: string): Promise<never> {
