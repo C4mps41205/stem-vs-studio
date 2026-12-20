@@ -20,6 +20,7 @@ function createFakeAudioContext(sampleRate = 48000) {
   const processors: FakeProcessor[] = [];
   const context = {
     sampleRate,
+    currentTime: 0,
     destination: {},
     resume: vi.fn().mockResolvedValue(undefined),
     close: vi.fn().mockResolvedValue(undefined),
@@ -266,6 +267,7 @@ describe("createRecorder", () => {
 
     const result = await recorder.stop();
     expect(result.sampleRate).toBe(48000);
+    expect(result.startContextTimeSeconds).toBe(0);
     expect(result.blob.type).toBe("audio/wav");
     expect(result.blob.size).toBe(44 + 4 * 2);
     const view = await readBlob(result.blob);
@@ -401,6 +403,40 @@ describe("createRecorder", () => {
     recorder.cancel();
 
     expect(recorder.isRecording()).toBe(false);
+    expect(track.stop).toHaveBeenCalled();
+    expect(fake.context.close).toHaveBeenCalled();
+  });
+
+  it("cancel during start releases the mic once resume settles", async () => {
+    const fake = installFakeAudioContext();
+    let resolveResume!: () => void;
+    fake.context.resume.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveResume = resolve;
+      })
+    );
+    const { stream, track } = fakeStream();
+    const recorder = createRecorder();
+
+    const started = recorder.start(stream);
+    recorder.cancel();
+    resolveResume();
+
+    await expect(started).rejects.toMatchObject({ code: "capture_failed" });
+    expect(track.stop).toHaveBeenCalled();
+    expect(fake.context.close).toHaveBeenCalled();
+    expect(recorder.isRecording()).toBe(false);
+  });
+
+  it("cleans up when the audio graph cannot be built", async () => {
+    const fake = installFakeAudioContext();
+    fake.context.createMediaStreamSource.mockImplementation(() => {
+      throw new Error("no audio track");
+    });
+    const { stream, track } = fakeStream();
+    const recorder = createRecorder();
+
+    await expect(recorder.start(stream)).rejects.toMatchObject({ code: "capture_failed" });
     expect(track.stop).toHaveBeenCalled();
     expect(fake.context.close).toHaveBeenCalled();
   });

@@ -30,6 +30,8 @@ export type CaptureResult = {
   blob: Blob;
   durationMs: number;
   sampleRate: number;
+  /** AudioContext time when the capture began; the UI derives `startOffsetMs` from the playhead. */
+  startContextTimeSeconds: number;
 };
 
 export type RecorderOptions = {
@@ -190,7 +192,12 @@ function normalizeBufferSize(value: number | undefined): number {
 }
 
 export function createRecorder(options: RecorderOptions = {}): Recorder {
-  const maxDurationMs = options.maxDurationMs ?? DEFAULT_MAX_DURATION_MS;
+  const maxDurationMs =
+    typeof options.maxDurationMs === "number" &&
+    Number.isFinite(options.maxDurationMs) &&
+    options.maxDurationMs > 0
+      ? options.maxDurationMs
+      : DEFAULT_MAX_DURATION_MS;
   const stopTracksOnStop = options.stopTracksOnStop ?? true;
 
   let context: AudioContext | null = null;
@@ -203,6 +210,8 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
   let sampleCount = 0;
   let sampleRate = 44100;
   let recording = false;
+  let startGeneration = 0;
+  let startContextTimeSeconds = 0;
   let finalResult: CaptureResult | null = null;
   let levelListener: ((level: InputLevel) => void) | null = null;
 
@@ -250,7 +259,8 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
     const result: CaptureResult = {
       blob: encodeWav([captured], sampleRate),
       durationMs,
-      sampleRate
+      sampleRate,
+      startContextTimeSeconds
     };
     samples = new Float32Array(0);
     sampleCount = 0;
@@ -305,8 +315,12 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
     } catch {
       throw new RecordingError("unsupported", "Audio capture is not supported in this browser.");
     }
+    const generation = ++startGeneration;
     try {
       await ctx.resume();
+      if (generation !== startGeneration) {
+        throw new RecordingError("capture_failed", "The recording was canceled before it started.");
+      }
       const inputSource = ctx.createMediaStreamSource(input);
       const inputProcessor = ctx.createScriptProcessor(normalizeBufferSize(options.bufferSize), 1, 1);
       // A zero-gain path keeps the processor pulling without monitoring the mic.
@@ -324,6 +338,7 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
       stream = input;
       levelListener = onLevel ?? null;
       sampleRate = ctx.sampleRate;
+      startContextTimeSeconds = ctx.currentTime;
       samples = new Float32Array(0);
       sampleCount = 0;
       finalResult = null;
@@ -357,6 +372,8 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
   }
 
   function cancel() {
+    // Invalidates an in-flight start(): its cleanup runs when resume() settles.
+    startGeneration += 1;
     if (!recording) {
       finalResult = null;
       return;
