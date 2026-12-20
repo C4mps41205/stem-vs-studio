@@ -48,6 +48,9 @@ The project workspace uses the authenticated `GET /api/files/:fileId/url` endpoi
 
 Each stem download requests a fresh signed URL and transfers that file only after the user activates its download action. Storage requests omit API credentials; the storage bucket must allow browser `GET` requests from the configured web origin. Loading, processing, missing-media, waveform, and playback failures remain visible in the workspace.
 
+### Recording takes
+The workspace can record a new track over the playing stems with the microphone (`src/services/recording.ts`): the user picks an input device, the session counts in one bar, starts the stems, captures mono 16-bit PCM WAV and saves it through the recorded-tracks API (`src/services/recorded-tracks.ts`). The take is padded with silence up to the playhead offset before upload, so the stored audio is already aligned with the project timeline and `start_offset_ms` is stored as 0 for these takes - consumers must not offset them again. Recorded rows reuse the stem controls (mute, solo, volume, pan) and support inline rename and delete. The state machine (`src/services/recording-session.ts`) is plain TypeScript and unit tested; `startOffsetMs` is sampled after capture begins from the element clock, compensated for pitch-shift latency.
+
 ## System logs
 
 The authenticated `/logs` page reads `GET /api/system/logs` and shows front-end (`web`) and API (`api`) entries with source and minimum-level filters, text search over the loaded messages, expandable JSON context, and manual or automatic refresh. Auto-refresh polls every few seconds and pauses while the browser tab is hidden. The API answers 404 when the logs viewer is disabled in the environment; the page explains that state instead of showing a generic error.

@@ -3,6 +3,7 @@ import { computed, markRaw, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import AudioTrackRow from "../components/workspace/AudioTrackRow.vue";
 import PlaybackTransport from "../components/workspace/PlaybackTransport.vue";
+import RecordControls from "../components/workspace/RecordControls.vue";
 import BaseButton from "../components/ui/BaseButton.vue";
 import SkeletonBlock from "../components/ui/SkeletonBlock.vue";
 import StatusBadge from "../components/ui/StatusBadge.vue";
@@ -27,7 +28,24 @@ import {
   listProjectSeparationJobs,
   type SeparationJob
 } from "../services/separation";
-import { createWorkspaceTracks, type WorkspaceTrack } from "../services/workspace";
+import {
+  countIn,
+  createRecorder,
+  listInputDevices,
+  requestMicrophone,
+  type InputDevice
+} from "../services/recording";
+import { createRecordingSession, type RecordingState } from "../services/recording-session";
+import {
+  deleteRecordedTrack,
+  saveRecording,
+  updateRecordedTrack
+} from "../services/recorded-tracks";
+import {
+  createRecordedWorkspaceTrack,
+  createWorkspaceTracks,
+  type WorkspaceTrack
+} from "../services/workspace";
 
 defineOptions({ name: "ProjectWorkspaceView" });
 
@@ -507,6 +525,8 @@ async function loadProject() {
     const baseTracks = createWorkspaceTracks(details, selectedJob);
     const metronomeTrack: WorkspaceTrack = {
       id: `metronome-${details.id}`,
+      trackId: null,
+      startOffsetMs: 0,
       fileId: null,
       name: "Metronome",
       kind: "metronome",
@@ -592,6 +612,7 @@ function onTrackEnded(trackId: string) {
 }
 
 function seekToFraction(fraction: number) {
+  if (recordingLocked.value) return;
   const total = playback.duration.value;
   if (total <= 0) return;
   clearSelection();
@@ -661,10 +682,17 @@ function onRulerUp(event: PointerEvent) {
 }
 
 function seekBy(delta: number) {
+  if (recordingLocked.value) return;
   playback.seek(playback.currentTime.value + delta);
 }
 
+function onTransportSeek(time: number) {
+  if (recordingLocked.value) return;
+  playback.seek(time);
+}
+
 function toggleLoop() {
+  if (recordingLocked.value) return;
   if (!loopEnabled.value && loopEnd.value <= loopStart.value && playback.duration.value > 0) {
     loopStart.value = 0;
     loopEnd.value = playback.duration.value;
@@ -771,7 +799,99 @@ watch(
   { immediate: true }
 );
 
+const recordingState = ref<RecordingState>({ phase: "idle" });
+// While the mic captures, moving the playhead would silently invalidate the take offset.
+const recordingLocked = computed(() => recordingState.value.phase === "recording");
+const inputDevices = ref<InputDevice[]>([]);
+const selectedDeviceId = ref("");
+const recordingNotice = ref("");
+let previousRecordingPhase: RecordingState["phase"] = "idle";
+
+async function loadInputDevices() {
+  try {
+    inputDevices.value = await listInputDevices();
+  } catch {
+    inputDevices.value = [];
+  }
+}
+
+const recordingSession = createRecordingSession({
+  requestMicrophone,
+  countIn,
+  createRecorder,
+  saveTake: async (take) => {
+    const projectId = route.params.projectId;
+    if (typeof projectId !== "string") throw new Error("Project is not available.");
+    const saved = await saveRecording(projectId, {
+      blob: take.blob,
+      startOffsetMs: take.startOffsetMs
+    });
+    const workspaceTrack = createRecordedWorkspaceTrack(saved);
+    workspaceTracks.value = [...workspaceTracks.value, workspaceTrack];
+    // Read the reactive proxy back: mutating the raw object would not re-render.
+    const added = workspaceTracks.value[workspaceTracks.value.length - 1];
+    playback.addTrack(added.id);
+    void loadTrackMedia(added, new AbortController().signal, requestVersion);
+    return saved;
+  },
+  playStems: async () => {
+    if (!playback.isPlaying.value) await startPlayback();
+  },
+  pauseStems: pausePlayback,
+  currentPlayheadMs: () =>
+    compensateAudibleTime(playback.clockTime(), pitchLatency.value) * 1000,
+  getBpm: () => effectiveBpm.value,
+  beatsPerBar: () => beatsPerBar.value,
+  onStateChange: (state) => {
+    recordingState.value = state;
+    // Levels re-emit `recording` continuously; only refresh devices on entry.
+    if (state.phase === "recording" && previousRecordingPhase !== "recording") {
+      void loadInputDevices();
+    }
+    previousRecordingPhase = state.phase;
+  }
+});
+
+void loadInputDevices();
+
+function startRecording() {
+  recordingNotice.value = "";
+  void recordingSession.start(selectedDeviceId.value || undefined);
+}
+
+function stopRecording() {
+  void recordingSession.stop();
+}
+
+function cancelRecording() {
+  recordingSession.cancel();
+}
+
+async function renameRecordedTrack(track: WorkspaceTrack, name: string) {
+  if (!track.trackId) return;
+  try {
+    const updated = await updateRecordedTrack(track.trackId, { name });
+    track.name = updated.name;
+  } catch (caught) {
+    recordingNotice.value = errorMessage(caught, "The take could not be renamed.");
+  }
+}
+
+async function removeRecordedTrack(track: WorkspaceTrack) {
+  if (!track.trackId) return;
+  if (!window.confirm(`Delete the take "${track.name}"? This cannot be undone.`)) return;
+  try {
+    await deleteRecordedTrack(track.trackId);
+    playback.removeTrack(track.id);
+    releaseObjectUrl(track.id);
+    workspaceTracks.value = workspaceTracks.value.filter((candidate) => candidate.id !== track.id);
+  } catch (caught) {
+    recordingNotice.value = errorMessage(caught, "The take could not be deleted.");
+  }
+}
+
 onBeforeUnmount(() => {
+  recordingSession.cancel();
   requestVersion += 1;
   requestController?.abort();
   timelineResizeObserver?.disconnect();
@@ -938,7 +1058,7 @@ onBeforeUnmount(() => {
     <template v-else-if="project">
       <div class="flex items-center justify-between gap-2 px-3 pt-2 sm:px-5">
         <p class="text-[11px] uppercase tracking-wider text-muted">
-          {{ workspaceTracks.length }} {{ workspaceTracks.length === 1 ? "track" : "tracks" }} · source, metronome and stems
+          {{ workspaceTracks.length }} {{ workspaceTracks.length === 1 ? "track" : "tracks" }} · source, metronome, stems and takes
         </p>
         <div v-if="timelineScroll.canScrollLeft || timelineScroll.canScrollRight" class="flex items-center gap-2">
           <button
@@ -1013,6 +1133,7 @@ onBeforeUnmount(() => {
               :track="track"
               :volume="controlsFor(track.id).volume"
               @audio-element="setAudioElement(track.id, $event)"
+              @delete="removeRecordedTrack(track)"
               @download="downloadTrack(track)"
               @ended="onTrackEnded(track.id)"
               @media-error="handleTrackFailure(track)"
@@ -1020,6 +1141,7 @@ onBeforeUnmount(() => {
               @metadata="playback.setDuration(track.id, $event)"
               @mute="playback.toggleMute(track.id)"
               @pan="playback.setPan(track.id, $event)"
+              @rename="renameRecordedTrack(track, $event)"
               @retry="retryTrack(track)"
               @seek="onTrackSeek(track.id, $event)"
               @select="selectedTrackId = track.id"
@@ -1050,6 +1172,21 @@ onBeforeUnmount(() => {
       </p>
     </template>
 
+    <p v-if="recordingNotice" class="px-3 pt-2 text-xs text-rose-200 sm:px-5" role="alert">
+      {{ recordingNotice }}
+    </p>
+    <RecordControls
+      v-if="loadState === 'ready'"
+      :beats-per-bar="beatsPerBar"
+      :device-id="selectedDeviceId"
+      :devices="inputDevices"
+      :state="recordingState"
+      @cancel="cancelRecording"
+      @start="startRecording"
+      @stop="stopRecording"
+      @update:device-id="selectedDeviceId = $event"
+    />
+
     <PlaybackTransport
       v-if="loadState === 'ready'"
       class="mt-auto"
@@ -1074,7 +1211,7 @@ onBeforeUnmount(() => {
       @play="startPlayback"
       @reset-pitch="resetPitch"
       @rewind="seekBy(-5)"
-      @seek="playback.seek($event)"
+      @seek="onTransportSeek"
       @toggle-loop="toggleLoop"
     />
   </div>

@@ -21,6 +21,8 @@ export type ProjectTrack = {
   stemKind: string | null;
   name: string;
   displayOrder: number;
+  sourceFileId: string | null;
+  startOffsetMs: number;
 };
 
 /** Persisted playback key/transpose preferences for a project. */
@@ -118,7 +120,9 @@ export async function getProjectDetails(projectId: string, signal?: AbortSignal)
       typeof value.type !== "string" ||
       !(value.stemKind === null || typeof value.stemKind === "string") ||
       typeof value.name !== "string" ||
-      typeof value.displayOrder !== "number"
+      typeof value.displayOrder !== "number" ||
+      !(value.sourceFileId === null || typeof value.sourceFileId === "string") ||
+      typeof value.startOffsetMs !== "number"
     ) {
       throw new ApiError(502, "invalid_project_response", "The API returned an invalid project track.");
     }
@@ -128,7 +132,9 @@ export async function getProjectDetails(projectId: string, signal?: AbortSignal)
       type: value.type,
       stemKind: value.stemKind,
       name: value.name,
-      displayOrder: value.displayOrder
+      displayOrder: value.displayOrder,
+      sourceFileId: value.sourceFileId,
+      startOffsetMs: value.startOffsetMs
     };
   });
 

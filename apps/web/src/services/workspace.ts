@@ -4,9 +4,13 @@ import type { WaveformPeaks } from "./audio-media";
 
 export type WorkspaceTrack = {
   id: string;
+  /** Server track id for user-recorded tracks (null for source/stems/metronome). */
+  trackId: string | null;
+  /** Playhead position where a recorded take starts. */
+  startOffsetMs: number;
   fileId: string | null;
   name: string;
-  kind: "source" | "stem" | "metronome";
+  kind: "source" | "stem" | "metronome" | "recorded";
   stemKind: StemKind | null;
   mediaUrl: string | null;
   mediaState: "loading" | "ready" | "unavailable" | "error";
@@ -32,9 +36,12 @@ const stemLabels: Record<StemKind, string> = {
 };
 
 function createTrack(
-  values: Pick<WorkspaceTrack, "id" | "fileId" | "name" | "kind" | "stemKind">
+  values: Pick<WorkspaceTrack, "id" | "fileId" | "name" | "kind" | "stemKind"> &
+    Partial<Pick<WorkspaceTrack, "trackId" | "startOffsetMs">>
 ): WorkspaceTrack {
   return {
+    trackId: null,
+    startOffsetMs: 0,
     ...values,
     mediaUrl: null,
     mediaState: values.fileId ? "loading" : "unavailable",
@@ -44,6 +51,23 @@ function createTrack(
     waveformError: values.fileId ? null : "Waveform is unavailable.",
     downloadError: null
   };
+}
+
+export function createRecordedWorkspaceTrack(track: {
+  id: string;
+  name: string;
+  sourceFileId: string | null;
+  startOffsetMs: number;
+}): WorkspaceTrack {
+  return createTrack({
+    id: `recorded-${track.id}`,
+    trackId: track.id,
+    fileId: track.sourceFileId,
+    name: track.name,
+    kind: "recorded",
+    stemKind: null,
+    startOffsetMs: track.startOffsetMs
+  });
 }
 
 export function createWorkspaceTracks(
@@ -59,6 +83,12 @@ export function createWorkspaceTracks(
       stemKind: null
     })
   ];
+
+  // User-recorded tracks live on the project, independent of the separation job.
+  for (const track of project.tracks) {
+    if (track.type !== "recorded") continue;
+    tracks.push(createRecordedWorkspaceTrack(track));
+  }
 
   if (job?.status !== "succeeded" || !job.model) return tracks;
 

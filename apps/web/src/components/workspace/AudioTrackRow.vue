@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ComponentPublicInstance } from "vue";
+import { nextTick, ref, type ComponentPublicInstance } from "vue";
 import WaveformDisplay from "./WaveformDisplay.vue";
 import type { WorkspaceTrack } from "../../services/workspace";
 
@@ -38,7 +38,33 @@ const emit = defineEmits<{
   "select-commit": [start: number, end: number];
   retry: [];
   download: [];
+  rename: [name: string];
+  delete: [];
 }>();
+
+const renaming = ref(false);
+const draftName = ref("");
+const renameInput = ref<HTMLInputElement | null>(null);
+
+async function startRename() {
+  draftName.value = props.track.name;
+  renaming.value = true;
+  await nextTick();
+  renameInput.value?.focus();
+  renameInput.value?.select();
+}
+
+function commitRename() {
+  if (!renaming.value) return;
+  renaming.value = false;
+  const name = draftName.value.trim();
+  if (name && name !== props.track.name) emit("rename", name);
+}
+
+function cancelRename() {
+  renaming.value = false;
+  draftName.value = "";
+}
 
 function setAudioElement(value: Element | ComponentPublicInstance | null) {
   emit("audio-element", value instanceof HTMLAudioElement ? value : null);
@@ -81,7 +107,19 @@ function showStatusLine(): boolean {
       :class="selected ? 'bg-panel-raised' : 'bg-panel'"
     >
       <div class="flex min-w-0 items-center justify-between gap-2">
+        <input
+          v-if="renaming"
+          ref="renameInput"
+          v-model="draftName"
+          :aria-label="`Rename ${track.name}`"
+          class="min-w-0 flex-1 rounded-md border border-line bg-panel px-1.5 py-0.5 text-sm text-primary"
+          type="text"
+          @blur="commitRename"
+          @keydown.enter.prevent="commitRename"
+          @keydown.esc.prevent="cancelRename"
+        />
         <button
+          v-else
           class="min-w-0 truncate text-left text-sm font-semibold text-primary hover:text-accent"
           :aria-pressed="selected"
           type="button"
@@ -121,6 +159,22 @@ function showStatusLine(): boolean {
               @click="emit('select')"
             >
               Focus track
+            </button>
+            <button
+              v-if="track.kind === 'recorded'"
+              class="flex w-full items-center rounded-md px-3 py-2 text-left text-xs font-medium text-muted hover:bg-panel-raised hover:text-primary"
+              type="button"
+              @click="startRename"
+            >
+              Rename take
+            </button>
+            <button
+              v-if="track.kind === 'recorded'"
+              class="flex w-full items-center rounded-md px-3 py-2 text-left text-xs font-medium text-rose-200 hover:bg-panel-raised"
+              type="button"
+              @click="emit('delete')"
+            >
+              Delete take
             </button>
           </div>
         </details>

@@ -6,6 +6,8 @@ import type { WorkspaceTrack } from "../../services/workspace";
 
 const vocalsTrack: WorkspaceTrack = {
   id: "stem-vocals",
+  trackId: null,
+  startOffsetMs: 0,
   fileId: "file-vocals",
   name: "Vocals",
   kind: "stem",

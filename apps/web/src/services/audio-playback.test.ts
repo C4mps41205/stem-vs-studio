@@ -213,4 +213,45 @@ describe("synchronized audio playback", () => {
     expect(source.pause).toHaveBeenCalled();
     expect(player.error.value).toMatch(/keep the stems aligned/i);
   });
+
+  it("adds a recorded track to the synchronized transport", async () => {
+    const player = createSynchronizedPlayback();
+    const source = audioElement();
+    player.configure(["source"]);
+    player.setAudioElement("source", source);
+    player.setTrackAvailable("source", true);
+    player.setDuration("source", 120);
+
+    player.addTrack("recorded-1");
+    expect(player.controls.value.map((control) => control.id)).toEqual(["source", "recorded-1"]);
+    expect(player.getControl("recorded-1")).toMatchObject({ available: false, volume: 0.8 });
+
+    // Adding twice keeps a single control.
+    player.addTrack("recorded-1");
+    expect(player.controls.value).toHaveLength(2);
+
+    const take = audioElement();
+    player.setAudioElement("recorded-1", take);
+    player.setTrackAvailable("recorded-1", true);
+    await expect(player.play()).resolves.toBe(true);
+    expect(take.play).toHaveBeenCalledOnce();
+  });
+
+  it("removes a recorded track and pauses playback", async () => {
+    const player = createSynchronizedPlayback();
+    const source = audioElement();
+    const take = audioElement();
+    player.configure(["source", "recorded-1"]);
+    player.setAudioElement("source", source);
+    player.setAudioElement("recorded-1", take);
+    player.setTrackAvailable("source", true);
+    player.setTrackAvailable("recorded-1", true);
+    player.setDuration("source", 120);
+    await player.play();
+
+    player.removeTrack("recorded-1");
+
+    expect(player.controls.value.map((control) => control.id)).toEqual(["source"]);
+    expect(player.isPlaying.value).toBe(false);
+  });
 });
