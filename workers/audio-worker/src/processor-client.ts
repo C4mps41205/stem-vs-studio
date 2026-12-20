@@ -201,13 +201,132 @@ function validateOutput(
   };
 }
 
-export async function requestAudioProcessor(
-  payload: SeparationPayload,
-  options: { url: string; token: string; timeoutMs: number; bucket: string }
-): Promise<ProcessorOutput> {
+export type TempoAnalysisPayload = {
+  jobId: string;
+  projectId: string;
+  userId: string;
+  sourceObjectKey: string;
+};
+
+export type TempoMapEntry = {
+  positionMs: number;
+  bpm: number;
+  timeSignatureNum?: number;
+  timeSignatureDen?: number;
+};
+
+export type TempoAnalysisOutput = {
+  bpm: number;
+  timeSignatureNum: number;
+  timeSignatureDen: number;
+  beatOffsetMs: number;
+  tempoMap: TempoMapEntry[];
+  beatCount: number;
+  durationMs: number;
+  confidence: number;
+};
+
+const MAX_TEMPO_MAP_ENTRIES = 1000;
+
+function validateTempoOutput(value: unknown, payload: TempoAnalysisPayload): TempoAnalysisOutput {
+  if (
+    !isRecord(value) ||
+    value.ok !== true ||
+    value.jobId !== payload.jobId ||
+    !isRecord(value.output)
+  ) {
+    throw new UnrecoverableError("Audio processor returned an invalid tempo response");
+  }
+
+  const output = value.output;
+  if (
+    output.projectId !== payload.projectId ||
+    output.sourceObjectKey !== payload.sourceObjectKey ||
+    typeof output.bpm !== "number" ||
+    !Number.isFinite(output.bpm) ||
+    output.bpm < 40 ||
+    output.bpm > 240 ||
+    typeof output.timeSignatureNum !== "number" ||
+    !Number.isInteger(output.timeSignatureNum) ||
+    output.timeSignatureNum < 1 ||
+    output.timeSignatureNum > 16 ||
+    typeof output.timeSignatureDen !== "number" ||
+    !Number.isInteger(output.timeSignatureDen) ||
+    output.timeSignatureDen < 1 ||
+    output.timeSignatureDen > 16 ||
+    typeof output.beatOffsetMs !== "number" ||
+    !Number.isInteger(output.beatOffsetMs) ||
+    typeof output.beatCount !== "number" ||
+    !Number.isInteger(output.beatCount) ||
+    output.beatCount < 2 ||
+    typeof output.durationMs !== "number" ||
+    !Number.isInteger(output.durationMs) ||
+    output.durationMs < 2000 ||
+    typeof output.confidence !== "number" ||
+    !Number.isFinite(output.confidence) ||
+    output.confidence < 0 ||
+    output.confidence > 1 ||
+    !Array.isArray(output.tempoMap) ||
+    output.tempoMap.length === 0 ||
+    output.tempoMap.length > MAX_TEMPO_MAP_ENTRIES
+  ) {
+    throw new UnrecoverableError("Audio processor returned invalid tempo metadata");
+  }
+
+  const tempoMap: TempoMapEntry[] = output.tempoMap.map((entry: unknown) => {
+    if (
+      !isRecord(entry) ||
+      typeof entry.positionMs !== "number" ||
+      !Number.isInteger(entry.positionMs) ||
+      entry.positionMs < 0 ||
+      typeof entry.bpm !== "number" ||
+      entry.bpm < 40 ||
+      entry.bpm > 240 ||
+      !(
+        entry.timeSignatureNum === undefined ||
+        (typeof entry.timeSignatureNum === "number" &&
+          Number.isInteger(entry.timeSignatureNum) &&
+          entry.timeSignatureNum >= 1 &&
+          entry.timeSignatureNum <= 16)
+      ) ||
+      !(
+        entry.timeSignatureDen === undefined ||
+        (typeof entry.timeSignatureDen === "number" &&
+          Number.isInteger(entry.timeSignatureDen) &&
+          entry.timeSignatureDen >= 1 &&
+          entry.timeSignatureDen <= 16)
+      )
+    ) {
+      throw new UnrecoverableError("Audio processor returned invalid tempo map metadata");
+    }
+    return {
+      positionMs: entry.positionMs,
+      bpm: entry.bpm,
+      ...(entry.timeSignatureNum !== undefined ? { timeSignatureNum: entry.timeSignatureNum } : {}),
+      ...(entry.timeSignatureDen !== undefined ? { timeSignatureDen: entry.timeSignatureDen } : {}),
+    };
+  });
+
+  return {
+    bpm: output.bpm,
+    timeSignatureNum: output.timeSignatureNum,
+    timeSignatureDen: output.timeSignatureDen,
+    beatOffsetMs: output.beatOffsetMs,
+    tempoMap,
+    beatCount: output.beatCount,
+    durationMs: output.durationMs,
+    confidence: output.confidence,
+  };
+}
+
+async function postToProcessor(
+  path: string,
+  payload: unknown,
+  options: { url: string; token: string; timeoutMs: number }
+): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(new URL("/v1/jobs/separate", options.url), {
+    response = await fetch(new URL(path, options.url), {
       method: "POST",
       headers: {
         authorization: `Bearer ${options.token}`,
@@ -248,5 +367,21 @@ export async function requestAudioProcessor(
     throw new Error(errorMessage);
   }
 
+  return body;
+}
+
+export async function requestAudioProcessor(
+  payload: SeparationPayload,
+  options: { url: string; token: string; timeoutMs: number; bucket: string }
+): Promise<ProcessorOutput> {
+  const body = await postToProcessor("/v1/jobs/separate", payload, options);
   return validateOutput(body, payload, options.bucket);
+}
+
+export async function requestTempoAnalysis(
+  payload: TempoAnalysisPayload,
+  options: { url: string; token: string; timeoutMs: number }
+): Promise<TempoAnalysisOutput> {
+  const body = await postToProcessor("/v1/analyze/tempo", payload, options);
+  return validateTempoOutput(body, payload);
 }

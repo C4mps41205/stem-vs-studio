@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { UnrecoverableError } from "bullmq";
-import { requestAudioProcessor, type SeparationPayload } from "./processor-client.js";
+import {
+  requestAudioProcessor,
+  requestTempoAnalysis,
+  type SeparationPayload,
+  type TempoAnalysisPayload,
+} from "./processor-client.js";
 
 const payload: SeparationPayload = {
   jobId: "job-id",
@@ -188,5 +193,102 @@ test("retries transient processor errors and treats request validation as perman
       bucket: "stem-vs-studio",
     }),
     UnrecoverableError
+  );
+});
+
+const tempoPayload: TempoAnalysisPayload = {
+  jobId: "job-id",
+  projectId: "project-id",
+  userId: "user-id",
+  sourceObjectKey: "users/user-id/uploads/source.wav",
+};
+
+const validTempoResponse = {
+  ok: true,
+  jobId: tempoPayload.jobId,
+  output: {
+    projectId: tempoPayload.projectId,
+    sourceObjectKey: tempoPayload.sourceObjectKey,
+    bpm: 120.5,
+    timeSignatureNum: 4,
+    timeSignatureDen: 4,
+    beatOffsetMs: 0,
+    tempoMap: [
+      { positionMs: 0, bpm: 120.5, timeSignatureNum: 4, timeSignatureDen: 4 },
+      { positionMs: 30_000, bpm: 122 },
+    ],
+    beatCount: 64,
+    durationMs: 30_000,
+    confidence: 0.72,
+  },
+};
+
+test("requests tempo analysis and accepts valid metadata", async () => {
+  let request: Request | undefined;
+  globalThis.fetch = (async (input, init) => {
+    request = new Request(input, init);
+    return Response.json(validTempoResponse);
+  }) as typeof fetch;
+
+  const result = await requestTempoAnalysis(tempoPayload, {
+    url: "http://audio-processor:8000",
+    token: "test-token",
+    timeoutMs: 1000,
+  });
+
+  assert.equal(request?.url, "http://audio-processor:8000/v1/analyze/tempo");
+  assert.equal(request?.headers.get("authorization"), "Bearer test-token");
+  assert.equal(result.bpm, 120.5);
+  assert.equal(result.tempoMap.length, 2);
+  assert.equal(result.confidence, 0.72);
+});
+
+test("rejects invalid tempo metadata without retrying", async () => {
+  const invalidOutputs = [
+    { ...validTempoResponse.output, bpm: 10 },
+    { ...validTempoResponse.output, tempoMap: [] },
+    { ...validTempoResponse.output, beatCount: 0 },
+    { ...validTempoResponse.output, confidence: 2 },
+    { ...validTempoResponse.output, tempoMap: [{ positionMs: -1, bpm: 120 }] },
+  ];
+  for (const output of invalidOutputs) {
+    globalThis.fetch = (async () =>
+      Response.json({ ...validTempoResponse, output })) as typeof fetch;
+    await assert.rejects(
+      requestTempoAnalysis(tempoPayload, {
+        url: "http://audio-processor:8000",
+        token: "test-token",
+        timeoutMs: 1000,
+      }),
+      UnrecoverableError
+    );
+  }
+
+  globalThis.fetch = (async () =>
+    Response.json({ ...validTempoResponse, jobId: "other-job" })) as typeof fetch;
+  await assert.rejects(
+    requestTempoAnalysis(tempoPayload, {
+      url: "http://audio-processor:8000",
+      token: "test-token",
+      timeoutMs: 1000,
+    }),
+    UnrecoverableError
+  );
+});
+
+test("retries transient tempo analysis errors", async () => {
+  globalThis.fetch = (async () =>
+    Response.json(
+      { errorCode: "processor_failed", errorMessage: "temporary failure" },
+      { status: 503 }
+    )) as typeof fetch;
+
+  await assert.rejects(
+    requestTempoAnalysis(tempoPayload, {
+      url: "http://audio-processor:8000",
+      token: "test-token",
+      timeoutMs: 1000,
+    }),
+    /temporary failure/
   );
 });

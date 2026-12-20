@@ -141,6 +141,19 @@ projectsRouter.post(
   }
 );
 
+projectsRouter.post(
+  "/projects/:projectId/tempo-analysis",
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      res
+        .status(201)
+        .json(await jobService.createTempoAnalysisJob(req.user!.id, req.params.projectId));
+    } catch (err) {
+      handleRouteError(err, res);
+    }
+  }
+);
+
 projectsRouter.get("/jobs/:jobId", async (req: AuthenticatedRequest, res) => {
   try {
     res.json(await jobService.getJob(req.user!.id, req.params.jobId));

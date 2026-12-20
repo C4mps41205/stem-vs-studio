@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { pool } from "../../db/pool.js";
 import { fail, HttpError } from "../../lib/http.js";
-import { enqueueSeparation, type SeparateJobPayload } from "../../lib/queue.js";
+import { enqueueAudioJob, type AudioJobPayload } from "../../lib/queue.js";
 import { getProject, getSourceObjectKey } from "../projects/projects.service.js";
 
 type JobRow = {
@@ -79,13 +79,16 @@ export async function getProjectJobs(userId: string, projectId: string) {
   return result.rows.map(mapJob);
 }
 
-export async function createSeparationJob(
-  userId: string,
-  projectId: string,
-  model: SeparationModel
-) {
+async function createProjectJob(params: {
+  userId: string;
+  projectId: string;
+  type: "separate" | "analyze_tempo";
+  idempotencyKey: string;
+  inputJson: Record<string, unknown>;
+  payload: (jobId: string) => AudioJobPayload;
+}) {
+  const { userId, projectId, type, idempotencyKey, inputJson, payload } = params;
   await getProject(userId, projectId);
-  const sourceObjectKey = await getSourceObjectKey(userId, projectId);
 
   const active = await pool.query<{ id: string }>(
     `SELECT id FROM jobs WHERE user_id=$1 AND status IN ('queued','running') LIMIT 1`,
@@ -93,17 +96,15 @@ export async function createSeparationJob(
   );
   if (active.rows[0]) fail(409, "active_job_exists", "User already has a queued or running job.");
 
-  const idempotencyKey = `separate:${projectId}:${model}`;
   const existing = await pool.query<JobRow>(
     `SELECT id,user_id,project_id,timeline_version_id,type,status,idempotency_key,
             input_json,output_json,error_code,error_message,attempts,started_at,
             finished_at,created_at,updated_at
      FROM jobs
-     WHERE user_id=$1 AND type='separate' AND idempotency_key=$2
+     WHERE user_id=$1 AND type=$2 AND idempotency_key=$3
      LIMIT 1`,
-    [userId, idempotencyKey]
+    [userId, type, idempotencyKey]
   );
-  const inputJson = { model, sourceObjectKey };
   let jobId: string;
 
   if (existing.rows[0]) {
@@ -124,8 +125,8 @@ export async function createSeparationJob(
     try {
       await pool.query(
         `INSERT INTO jobs (id,user_id,project_id,type,status,idempotency_key,input_json)
-         VALUES ($1,$2,$3,'separate','queued',$4,$5::jsonb)`,
-        [jobId, userId, projectId, idempotencyKey, JSON.stringify(inputJson)]
+         VALUES ($1,$2,$3,$4,'queued',$5,$6::jsonb)`,
+        [jobId, userId, projectId, type, idempotencyKey, JSON.stringify(inputJson)]
       );
     } catch (err) {
       if ((err as { code?: string }).code === "23505") {
@@ -135,20 +136,47 @@ export async function createSeparationJob(
     }
   }
 
-  const payload: SeparateJobPayload = { jobId, projectId, userId, sourceObjectKey, model };
   try {
-    await enqueueSeparation(payload);
+    await enqueueAudioJob(type, payload(jobId));
   } catch (err) {
     await pool.query(
       `UPDATE jobs
        SET status='failed', error_code='queue_unavailable', error_message=$2, finished_at=NOW(), updated_at=NOW()
        WHERE id=$1`,
-      [jobId, err instanceof Error ? err.message : "Unable to enqueue separation job."]
+      [jobId, err instanceof Error ? err.message : "Unable to enqueue job."]
     );
-    fail(503, "queue_unavailable", "Unable to enqueue separation job.");
+    fail(503, "queue_unavailable", "Unable to enqueue job.");
   }
 
   const job = await findJob(userId, jobId);
   if (!job) throw new HttpError(500, "internal_error", "Job could not be read after enqueue.");
   return mapJob(job);
+}
+
+export async function createSeparationJob(
+  userId: string,
+  projectId: string,
+  model: SeparationModel
+) {
+  const sourceObjectKey = await getSourceObjectKey(userId, projectId);
+  return createProjectJob({
+    userId,
+    projectId,
+    type: "separate",
+    idempotencyKey: `separate:${projectId}:${model}`,
+    inputJson: { model, sourceObjectKey },
+    payload: (jobId) => ({ jobId, projectId, userId, sourceObjectKey, model }),
+  });
+}
+
+export async function createTempoAnalysisJob(userId: string, projectId: string) {
+  const sourceObjectKey = await getSourceObjectKey(userId, projectId);
+  return createProjectJob({
+    userId,
+    projectId,
+    type: "analyze_tempo",
+    idempotencyKey: `analyze:${projectId}:${sourceObjectKey}`,
+    inputJson: { sourceObjectKey },
+    payload: (jobId) => ({ jobId, projectId, userId, sourceObjectKey }),
+  });
 }

@@ -5,6 +5,8 @@ import type {
   ProcessedWaveform,
   ProcessorOutput,
   SeparationPayload,
+  TempoAnalysisOutput,
+  TempoAnalysisPayload,
 } from "./processor-client.js";
 
 export type QueueRecoveryRow = {
@@ -12,6 +14,7 @@ export type QueueRecoveryRow = {
   project_id: string;
   user_id: string;
   status: string;
+  type: string;
   source_object_key: string | null;
   upload_status: string | null;
   model: string | null;
@@ -34,12 +37,12 @@ export async function getQueueRecoveryRows(
   staleRunningSeconds: number
 ): Promise<QueueRecoveryRow[]> {
   const result = await pool.query<QueueRecoveryRow>(
-    `SELECT j.id,j.project_id,j.user_id,j.status,
+    `SELECT j.id,j.project_id,j.user_id,j.status,j.type,
             f.object_key AS source_object_key,f.upload_status,j.input_json->>'model' AS model
      FROM jobs j
      LEFT JOIN projects p ON p.id=j.project_id AND p.user_id=j.user_id AND p.deleted_at IS NULL
      LEFT JOIN file_objects f ON f.id=p.source_file_id AND f.owner_user_id=j.user_id
-     WHERE j.type='separate' AND (
+     WHERE j.type IN ('separate','analyze_tempo') AND (
        j.status='queued' OR
        (j.status='running' AND j.updated_at < NOW() - ($1 * INTERVAL '1 second'))
      )
@@ -104,6 +107,68 @@ export async function markJobRunning(pool: Pool, payload: SeparationPayload): Pr
       `UPDATE projects SET status='processing', updated_at=NOW()
        WHERE id=$1 AND user_id=$2`,
       [payload.projectId, payload.userId]
+    );
+    await client.query("COMMIT");
+    return true;
+  } catch (error) {
+    await rollback(client);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function markTempoJobRunning(
+  pool: Pool,
+  payload: TempoAnalysisPayload
+): Promise<boolean> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query<{
+      status: string;
+      project_id: string;
+      user_id: string;
+      type: string;
+      source_object_key: string | null;
+      upload_status: string | null;
+    }>(
+      `SELECT j.status,j.project_id,j.user_id,j.type,
+              f.object_key AS source_object_key,f.upload_status
+       FROM jobs j
+       JOIN projects p ON p.id=j.project_id AND p.user_id=j.user_id AND p.deleted_at IS NULL
+       JOIN file_objects f ON f.id=p.source_file_id AND f.owner_user_id=j.user_id
+       WHERE j.id=$1
+       FOR UPDATE OF j,p`,
+      [payload.jobId]
+    );
+    const row = result.rows[0];
+    if (!row) {
+      throw new UnrecoverableError("Job, project, or uploaded source file was not found");
+    }
+    if (
+      row.project_id !== payload.projectId ||
+      row.user_id !== payload.userId ||
+      row.type !== "analyze_tempo" ||
+      row.source_object_key !== payload.sourceObjectKey ||
+      row.upload_status !== "uploaded"
+    ) {
+      throw new UnrecoverableError("Job payload does not match its project and uploaded source");
+    }
+    if (row.status === "succeeded") {
+      await client.query("COMMIT");
+      return false;
+    }
+    if (!["queued", "running"].includes(row.status)) {
+      throw new UnrecoverableError(`Job cannot be processed from status '${row.status}'`);
+    }
+
+    await client.query(
+      `UPDATE jobs
+       SET status='running', attempts=attempts+1, started_at=COALESCE(started_at,NOW()),
+           finished_at=NULL, error_code=NULL, error_message=NULL, updated_at=NOW()
+       WHERE id=$1`,
+      [payload.jobId]
     );
     await client.query("COMMIT");
     return true;
@@ -261,12 +326,82 @@ export async function markJobSucceeded(
   }
 }
 
+export async function markTempoJobSucceeded(
+  pool: Pool,
+  payload: TempoAnalysisPayload,
+  output: TempoAnalysisOutput
+): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const jobResult = await client.query<{ id: string }>(
+      `SELECT id FROM jobs
+       WHERE id=$1 AND project_id=$2 AND user_id=$3 AND type='analyze_tempo' AND status='running'
+       FOR UPDATE`,
+      [payload.jobId, payload.projectId, payload.userId]
+    );
+    if (!jobResult.rows[0]) {
+      throw new Error("Job is no longer running; refusing to persist tempo analysis");
+    }
+
+    const next = await client.query<{ version_number: number }>(
+      `SELECT COALESCE(MAX(version_number),0)+1 AS version_number
+       FROM timeline_versions WHERE project_id=$1`,
+      [payload.projectId]
+    );
+    const bpmMode = output.tempoMap.length > 1 ? "auto_map" : "fixed";
+    const versionResult = await client.query<{ id: string }>(
+      `INSERT INTO timeline_versions
+         (project_id,version_number,source,bpm_mode,bpm,beat_offset_ms,time_signature_num,
+          time_signature_den,tempo_map_json,click_settings_json,created_by_user_id)
+       VALUES ($1,$2,'auto',$3,$4,$5,$6,$7,$8::jsonb,'{}'::jsonb,$9)
+       RETURNING id`,
+      [
+        payload.projectId,
+        next.rows[0]!.version_number,
+        bpmMode,
+        output.bpm,
+        output.beatOffsetMs,
+        output.timeSignatureNum,
+        output.timeSignatureDen,
+        JSON.stringify(output.tempoMap),
+        payload.userId,
+      ]
+    );
+    const timelineVersionId = versionResult.rows[0]!.id;
+
+    const updatedJob = await client.query(
+      `UPDATE jobs
+       SET status='succeeded',output_json=$2::jsonb,error_code=NULL,error_message=NULL,
+           finished_at=NOW(),updated_at=NOW()
+       WHERE id=$1 AND status='running'`,
+      [payload.jobId, JSON.stringify({ timelineVersionId, ...output })]
+    );
+    const updatedProject = await client.query(
+      `UPDATE projects SET current_timeline_version_id=$1,updated_at=NOW()
+       WHERE id=$2 AND user_id=$3 AND deleted_at IS NULL`,
+      [timelineVersionId, payload.projectId, payload.userId]
+    );
+    if (updatedJob.rowCount !== 1 || updatedProject.rowCount !== 1) {
+      throw new Error("Could not finalize the tempo analysis job and timeline version");
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await rollback(client);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function markJobFailed(
   pool: Pool,
   payload: { jobId: string; projectId?: string },
   errorCode: string,
-  errorMessage: string
+  errorMessage: string,
+  options: { touchProject?: boolean } = {}
 ): Promise<void> {
+  const touchProject = options.touchProject ?? true;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -278,7 +413,7 @@ export async function markJobFailed(
       [payload.jobId, errorCode.slice(0, 100), errorMessage.slice(0, 2000)]
     );
     const projectId = result.rows[0]?.project_id ?? payload.projectId;
-    if (projectId) {
+    if (projectId && touchProject) {
       await client.query(
         `UPDATE projects SET status='failed',updated_at=NOW()
          WHERE id=$1 AND status<>'ready'`,

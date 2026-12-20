@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   createTimelineVersion: vi.fn(),
   setCurrentTimelineVersion: vi.fn(),
   exportProject: vi.fn(),
+  createTempoAnalysisJob: vi.fn(),
 }));
 
 vi.mock("../../config.js", () => ({
@@ -39,6 +40,7 @@ vi.mock("./projects.service.js", () => ({
 vi.mock("./jobs.service.js", () => ({
   getProjectJobs: vi.fn(),
   createSeparationJob: vi.fn(),
+  createTempoAnalysisJob: mocks.createTempoAnalysisJob,
   getJob: vi.fn(),
 }));
 
