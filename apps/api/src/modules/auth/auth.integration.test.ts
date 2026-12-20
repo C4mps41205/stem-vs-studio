@@ -62,8 +62,22 @@ suite("auth integration against disposable Postgres", () => {
 
   afterAll(async () => {
     await pool?.end();
-    if (admin) {
-      if (dbName) await admin.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+    if (!admin) return;
+    try {
+      if (dbName) {
+        // No FORCE: it would terminate lingering sockets and surface as unhandled
+        // client errors. Retry briefly instead while connections finish closing.
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+          try {
+            await admin.query(`DROP DATABASE IF EXISTS "${dbName}"`);
+            break;
+          } catch (caught) {
+            if (attempt === 9) throw caught;
+            await new Promise((resolve) => setTimeout(resolve, 200));
+          }
+        }
+      }
+    } finally {
       await admin.end();
     }
   }, 60_000);
