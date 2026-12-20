@@ -74,7 +74,6 @@ export function usePlaybackPreferences(options: {
     playbackSaveNotice,
     setLastSaved,
     clearPendingPersistence,
-    savePlaybackPreferences,
     schedulePlaybackPreferencesSave,
   };
 }

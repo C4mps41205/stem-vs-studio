@@ -131,7 +131,6 @@ export function useWorkspacePlayback(options: {
     changePitch,
     setPitch,
     resetPitch,
-    renderPlayhead,
     disposePlayback,
   };
 }

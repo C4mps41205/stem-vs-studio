@@ -1,9 +1,8 @@
-import { markRaw, nextTick, type Ref } from "vue";
+import { markRaw, nextTick, ref, type Ref } from "vue";
 import { ApiError, errorMessage } from "../services/api";
 import { downloadAudioFile, getFileMediaUrl, getFileWaveform } from "../services/audio-media";
 import { createSynchronizedPlayback } from "../services/audio-playback";
 import { detectKey, MAX_KEY_DETECTION_BYTES } from "../services/key-detection";
-import { ref } from "vue";
 import type { WorkspaceTrack } from "../services/workspace";
 
 type Playback = ReturnType<typeof createSynchronizedPlayback>;

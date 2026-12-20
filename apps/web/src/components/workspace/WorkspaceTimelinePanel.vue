@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import type { ComponentPublicInstance } from "vue";
 import AudioTrackRow from "./AudioTrackRow.vue";
 import type { GridMark } from "../../composables/useTimelineGrid";
 import type { TrackPlaybackControls } from "../../services/audio-playback";
 import type { WorkspaceTrack } from "../../services/workspace";
 
-defineProps<{
+const props = defineProps<{
   tracks: WorkspaceTrack[];
   gridMarks: GridMark[];
   globalSelection: { start: number; end: number } | null;
@@ -42,6 +43,10 @@ const emit = defineEmits<{
   (event: "timeUpdate", track: WorkspaceTrack, time: number): void;
   (event: "volume", track: WorkspaceTrack, value: number): void;
 }>();
+
+function handleViewportRef(element: Element | ComponentPublicInstance | null) {
+  props.viewportRef(element instanceof Element ? element : null);
+}
 </script>
 
 <template>
@@ -76,7 +81,7 @@ const emit = defineEmits<{
   </div>
 
   <div
-    :ref="(element) => viewportRef(element as Element | null)"
+    :ref="handleViewportRef"
     aria-describedby="timeline-scroll-help"
     aria-label="Scrollable audio timeline"
     class="mt-1 touch-pan-x overflow-x-auto overscroll-x-contain border-y border-line bg-panel focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
