@@ -33,9 +33,11 @@ vi.mock("../../lib/s3.js", () => ({
 }));
 
 import {
+  exportProject,
   getFileDownloadUrl,
   getFileWaveform,
   getProject,
+  getTimelineVersion,
   updatePlaybackPreferences,
 } from "./projects.service.js";
 
@@ -286,5 +288,38 @@ describe("file playback and waveform access", () => {
       status: 502,
       code: "waveform_invalid",
     });
+  });
+});
+
+describe("timeline and export stubs", () => {
+  it("returns 501 for an owned project timeline instead of fabricated data", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [projectRow] });
+
+    await expect(getTimelineVersion(userId, projectId)).rejects.toMatchObject({
+      status: 501,
+      code: "not_implemented",
+    } satisfies Partial<HttpError>);
+  });
+
+  it("returns 501 for export instead of a fake URL", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [projectRow] });
+
+    await expect(exportProject(userId, projectId)).rejects.toMatchObject({
+      status: 501,
+      code: "not_implemented",
+    } satisfies Partial<HttpError>);
+  });
+
+  it("hides another user's project behind project_not_found for both stubs", async () => {
+    mocks.query.mockResolvedValue({ rows: [] });
+
+    await expect(getTimelineVersion(otherUserId, projectId)).rejects.toMatchObject({
+      status: 404,
+      code: "project_not_found",
+    } satisfies Partial<HttpError>);
+    await expect(exportProject(otherUserId, projectId)).rejects.toMatchObject({
+      status: 404,
+      code: "project_not_found",
+    } satisfies Partial<HttpError>);
   });
 });

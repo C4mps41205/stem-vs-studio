@@ -112,6 +112,9 @@ projectsRouter.get("/jobs/:jobId", async (req: AuthenticatedRequest, res) => {
   } catch (err) { handleRouteError(err, res); }
 });
 
+// Temporary API notes: timeline version retrieval and export answer 501
+// (error "not_implemented") until M1 implements them.
+
 projectsRouter.post("/projects/:projectId/timeline", async (req: AuthenticatedRequest, res) => {
   try {
     const { timelineVersionId } = req.body as { timelineVersionId?: string };

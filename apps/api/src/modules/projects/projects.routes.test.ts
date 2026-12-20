@@ -6,6 +6,8 @@ import { HttpError } from "../../lib/http.js";
 
 const mocks = vi.hoisted(() => ({
   updatePlaybackPreferences: vi.fn(),
+  getTimelineVersion: vi.fn(),
+  exportProject: vi.fn(),
 }));
 
 vi.mock("../../config.js", () => ({
@@ -22,8 +24,8 @@ vi.mock("./projects.service.js", () => ({
   listProjects: vi.fn(),
   getProject: vi.fn(),
   setTimelineVersion: vi.fn(),
-  getTimelineVersion: vi.fn(),
-  exportProject: vi.fn(),
+  getTimelineVersion: mocks.getTimelineVersion,
+  exportProject: mocks.exportProject,
   getFileDownloadUrl: vi.fn(),
   getFileWaveform: vi.fn(),
   updatePlaybackPreferences: mocks.updatePlaybackPreferences,
@@ -119,5 +121,39 @@ describe("PATCH /api/projects/:projectId/playback-preferences", () => {
 
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: "project_not_found", message: "Project not found." });
+  });
+});
+
+describe("timeline and export stubs", () => {
+  it("returns 501 for GET /api/projects/:projectId/timeline", async () => {
+    mocks.getTimelineVersion.mockRejectedValue(
+      new HttpError(501, "not_implemented", "Timeline version retrieval is not implemented yet.")
+    );
+
+    const res = await request(app)
+      .get(`/api/projects/${projectId}/timeline`)
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(501);
+    expect(res.body).toEqual({
+      error: "not_implemented",
+      message: "Timeline version retrieval is not implemented yet.",
+    });
+  });
+
+  it("returns 501 for POST /api/projects/:projectId/export", async () => {
+    mocks.exportProject.mockRejectedValue(
+      new HttpError(501, "not_implemented", "Project export is not implemented yet.")
+    );
+
+    const res = await request(app)
+      .post(`/api/projects/${projectId}/export`)
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(501);
+    expect(res.body).toEqual({
+      error: "not_implemented",
+      message: "Project export is not implemented yet.",
+    });
   });
 });

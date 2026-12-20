@@ -471,34 +471,21 @@ export async function setTimelineVersion(
 export async function getTimelineVersion(
   userId: string,
   projectId: string
-): Promise<{ id: string; version_number: number; source: string; bpm_mode: string; bpm: number | null; beat_offset_ms: number; time_signature_num: number; time_signature_den: number; tempo_map_json: unknown; click_settings_json: unknown } | null> {
+): Promise<never> {
   const project = await findOwnedProject(userId, projectId);
-  if (!project) return null;
-  const tvId = project.current_timeline_version_id;
-  if (!tvId) return null;
-  // Stub: return a minimal timeline version; in production this would query DB.
-  return {
-    id: tvId,
-    version_number: 1,
-    source: 'manual',
-    bpm_mode: 'fixed',
-    bpm: 120,
-    beat_offset_ms: 0,
-    time_signature_num: 4,
-    time_signature_den: 4,
-    tempo_map_json: [],
-    click_settings_json: {},
-  };
+  if (!project) fail(404, "project_not_found", "Project not found.");
+  // Implemented in M1 together with timeline persistence.
+  fail(501, "not_implemented", "Timeline version retrieval is not implemented yet.");
 }
 
 export async function exportProject(
   userId: string,
   projectId: string
-): Promise<{ downloadUrl: string; expiresInSeconds: number }> {
-  // TODO: generate ZIP with stems + click + guide, store in MinIO, return signed URL.
-  // For now return a stub using the API base URL from config.
-  const dummyUrl = `${env.API_BASE_URL}/placeholder-export.zip`;
-  return { downloadUrl: dummyUrl, expiresInSeconds: 60 };
+): Promise<never> {
+  const project = await findOwnedProject(userId, projectId);
+  if (!project) fail(404, "project_not_found", "Project not found.");
+  // Implemented in M1 together with click rendering and ZIP export.
+  fail(501, "not_implemented", "Project export is not implemented yet.");
 }
 
 export function isMissingProjectError(err: unknown): boolean {
