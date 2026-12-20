@@ -90,10 +90,11 @@ export function createRecordingSession(deps: RecordingSessionDeps): RecordingSes
         }
       });
       recorder = current;
-      startOffsetMs = deps.currentPlayheadMs();
       await current.start(stream, (level) => {
         if (state.phase === "recording") setState({ phase: "recording", level, startOffsetMs });
       });
+      // Sampled after the capture really started so the take is not placed early.
+      startOffsetMs = deps.currentPlayheadMs();
       activeStream = null;
       setState({ phase: "recording", level: null, startOffsetMs });
     } catch (error) {

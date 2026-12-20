@@ -795,6 +795,7 @@ const recordingState = ref<RecordingState>({ phase: "idle" });
 const inputDevices = ref<InputDevice[]>([]);
 const selectedDeviceId = ref("");
 const recordingNotice = ref("");
+let previousRecordingPhase: RecordingState["phase"] = "idle";
 
 async function loadInputDevices() {
   try {
@@ -817,20 +818,27 @@ const recordingSession = createRecordingSession({
     });
     const workspaceTrack = createRecordedWorkspaceTrack(saved);
     workspaceTracks.value = [...workspaceTracks.value, workspaceTrack];
-    playback.addTrack(workspaceTrack.id);
-    void loadTrackMedia(workspaceTrack, new AbortController().signal, requestVersion);
+    // Read the reactive proxy back: mutating the raw object would not re-render.
+    const added = workspaceTracks.value[workspaceTracks.value.length - 1];
+    playback.addTrack(added.id);
+    void loadTrackMedia(added, new AbortController().signal, requestVersion);
     return saved;
   },
   playStems: async () => {
     if (!playback.isPlaying.value) await startPlayback();
   },
   pauseStems: pausePlayback,
-  currentPlayheadMs: () => playback.currentTime.value * 1000,
+  currentPlayheadMs: () =>
+    compensateAudibleTime(playback.clockTime(), pitchLatency.value) * 1000,
   getBpm: () => effectiveBpm.value,
   beatsPerBar: () => beatsPerBar.value,
   onStateChange: (state) => {
     recordingState.value = state;
-    if (state.phase === "recording") void loadInputDevices();
+    // Levels re-emit `recording` continuously; only refresh devices on entry.
+    if (state.phase === "recording" && previousRecordingPhase !== "recording") {
+      void loadInputDevices();
+    }
+    previousRecordingPhase = state.phase;
   }
 });
 
