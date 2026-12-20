@@ -2,11 +2,24 @@
 import { Queue, UnrecoverableError, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import { Pool } from "pg";
-import { getQueueRecoveryRows, markJobFailed, markJobRunning, markJobSucceeded } from "./db.js";
-import { requestAudioProcessor, type SeparationPayload } from "./processor-client.js";
+import {
+  getQueueRecoveryRows,
+  markJobFailed,
+  markJobRunning,
+  markJobSucceeded,
+  markTempoJobRunning,
+  markTempoJobSucceeded,
+} from "./db.js";
+import {
+  requestAudioProcessor,
+  requestTempoAnalysis,
+  type SeparationPayload,
+  type TempoAnalysisPayload,
+} from "./processor-client.js";
 
 const QUEUE_NAME = "audio";
 const JOB_NAME = "separate";
+const TEMPO_JOB_NAME = "analyze_tempo";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function requireEnv(name: string): string {
@@ -57,6 +70,21 @@ function getJobId(value: unknown): string | undefined {
   if (!value || typeof value !== "object") return undefined;
   const jobId = (value as Record<string, unknown>).jobId;
   return typeof jobId === "string" && UUID_PATTERN.test(jobId) ? jobId : undefined;
+}
+
+function isTempoPayload(value: unknown): value is TempoAnalysisPayload {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.jobId === "string" &&
+    UUID_PATTERN.test(v.jobId) &&
+    typeof v.projectId === "string" &&
+    UUID_PATTERN.test(v.projectId) &&
+    typeof v.userId === "string" &&
+    UUID_PATTERN.test(v.userId) &&
+    typeof v.sourceObjectKey === "string" &&
+    v.sourceObjectKey.trim().length > 0
+  );
 }
 
 async function processSeparationJob(pool: Pool, job: Job): Promise<void> {
@@ -121,46 +149,113 @@ async function processSeparationJob(pool: Pool, job: Job): Promise<void> {
   }
 }
 
+async function processTempoJob(pool: Pool, job: Job): Promise<void> {
+  const payload = isTempoPayload(job.data) ? job.data : undefined;
+  try {
+    if (!payload) {
+      throw new UnrecoverableError("Invalid tempo analysis job payload");
+    }
+
+    log("tempo_job_received", {
+      queue: QUEUE_NAME,
+      jobName: job.name,
+      bullmqJobId: job.id,
+      jobId: payload.jobId,
+    });
+    const started = await markTempoJobRunning(pool, payload);
+    if (!started) {
+      log("tempo_job_already_succeeded", { jobId: payload.jobId });
+      return;
+    }
+    const output = await requestTempoAnalysis(payload, {
+      url: requireEnv("PROCESSOR_URL"),
+      token: requireEnv("PROCESSOR_API_TOKEN"),
+      timeoutMs: parsePositiveInteger(process.env.PROCESSOR_TIMEOUT_SECONDS, 900) * 1000 + 300_000,
+    });
+    await markTempoJobSucceeded(pool, payload, output);
+    log("tempo_job_succeeded", {
+      jobId: payload.jobId,
+      projectId: payload.projectId,
+      bpm: output.bpm,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const terminal =
+      error instanceof UnrecoverableError || job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+    const failedJobId = payload?.jobId ?? getJobId(job.data);
+    if (terminal) {
+      if (failedJobId) {
+        await markJobFailed(
+          pool,
+          { jobId: failedJobId, projectId: payload?.projectId },
+          "tempo_analysis_failed",
+          message,
+          { touchProject: false }
+        );
+      }
+      log("tempo_job_failed", {
+        bullmqJobId: job.id,
+        jobId: failedJobId,
+        projectId: payload?.projectId,
+        error: message.slice(0, 1000),
+      });
+    } else {
+      log("tempo_job_retrying", {
+        jobId: failedJobId,
+        projectId: payload?.projectId,
+        failedAttempt: job.attemptsMade + 1,
+        maxAttempts: job.opts.attempts ?? 1,
+        error: message.slice(0, 1000),
+      });
+    }
+    throw error;
+  }
+}
+
 async function recoverJobs(pool: Pool, queue: Queue, staleRunningSeconds: number): Promise<void> {
   const rows = await getQueueRecoveryRows(pool, staleRunningSeconds);
   for (const row of rows) {
+    const isTempo = row.type === TEMPO_JOB_NAME;
     if (row.status === "running") {
       await markJobFailed(
         pool,
         { jobId: row.id, projectId: row.project_id },
         "worker_lost",
-        "The worker did not complete this job before its recovery deadline."
+        "The worker did not complete this job before its recovery deadline.",
+        { touchProject: !isTempo }
       );
       log("stale_job_failed", { jobId: row.id, projectId: row.project_id });
       continue;
     }
 
-    const payload: unknown = {
+    const base = {
       jobId: row.id,
       projectId: row.project_id,
       userId: row.user_id,
       sourceObjectKey: row.source_object_key,
-      model: row.model,
     };
-    if (!isPayload(payload) || row.upload_status !== "uploaded") {
+    const payload: unknown = isTempo ? base : { ...base, model: row.model };
+    const valid = isTempo ? isTempoPayload(payload) : isPayload(payload);
+    if (!valid || row.upload_status !== "uploaded") {
       await markJobFailed(
         pool,
         { jobId: row.id, projectId: row.project_id },
         "invalid_job_record",
-        "The queued job has no valid project, uploaded source, or separation model."
+        "The queued job has no valid project, uploaded source, or job payload.",
+        { touchProject: !isTempo }
       );
       log("invalid_queued_job_failed", { jobId: row.id, projectId: row.project_id });
       continue;
     }
 
-    const existing = await queue.getJob(payload.jobId);
+    const existing = await queue.getJob(row.id);
     if (existing) {
       const state = await existing.getState();
       if (!["completed", "failed"].includes(state)) continue;
       await existing.remove();
     }
-    await queue.add(JOB_NAME, payload, { jobId: payload.jobId });
-    log("queued_job_recovered", { jobId: payload.jobId, projectId: payload.projectId });
+    await queue.add(row.type, payload, { jobId: row.id });
+    log("queued_job_recovered", { jobId: row.id, projectId: row.project_id });
   }
 }
 
@@ -185,12 +280,19 @@ async function main(): Promise<void> {
 
   await recoverJobs(pool, queue, staleRunningSeconds);
 
-  const worker = new Worker(QUEUE_NAME, async (job) => processSeparationJob(pool, job), {
-    connection,
-    concurrency,
-    lockDuration: timeoutMs + 60_000,
-    maxStalledCount: 1,
-  });
+  const worker = new Worker(
+    QUEUE_NAME,
+    async (job) => {
+      if (job.name === TEMPO_JOB_NAME) return processTempoJob(pool, job);
+      return processSeparationJob(pool, job);
+    },
+    {
+      connection,
+      concurrency,
+      lockDuration: timeoutMs + 60_000,
+      maxStalledCount: 1,
+    }
+  );
 
   worker.on("ready", () => {
     log("worker_ready", { queue: QUEUE_NAME, concurrency });
@@ -200,12 +302,20 @@ async function main(): Promise<void> {
   });
   worker.on("failed", (job, err) => {
     log("bullmq_job_failed", { bullmqJobId: job?.id, name: job?.name, error: err.message });
-    if (
-      job &&
-      isPayload(job.data) &&
-      (err instanceof UnrecoverableError || job.attemptsMade >= (job.opts.attempts ?? 1))
-    ) {
+    const terminal =
+      err instanceof UnrecoverableError || (job?.attemptsMade ?? 0) >= (job?.opts.attempts ?? 1);
+    if (!job || !terminal) return;
+    if (isPayload(job.data)) {
       void markJobFailed(pool, job.data, "processor_failed", err.message).catch((failure) => {
+        log("job_failure_persist_failed", {
+          jobId: job.data.jobId,
+          error: failure instanceof Error ? failure.message : String(failure),
+        });
+      });
+    } else if (isTempoPayload(job.data)) {
+      void markJobFailed(pool, job.data, "tempo_analysis_failed", err.message, {
+        touchProject: false,
+      }).catch((failure) => {
         log("job_failure_persist_failed", {
           jobId: job.data.jobId,
           error: failure instanceof Error ? failure.message : String(failure),

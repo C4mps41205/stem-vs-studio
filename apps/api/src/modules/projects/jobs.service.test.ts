@@ -5,17 +5,22 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   getProject: vi.fn(),
   getSourceObjectKey: vi.fn(),
-  enqueueSeparation: vi.fn(),
+  enqueueAudioJob: vi.fn(),
 }));
 
 vi.mock("../../db/pool.js", () => ({ pool: { query: mocks.query } }));
-vi.mock("../../lib/queue.js", () => ({ enqueueSeparation: mocks.enqueueSeparation }));
+vi.mock("../../lib/queue.js", () => ({ enqueueAudioJob: mocks.enqueueAudioJob }));
 vi.mock("./projects.service.js", () => ({
   getProject: mocks.getProject,
   getSourceObjectKey: mocks.getSourceObjectKey,
 }));
 
-import { createSeparationJob, getJob, getProjectJobs } from "./jobs.service.js";
+import {
+  createSeparationJob,
+  createTempoAnalysisJob,
+  getJob,
+  getProjectJobs,
+} from "./jobs.service.js";
 
 const userId = "00000000-0000-4000-8000-000000000001";
 const projectId = "00000000-0000-4000-8000-000000000004";
@@ -109,7 +114,7 @@ describe("createSeparationJob", () => {
       status: 409,
       code: "active_job_exists",
     } satisfies Partial<HttpError>);
-    expect(mocks.enqueueSeparation).not.toHaveBeenCalled();
+    expect(mocks.enqueueAudioJob).not.toHaveBeenCalled();
   });
 
   it("returns the existing succeeded job without enqueueing again (idempotency)", async () => {
@@ -121,7 +126,7 @@ describe("createSeparationJob", () => {
       id: jobId,
       status: "succeeded",
     });
-    expect(mocks.enqueueSeparation).not.toHaveBeenCalled();
+    expect(mocks.enqueueAudioJob).not.toHaveBeenCalled();
   });
 
   it("re-queues a previously failed job and enqueues it", async () => {
@@ -139,7 +144,7 @@ describe("createSeparationJob", () => {
       jobId,
       expect.stringContaining('"model":"2stems"'),
     ]);
-    expect(mocks.enqueueSeparation).toHaveBeenCalledWith({
+    expect(mocks.enqueueAudioJob).toHaveBeenCalledWith("separate", {
       jobId,
       projectId,
       userId,
@@ -163,10 +168,11 @@ describe("createSeparationJob", () => {
       expect.any(String),
       userId,
       projectId,
+      "separate",
       `separate:${projectId}:2stems`,
       expect.stringContaining('"model":"2stems"'),
     ]);
-    expect(mocks.enqueueSeparation).toHaveBeenCalledTimes(1);
+    expect(mocks.enqueueAudioJob).toHaveBeenCalledTimes(1);
   });
 
   it("maps a unique violation on insert to 409 active_job_exists", async () => {
@@ -179,7 +185,7 @@ describe("createSeparationJob", () => {
       status: 409,
       code: "active_job_exists",
     } satisfies Partial<HttpError>);
-    expect(mocks.enqueueSeparation).not.toHaveBeenCalled();
+    expect(mocks.enqueueAudioJob).not.toHaveBeenCalled();
   });
 
   it("marks the job failed and returns 503 when enqueueing fails", async () => {
@@ -188,7 +194,7 @@ describe("createSeparationJob", () => {
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] });
-    mocks.enqueueSeparation.mockRejectedValueOnce(new Error("redis down"));
+    mocks.enqueueAudioJob.mockRejectedValueOnce(new Error("redis down"));
 
     await expect(createSeparationJob(userId, projectId, "2stems")).rejects.toMatchObject({
       status: 503,
@@ -198,5 +204,65 @@ describe("createSeparationJob", () => {
       expect.stringContaining("error_code='queue_unavailable'"),
       [expect.any(String), "redis down"]
     );
+  });
+});
+
+describe("createTempoAnalysisJob", () => {
+  it("creates and enqueues an analyze_tempo job", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [
+          jobRow({
+            type: "analyze_tempo",
+            input_json: { sourceObjectKey: "users/u/projects/p/source.wav" },
+          }),
+        ],
+      });
+
+    await expect(createTempoAnalysisJob(userId, projectId)).resolves.toMatchObject({
+      id: jobId,
+      type: "analyze_tempo",
+    });
+    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO jobs"), [
+      expect.any(String),
+      userId,
+      projectId,
+      "analyze_tempo",
+      `analyze:${projectId}:users/u/projects/p/source.wav`,
+      expect.stringContaining("sourceObjectKey"),
+    ]);
+    expect(mocks.enqueueAudioJob).toHaveBeenCalledWith("analyze_tempo", {
+      jobId: expect.any(String),
+      projectId,
+      userId,
+      sourceObjectKey: "users/u/projects/p/source.wav",
+    });
+  });
+
+  it("respects the one-active-job guard", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [{ id: "active" }] });
+
+    await expect(createTempoAnalysisJob(userId, projectId)).rejects.toMatchObject({
+      status: 409,
+      code: "active_job_exists",
+    } satisfies Partial<HttpError>);
+    expect(mocks.enqueueAudioJob).not.toHaveBeenCalled();
+  });
+
+  it("returns 503 and marks the job failed when enqueueing fails", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+    mocks.enqueueAudioJob.mockRejectedValueOnce(new Error("redis down"));
+
+    await expect(createTempoAnalysisJob(userId, projectId)).rejects.toMatchObject({
+      status: 503,
+      code: "queue_unavailable",
+    } satisfies Partial<HttpError>);
   });
 });
