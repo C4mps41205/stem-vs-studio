@@ -7,6 +7,9 @@ import ProjectWorkspaceView from "./ProjectWorkspaceView.vue";
 const mocks = vi.hoisted(() => ({
   route: { params: { projectId: "project-1" }, query: { jobId: "job-1" } },
   getProjectDetails: vi.fn(),
+  createTempoAnalysisJob: vi.fn(),
+  getTempoAnalysisJob: vi.fn(),
+  getTimeline: vi.fn(),
   updatePlaybackPreferences: vi.fn(),
   getSeparationJob: vi.fn(),
   getFileMediaUrl: vi.fn(),
@@ -32,27 +35,14 @@ vi.mock("vue-router", () => ({
 }));
 
 vi.mock("../services/projects", () => ({
+  createTempoAnalysisJob: mocks.createTempoAnalysisJob,
+  getTempoAnalysisJob: mocks.getTempoAnalysisJob,
   getProjectDetails: mocks.getProjectDetails,
   updatePlaybackPreferences: mocks.updatePlaybackPreferences,
 }));
 
 vi.mock("../services/timeline", () => ({
-  getTimeline: vi.fn(async () => ({
-    id: "tv1",
-    projectId: "project-1",
-    versionNumber: 1,
-    source: "manual",
-    bpmMode: "fixed",
-    bpm: 120,
-    beatOffsetMs: 0,
-    timeSignatureNum: 4,
-    timeSignatureDen: 4,
-    tempoMap: [],
-    clickSettings: { timbre: "click", subdivision: "1", accent: true, countInBars: 1 },
-    createdAt: "2026-01-01T00:00:00.000Z",
-    markers: [],
-    guideCues: [],
-  })),
+  getTimeline: mocks.getTimeline,
   createTimelineVersion: vi.fn(),
   listTimelineVersions: vi.fn(),
   setCurrentTimelineVersion: vi.fn(),
@@ -126,6 +116,36 @@ describe("project workspace", () => {
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
       tracks: [],
+    });
+    mocks.getTimeline.mockResolvedValue({
+      id: "tv1",
+      projectId: "project-1",
+      versionNumber: 1,
+      source: "manual",
+      bpmMode: "fixed",
+      bpm: 120,
+      beatOffsetMs: 0,
+      timeSignatureNum: 4,
+      timeSignatureDen: 4,
+      tempoMap: [],
+      clickSettings: { timbre: "click", subdivision: "1", accent: true, countInBars: 1 },
+      createdAt: "2026-01-01T00:00:00.000Z",
+      markers: [],
+      guideCues: [],
+    });
+    mocks.createTempoAnalysisJob.mockResolvedValue({
+      id: "tempo-job-1",
+      projectId: "project-1",
+      type: "analyze_tempo",
+      status: "queued",
+      errorMessage: null,
+    });
+    mocks.getTempoAnalysisJob.mockResolvedValue({
+      id: "tempo-job-1",
+      projectId: "project-1",
+      type: "analyze_tempo",
+      status: "succeeded",
+      errorMessage: null,
     });
     mocks.getSeparationJob.mockResolvedValue({
       id: "job-1",
@@ -232,6 +252,44 @@ describe("project workspace", () => {
 
     await wrapper.get('button[aria-label^="Reset pitch"]').trigger("click");
     expect(mocks.pitchShift.setSemitones).toHaveBeenLastCalledWith(0);
+  });
+
+  it("polls tempo analysis and applies the detected BPM to the metronome", async () => {
+    const wrapper = mount(ProjectWorkspaceView);
+    await flushPromises();
+    vi.useFakeTimers();
+    mocks.getTimeline.mockResolvedValueOnce({
+      id: "tv2",
+      projectId: "project-1",
+      versionNumber: 2,
+      source: "auto",
+      bpmMode: "fixed",
+      bpm: 136,
+      beatOffsetMs: 0,
+      timeSignatureNum: 4,
+      timeSignatureDen: 4,
+      tempoMap: [{ positionMs: 0, bpm: 136 }],
+      clickSettings: { timbre: "click", subdivision: "1", accent: true, countInBars: 1 },
+      createdAt: "2026-01-01T00:00:00.000Z",
+      markers: [],
+      guideCues: [],
+    });
+
+    const analyzeButton = wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("Analyze Tempo"));
+    expect(analyzeButton).toBeDefined();
+    await analyzeButton!.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Tempo analysis job created. Detecting tempo…");
+
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushPromises();
+
+    expect(mocks.getTempoAnalysisJob).toHaveBeenCalledWith("tempo-job-1", expect.any(AbortSignal));
+    expect(wrapper.text()).toContain("Tempo analysis complete. Metronome set to 136 BPM.");
+    expect(wrapper.get('input[type="number"]').element).toHaveProperty("value", "136");
+    wrapper.unmount();
   });
 
   it("applies the detected key only when the project has no saved key", async () => {

@@ -18,7 +18,11 @@ import {
   type ExportSummary,
   type ProjectDetails,
 } from "../services/projects";
-import { createTempoAnalysisJob, type TempoAnalysisJob } from "../services/projects";
+import {
+  createTempoAnalysisJob,
+  getTempoAnalysisJob,
+  type TempoAnalysisJob,
+} from "../services/projects";
 import {
   getSeparationJob,
   listProjectSeparationJobs,
@@ -110,6 +114,27 @@ const tempoAnalysisJob = ref<TempoAnalysisJob | null>(null);
 const tempoAnalysisLoading = ref(false);
 const tempoAnalysisError = ref("");
 const tempoAnalysisNotice = ref("");
+let tempoAnalysisController: AbortController | null = null;
+
+function waitForTempoAnalysis(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+      return;
+    }
+
+    const timeout = window.setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, 2000);
+    const abort = () => {
+      window.clearTimeout(timeout);
+      signal.removeEventListener("abort", abort);
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    };
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
 
 async function createExport() {
   const projectId = route.params.projectId;
@@ -131,16 +156,40 @@ async function createExport() {
 async function createTempoAnalysis() {
   const projectId = route.params.projectId;
   if (typeof projectId !== "string" || !projectId) return;
+  tempoAnalysisController?.abort();
+  const controller = new AbortController();
+  tempoAnalysisController = controller;
   tempoAnalysisLoading.value = true;
   tempoAnalysisError.value = "";
   tempoAnalysisNotice.value = "";
   try {
-    const job = await createTempoAnalysisJob(projectId);
+    let job = await createTempoAnalysisJob(projectId, controller.signal);
     tempoAnalysisJob.value = job;
     tempoAnalysisNotice.value = "Tempo analysis job created. Detecting tempo…";
+    while (job.status === "queued" || job.status === "running") {
+      await waitForTempoAnalysis(controller.signal);
+      job = await getTempoAnalysisJob(job.id, controller.signal);
+      tempoAnalysisJob.value = job;
+    }
+    if (job.status === "failed") {
+      throw new Error(job.errorMessage || "Tempo analysis failed.");
+    }
+    await timeline.load(controller.signal);
+    if (timeline.error.value) {
+      throw new Error(
+        `Tempo was detected, but the timeline could not be refreshed: ${timeline.error.value}`
+      );
+    }
+    tempoAnalysisNotice.value = `Tempo analysis complete. Metronome set to ${effectiveBpm.value} BPM.`;
   } catch (caught) {
-    tempoAnalysisError.value = errorMessage(caught, "Unable to start tempo analysis.");
-    tempoAnalysisLoading.value = false;
+    if (!controller.signal.aborted) {
+      tempoAnalysisError.value = errorMessage(caught, "Unable to analyze tempo.");
+    }
+  } finally {
+    if (tempoAnalysisController === controller) {
+      tempoAnalysisController = null;
+      tempoAnalysisLoading.value = false;
+    }
   }
 }
 
@@ -317,6 +366,9 @@ function setTimelineViewport(element: Element | null) {
 }
 
 async function loadProject() {
+  tempoAnalysisController?.abort();
+  tempoAnalysisController = null;
+  tempoAnalysisLoading.value = false;
   const version = ++requestVersion;
   requestController?.abort();
   const controller = new AbortController();
@@ -498,6 +550,7 @@ watch(
 
 onBeforeUnmount(() => {
   stopExportPoll();
+  tempoAnalysisController?.abort();
   disposeRecording();
   requestVersion += 1;
   requestController?.abort();
