@@ -5,8 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,7 +17,69 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: "20"
+
+      - name: Install tooling dependencies
+        run: npm ci
+
+      - name: Lint (web, API, worker)
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
+
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [".", "apps/api", "apps/web", "workers/audio-worker"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies (${{ matrix.directory }})
+        working-directory: ${{ matrix.directory }}
+        run: npm ci
+
+      - name: npm audit - fail on high or critical
+        working-directory: ${{ matrix.directory }}
+        run: npm audit --audit-level=high
+
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: stem_vs_studio
+          POSTGRES_USER: svs
+          POSTGRES_PASSWORD: change_me_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U svs -d stem_vs_studio"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://svs:change_me_dev@localhost:5432/stem_vs_studio
+      TEST_DATABASE_URL: postgresql://svs:change_me_dev@localhost:5432/postgres
+      REDIS_URL: redis://localhost:6379
+      JWT_ACCESS_SECRET: ci-access-secret-long-enough
+      JWT_REFRESH_SECRET: ci-refresh-secret-long-enough
+      TOTP_ENCRYPTION_SECRET: ci-totp-encryption-secret-long-enough
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
 
       - name: Install dependencies (API)
         working-directory: apps/api
@@ -24,23 +89,43 @@ jobs:
         working-directory: apps/api
         run: npm run typecheck
 
-      - name: Run tests (API)
+      - name: Test with coverage (API, disposable Postgres integration included)
         working-directory: apps/api
-        run: npm test
+        run: npm run test:coverage
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
 
       - name: Install dependencies (Web)
         working-directory: apps/web
         run: npm ci
 
-      - name: Run tests (Web)
+      - name: Test with coverage (Web)
         working-directory: apps/web
-        run: npm test
+        run: npm run test:coverage
 
       - name: Build (Web)
         working-directory: apps/web
         run: npm run build
 
-      - name: Install audio worker dependencies
+  worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies (Audio Worker)
         working-directory: workers/audio-worker
         run: npm ci
 
@@ -48,15 +133,32 @@ jobs:
         working-directory: workers/audio-worker
         run: npm run typecheck
 
-      - name: Test (Audio Worker)
+      - name: Test with coverage (Audio Worker)
         working-directory: workers/audio-worker
-        run: npm test
+        run: npm run test:coverage
+
+  audio-processor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: "3.10"
 
       - name: Test (Audio Processor)
         working-directory: workers/audio-processor
         run: python -m unittest discover -s tests
+
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build audio worker image
+        run: docker build --tag stem-vs-studio/audio-worker:ci workers/audio-worker
+
+      - name: Build audio processor image
+        run: docker build --tag stem-vs-studio/audio-processor:ci workers/audio-processor

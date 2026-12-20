@@ -9,6 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "node --import tsx --test src/processor-client.test.ts src/db.test.ts",
+    "test:coverage": "node --import tsx --test --experimental-test-coverage src/processor-client.test.ts src/db.test.ts",
     "start": "node dist/worker.js",
     "dev": "tsx src/worker.ts",
     "typecheck": "tsc --noEmit"
