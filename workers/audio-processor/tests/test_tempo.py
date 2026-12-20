@@ -91,7 +91,7 @@ class MeterEstimationTests(unittest.TestCase):
 class TempoMapTests(unittest.TestCase):
     def test_emits_one_entry_for_a_steady_tempo(self) -> None:
         beat_times = [index * 0.5 for index in range(33)]
-        entries = build_tempo_map(beat_times, 4, (4, 4))
+        entries = build_tempo_map(beat_times, (4, 4))
         self.assertEqual(len(entries), 1)
         self.assertAlmostEqual(entries[0]["bpm"], 120.0, delta=0.01)
 
@@ -101,12 +101,12 @@ class TempoMapTests(unittest.TestCase):
         for index in range(40):
             beat_times.append(time)
             time += 0.5 if index < 20 else 0.4
-        entries = build_tempo_map(beat_times, 4, (4, 4))
+        entries = build_tempo_map(beat_times, (4, 4))
         self.assertGreaterEqual(len(entries), 2)
         self.assertNotEqual(entries[0]["bpm"], entries[1]["bpm"])
 
     def test_returns_empty_without_beats(self) -> None:
-        self.assertEqual(build_tempo_map([], 4, (4, 4)), [])
+        self.assertEqual(build_tempo_map([], (4, 4)), [])
 
 
 class TempoPayloadTests(unittest.TestCase):

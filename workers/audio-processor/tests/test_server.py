@@ -91,9 +91,36 @@ class ProcessorServerTests(unittest.TestCase):
             headers={"Content-Type": "application/json"},
             method="POST",
         )
+        with patch("src.server.process_tempo") as tempo_mock:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(request)
+        self.assertEqual(error.exception.code, 401)
+        tempo_mock.assert_not_called()
+
+    def test_tempo_endpoint_rejects_non_ascii_authorization_header(self) -> None:
+        request = urllib.request.Request(
+            f"{self.base_url}/v1/analyze/tempo",
+            data=b"{}",
+            headers={"Authorization": "Bearer tökén", "Content-Type": "application/json"},
+            method="POST",
+        )
         with self.assertRaises(urllib.error.HTTPError) as error:
             urllib.request.urlopen(request)
         self.assertEqual(error.exception.code, 401)
+
+    def test_tempo_endpoint_rejects_oversized_body(self) -> None:
+        request = urllib.request.Request(
+            f"{self.base_url}/v1/analyze/tempo",
+            data=b"x" * (64 * 1024 + 1),
+            headers={
+                "Authorization": "Bearer test-token",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request)
+        self.assertEqual(error.exception.code, 413)
 
     def test_tempo_endpoint_rejects_invalid_payload(self) -> None:
         request = urllib.request.Request(

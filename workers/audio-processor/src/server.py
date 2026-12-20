@@ -45,7 +45,10 @@ class ProcessorHandler(BaseHTTPRequestHandler):
     def _read_authorized_body(self) -> str | None:
         token = os.environ.get("PROCESSOR_API_TOKEN", "")
         authorization = self.headers.get("Authorization", "")
-        if not token or not hmac.compare_digest(authorization, f"Bearer {token}"):
+        expected = f"Bearer {token}"
+        if not token or not hmac.compare_digest(
+            authorization.encode("utf-8", "replace"), expected.encode("utf-8")
+        ):
             self._send_json(401, {"errorCode": "unauthorized", "errorMessage": "Unauthorized"})
             return None
 
@@ -87,11 +90,6 @@ class ProcessorHandler(BaseHTTPRequestHandler):
             payload = parse_payload(raw_payload)
             _log("job_received", jobId=payload["jobId"], model=payload["model"])
             output = process(payload)
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self._send_json(
-                400, {"errorCode": "invalid_payload", "errorMessage": "Request body must be valid JSON"}
-            )
-            return
         except JobProcessingError as exc:
             status = 400 if exc.code == "invalid_payload" else 422
             _log("job_rejected", errorCode=exc.code, errorMessage=exc.message[:1000])
@@ -129,7 +127,9 @@ class ProcessorHandler(BaseHTTPRequestHandler):
         except JobProcessingError as exc:
             status = 400 if exc.code == "invalid_payload" else 422
             _log("tempo_analysis_rejected", errorCode=exc.code, errorMessage=exc.message[:1000])
-            self._send_json(status, {"errorCode": exc.code, "errorMessage": exc.message})
+            self._send_json(
+                status, {"errorCode": exc.code, "errorMessage": exc.message[:2000]}
+            )
             return
         except Exception as exc:
             _log(

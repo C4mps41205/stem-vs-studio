@@ -13,6 +13,9 @@ from .storage import download_to_path
 
 SAMPLE_RATE = 22050
 MIN_DURATION_SECONDS = 2.0
+# Bounds decoded memory and analysis time; longer files are analysed on their
+# leading window (the API caps uploads at 100 MB but decoded duration is not bounded).
+MAX_ANALYSIS_SECONDS = 900
 METER_CANDIDATES = (2, 3, 4, 6)
 METER_TO_SIGNATURE = {2: (2, 4), 3: (3, 4), 4: (4, 4), 6: (6, 8)}
 TEMPO_MAP_WINDOW_BEATS = 8
@@ -84,7 +87,7 @@ def estimate_meter(beat_strengths: list[float]) -> tuple[int, float]:
     return best_meter, round(best_score, 3)
 
 
-def build_tempo_map(beat_times: list[float], meter: int, signature: tuple[int, int]) -> list[dict[str, Any]]:
+def build_tempo_map(beat_times: list[float], signature: tuple[int, int]) -> list[dict[str, Any]]:
     if len(beat_times) < 2:
         return []
     entries: list[dict[str, Any]] = []
@@ -117,7 +120,9 @@ def analyze_tempo(audio_path: Path) -> dict[str, Any]:
     import numpy as np
 
     try:
-        samples, sample_rate = librosa.load(str(audio_path), sr=SAMPLE_RATE, mono=True)
+        samples, sample_rate = librosa.load(
+            str(audio_path), sr=SAMPLE_RATE, mono=True, duration=MAX_ANALYSIS_SECONDS
+        )
     except Exception as exc:  # librosa/audioread raise several error types
         raise JobProcessingError("invalid_audio", f"Audio could not be decoded: {exc}") from exc
 
@@ -138,10 +143,12 @@ def analyze_tempo(audio_path: Path) -> dict[str, Any]:
         raise JobProcessingError("tempo_detection_failed", "No stable tempo was found in this audio")
 
     beat_times = [float(value) for value in librosa.frames_to_time(beat_frames, sr=sample_rate)]
+    if len(beat_times) < 2:
+        raise JobProcessingError("tempo_detection_failed", "No beats were detected in this audio")
     strengths = [float(onset_envelope[min(int(frame), len(onset_envelope) - 1)]) for frame in beat_frames]
     meter, meter_confidence = estimate_meter(strengths)
     signature = METER_TO_SIGNATURE[meter]
-    tempo_map = build_tempo_map(beat_times, meter, signature)
+    tempo_map = build_tempo_map(beat_times, signature)
 
     intervals = [beat_times[index + 1] - beat_times[index] for index in range(len(beat_times) - 1)]
     intervals = [value for value in intervals if value > 0]
@@ -167,7 +174,9 @@ def analyze_tempo(audio_path: Path) -> dict[str, Any]:
 def process_tempo(payload: dict[str, Any]) -> dict[str, Any]:
     config = load_config()
     with tempfile.TemporaryDirectory(prefix="svs-tempo-") as tmp:
-        source_name = Path(payload["sourceObjectKey"]).name or "source-audio"
+        source_name = Path(payload["sourceObjectKey"]).name
+        if not source_name or source_name in (".", ".."):
+            source_name = "source-audio"
         source_path = Path(tmp) / "source" / source_name
         downloaded_bytes = download_to_path(
             config, object_key=payload["sourceObjectKey"], destination=source_path
