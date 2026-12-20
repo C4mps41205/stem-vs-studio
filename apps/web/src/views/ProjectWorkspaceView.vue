@@ -22,6 +22,7 @@ import { useTimelineSelection } from "../composables/useTimelineSelection";
 import { useWorkspaceMedia } from "../composables/useWorkspaceMedia";
 import { useWorkspacePlayback } from "../composables/useWorkspacePlayback";
 import { useWorkspaceRecording } from "../composables/useWorkspaceRecording";
+import { useWorkspaceTimeline } from "../composables/useWorkspaceTimeline";
 
 defineOptions({ name: "ProjectWorkspaceView" });
 
@@ -34,8 +35,6 @@ const projectError = ref("");
 const modelNotice = ref("");
 const selectedTrackId = ref<string | null>(null);
 const workspaceRoot = ref<HTMLElement | null>(null);
-const bpm = ref(120);
-const timeSignature = ref("4/4");
 const pitchOffset = ref(0);
 const originalKey = ref<string | null>(null);
 
@@ -63,6 +62,15 @@ const {
   getMetronomeTrackId: () => metronomeTrackId,
 });
 
+const snapTimeRef = { fn: (seconds: number) => seconds };
+const timeline = useWorkspaceTimeline({
+  projectId: () => (typeof route.params.projectId === "string" ? route.params.projectId : null),
+  durationMs: () => Math.round(playback.duration.value * 1000),
+  snapTime: (seconds: number) => snapTimeRef.fn(seconds),
+});
+const bpm = timeline.bpm;
+const timeSignature = timeline.timeSignature;
+
 const {
   zoom,
   timelineViewport,
@@ -79,6 +87,7 @@ const {
   scrollTimeline,
   disposeTimeline,
 } = useTimelineGrid({ duration: playback.duration, bpm, timeSignature });
+snapTimeRef.fn = snapTime;
 
 const {
   downloadingTrackId,
@@ -309,6 +318,7 @@ async function loadProject() {
     await nextTick();
     observeTimelineViewport();
     loadState.value = "ready";
+    void timeline.load(signal);
     void loadTracksWithConcurrency(workspaceTracks.value, signal, version);
   } catch (caught) {
     if (signal.aborted || version !== requestVersion) return;
@@ -414,11 +424,17 @@ onBeforeUnmount(() => {
       :pitch-notice="pitchNotice"
       :playback-save-notice="playbackSaveNotice"
       :project="project"
+      :click-settings="timeline.clickSettings.value"
+      :timeline-error="timeline.error.value"
+      :timeline-notice="timeline.notice.value"
+      :timeline-saving="timeline.saving.value"
       :workspace-notice="workspaceNotice"
       :zoom="zoom"
       @clear-loop="clearLoop"
       @reload="loadProject"
-      @update:zoom="zoom = $event"
+      @save-timeline="void timeline.saveSettings()"
+      @update:click-settings="(value) => (timeline.clickSettings.value = value)"
+      @update:zoom="(value) => (zoom = value)"
     />
 
     <section
@@ -458,17 +474,24 @@ onBeforeUnmount(() => {
       <WorkspaceTimelinePanel
         :controls-for="controlsFor"
         :downloading-track-id="downloadingTrackId"
+        :duration-ms="Math.round(playback.duration.value * 1000)"
         :global-selection="globalSelection"
         :grid-marks="gridMarks"
+        :guide-cues="timeline.guideCues.value"
+        :markers="timeline.markers.value"
         :selected-track-id="selectedTrackId"
+        :timeline-loading="timeline.loading.value"
         :timeline-scroll="timelineScroll"
         :timeline-width-px="timelineWidthPx"
         :tracks="workspaceTracks"
         :viewport-ref="setTimelineViewport"
+        @add-marker="(ms) => void timeline.addMarkerAt(ms)"
         @audio-element="(track, element) => setAudioElement(track.id, element)"
+        @cue-move="(id, ms) => void timeline.moveGuideCue(id, ms)"
         @delete="removeRecordedTrack"
         @download="downloadTrack"
         @ended="(track) => onTrackEnded(track.id)"
+        @marker-move="(id, ms) => void timeline.moveMarker(id, ms)"
         @media-error="handleTrackFailure"
         @media-ready="handleTrackMediaReady"
         @metadata="(track, duration) => playback.setDuration(track.id, duration)"
