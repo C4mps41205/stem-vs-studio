@@ -66,4 +66,44 @@ describe("workspace track selection", () => {
       mediaState: "unavailable"
     });
   });
+
+  it("appends user-recorded tracks from the project even without a separation job", () => {
+    const tracks = createWorkspaceTracks(
+      {
+        ...project,
+        tracks: [
+          {
+            id: "track-1",
+            type: "recorded",
+            stemKind: null,
+            name: "Guitar take",
+            displayOrder: 6,
+            sourceFileId: "recorded-file",
+            startOffsetMs: 4200
+          },
+          {
+            id: "track-2",
+            type: "stem",
+            stemKind: "vocals",
+            name: "Vocals",
+            displayOrder: 1,
+            sourceFileId: "vocals-file",
+            startOffsetMs: 0
+          }
+        ]
+      },
+      null
+    );
+
+    expect(tracks.map(({ id, name, kind }) => [id, name, kind])).toEqual([
+      [`source-${project.id}`, "Original mix", "source"],
+      ["recorded-track-1", "Guitar take", "recorded"]
+    ]);
+    expect(tracks[1]).toMatchObject({
+      trackId: "track-1",
+      fileId: "recorded-file",
+      startOffsetMs: 4200,
+      mediaState: "loading"
+    });
+  });
 });
