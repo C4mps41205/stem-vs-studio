@@ -10,6 +10,7 @@ from uuid import UUID
 
 from .audio import STEM_KIND_ORDER, StemOutput, convert_stem_to_pcm16, run_spleeter
 from .config import Config, load_config
+from .errors import JobProcessingError
 from .storage import download_to_path, upload_file
 from .waveform import (
     MAX_WAVEFORM_BYTES,
@@ -20,13 +21,6 @@ from .waveform import (
     waveform_object_key,
     write_waveform_peaks,
 )
-
-
-class JobProcessingError(RuntimeError):
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
-        self.message = message
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:

@@ -84,6 +84,65 @@ class ProcessorServerTests(unittest.TestCase):
         self.assertEqual(body["jobId"], payload["jobId"])
         self.process_mock.assert_called_once()
 
+    def test_tempo_endpoint_requires_bearer_token(self) -> None:
+        request = urllib.request.Request(
+            f"{self.base_url}/v1/analyze/tempo",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request)
+        self.assertEqual(error.exception.code, 401)
+
+    def test_tempo_endpoint_rejects_invalid_payload(self) -> None:
+        request = urllib.request.Request(
+            f"{self.base_url}/v1/analyze/tempo",
+            data=json.dumps({"jobId": "not-a-uuid"}).encode(),
+            headers={
+                "Authorization": "Bearer test-token",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request)
+        self.assertEqual(error.exception.code, 400)
+
+    def test_tempo_endpoint_returns_output(self) -> None:
+        output = {
+            "bpm": 120.0,
+            "timeSignatureNum": 4,
+            "timeSignatureDen": 4,
+            "beatOffsetMs": 0,
+            "tempoMap": [],
+            "beatCount": 8,
+            "durationMs": 4000,
+            "confidence": 0.5,
+        }
+        payload = {
+            "jobId": "00000000-0000-0000-0000-000000000001",
+            "projectId": "00000000-0000-0000-0000-000000000002",
+            "userId": "00000000-0000-0000-0000-000000000003",
+            "sourceObjectKey": "source.wav",
+        }
+        request = urllib.request.Request(
+            f"{self.base_url}/v1/analyze/tempo",
+            data=json.dumps(payload).encode(),
+            headers={
+                "Authorization": "Bearer test-token",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with patch("src.server.process_tempo", return_value=output) as tempo_mock:
+            with urllib.request.urlopen(request) as response:
+                body = json.loads(response.read())
+
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["output"], output)
+        tempo_mock.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
