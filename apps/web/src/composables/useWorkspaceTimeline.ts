@@ -33,7 +33,9 @@ export function useWorkspaceTimeline(opts: {
     bpm.value = v.bpm ?? 120;
     timeSignature.value = `${v.timeSignatureNum}/${v.timeSignatureDen}`;
     clickSettings.value = { ...v.clickSettings };
-    markers.value = [...v.markers].sort((a, b) => a.sortOrder - b.sortOrder || a.positionMs - b.positionMs);
+    markers.value = [...v.markers].sort(
+      (a, b) => a.sortOrder - b.sortOrder || a.positionMs - b.positionMs
+    );
     guideCues.value = [...v.guideCues].sort((a, b) => a.startMs - b.startMs);
   }
 
@@ -82,7 +84,11 @@ export function useWorkspaceTimeline(opts: {
     };
   }
 
-  async function persist(input: TimelineVersionInput, optimistic?: () => void, rollback?: () => void) {
+  async function persist(
+    input: TimelineVersionInput,
+    optimistic?: () => void,
+    rollback?: () => void
+  ) {
     const projectId = opts.projectId();
     if (!projectId) return null;
     saving.value = true;
@@ -112,26 +118,106 @@ export function useWorkspaceTimeline(opts: {
     const clamped = Math.max(0, Math.min(maxMs, positionMs));
     const snappedMs = Math.round(opts.snapTime(clamped / 1000) * 1000);
     const before = markers.value.map((m) => ({ ...m }));
-    const after = markers.value.map((m) => (m.id === markerId ? { ...m, positionMs: snappedMs } : m));
-    return persist(buildInput({ markers: after.map((m, index) => ({ label: m.label, positionMs: m.positionMs, bar: m.bar, beat: m.beat, color: m.color, sortOrder: index })) }), () => { markers.value = after; }, () => { markers.value = before; });
+    const after = markers.value.map((m) =>
+      m.id === markerId ? { ...m, positionMs: snappedMs } : m
+    );
+    return persist(
+      buildInput({
+        markers: after.map((m, index) => ({
+          label: m.label,
+          positionMs: m.positionMs,
+          bar: m.bar,
+          beat: m.beat,
+          color: m.color,
+          sortOrder: index,
+        })),
+      }),
+      () => {
+        markers.value = after;
+      },
+      () => {
+        markers.value = before;
+      }
+    );
   }
 
   async function addMarkerAt(positionMs: number) {
     const maxMs = Math.max(0, opts.durationMs());
-    const snappedMs = Math.round(opts.snapTime(Math.max(0, Math.min(maxMs, positionMs)) / 1000) * 1000);
+    const snappedMs = Math.round(
+      opts.snapTime(Math.max(0, Math.min(maxMs, positionMs)) / 1000) * 1000
+    );
     const before = markers.value.map((m) => ({ ...m }));
-    const nextMarker: TimelineMarker = { id: `optimistic-${Date.now()}`, label: `Marker ${markers.value.length + 1}`, positionMs: snappedMs, bar: null, beat: null, color: null, sortOrder: markers.value.length };
+    const nextMarker: TimelineMarker = {
+      id: `optimistic-${Date.now()}`,
+      label: `Marker ${markers.value.length + 1}`,
+      positionMs: snappedMs,
+      bar: null,
+      beat: null,
+      color: null,
+      sortOrder: markers.value.length,
+    };
     const after = [...markers.value, nextMarker];
-    return persist(buildInput({ markers: after.map((m, index) => ({ label: m.label, positionMs: m.positionMs, bar: m.bar, beat: m.beat, color: m.color, sortOrder: index })) }), () => { markers.value = after; }, () => { markers.value = before; });
+    return persist(
+      buildInput({
+        markers: after.map((m, index) => ({
+          label: m.label,
+          positionMs: m.positionMs,
+          bar: m.bar,
+          beat: m.beat,
+          color: m.color,
+          sortOrder: index,
+        })),
+      }),
+      () => {
+        markers.value = after;
+      },
+      () => {
+        markers.value = before;
+      }
+    );
   }
 
   async function moveGuideCue(cueId: string, startMs: number) {
     const maxMs = Math.max(0, opts.durationMs());
-    const snappedMs = Math.round(opts.snapTime(Math.max(0, Math.min(maxMs, startMs)) / 1000) * 1000);
+    const snappedMs = Math.round(
+      opts.snapTime(Math.max(0, Math.min(maxMs, startMs)) / 1000) * 1000
+    );
     const before = guideCues.value.map((c) => ({ ...c }));
     const after = guideCues.value.map((c) => (c.id === cueId ? { ...c, startMs: snappedMs } : c));
-    return persist(buildInput({ guideCues: after.map((c) => ({ trackId: c.trackId, cueAssetId: c.cueAssetId, startMs: c.startMs, gainDb: c.gainDb })) }), () => { guideCues.value = after; }, () => { guideCues.value = before; });
+    return persist(
+      buildInput({
+        guideCues: after.map((c) => ({
+          trackId: c.trackId,
+          cueAssetId: c.cueAssetId,
+          startMs: c.startMs,
+          gainDb: c.gainDb,
+        })),
+      }),
+      () => {
+        guideCues.value = after;
+      },
+      () => {
+        guideCues.value = before;
+      }
+    );
   }
 
-  return { version, loading, saving, error, notice, bpm, timeSignature, clickSettings, markers, guideCues, load, saveSettings, moveMarker, addMarkerAt, moveGuideCue, apply };
+  return {
+    version,
+    loading,
+    saving,
+    error,
+    notice,
+    bpm,
+    timeSignature,
+    clickSettings,
+    markers,
+    guideCues,
+    load,
+    saveSettings,
+    moveMarker,
+    addMarkerAt,
+    moveGuideCue,
+    apply,
+  };
 }

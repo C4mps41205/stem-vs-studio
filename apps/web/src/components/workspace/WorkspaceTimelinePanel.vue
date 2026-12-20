@@ -52,7 +52,13 @@ const emit = defineEmits<{
   (event: "addMarker", positionMs: number): void;
 }>();
 
-const drag = ref<{ kind: "marker" | "cue"; id: string; startClientX: number; originMs: number; moved: boolean } | null>(null);
+const drag = ref<{
+  kind: "marker" | "cue";
+  id: string;
+  startClientX: number;
+  originMs: number;
+  moved: boolean;
+} | null>(null);
 const dragPreviewMs = ref<number | null>(null);
 
 function handleViewportRef(element: Element | ComponentPublicInstance | null) {
@@ -65,7 +71,9 @@ function msToPercent(ms: number): number {
 }
 
 function positionFromPointer(event: PointerEvent): number {
-  const el = (event.currentTarget as HTMLElement).closest("[data-timeline-lane]") as HTMLElement | null;
+  const el = (event.currentTarget as HTMLElement).closest(
+    "[data-timeline-lane]"
+  ) as HTMLElement | null;
   const target = el ?? (event.currentTarget as HTMLElement);
   const rect = target.getBoundingClientRect();
   if (rect.width <= 0 || props.durationMs <= 0) return 0;
@@ -76,7 +84,13 @@ function positionFromPointer(event: PointerEvent): number {
 function onMarkerPointerDown(event: PointerEvent, markerId: string, originMs: number) {
   if (event.button !== 0) return;
   (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-  drag.value = { kind: "marker", id: markerId, startClientX: event.clientX, originMs, moved: false };
+  drag.value = {
+    kind: "marker",
+    id: markerId,
+    startClientX: event.clientX,
+    originMs,
+    moved: false,
+  };
   dragPreviewMs.value = originMs;
 }
 
@@ -114,7 +128,8 @@ function onRulerDoubleClick(event: MouseEvent) {
 }
 
 function displayMs(markerOrCue: { positionMs?: number; startMs?: number; id: string }) {
-  if (drag.value && drag.value.id === markerOrCue.id && dragPreviewMs.value != null) return dragPreviewMs.value;
+  if (drag.value && drag.value.id === markerOrCue.id && dragPreviewMs.value != null)
+    return dragPreviewMs.value;
   return markerOrCue.positionMs ?? markerOrCue.startMs ?? 0;
 }
 </script>
@@ -122,31 +137,106 @@ function displayMs(markerOrCue: { positionMs?: number; startMs?: number; id: str
 <template>
   <div class="flex items-center justify-between gap-2 px-3 pt-2 sm:px-5">
     <p class="text-[11px] uppercase tracking-wider text-muted">
-      {{ tracks.length }} {{ tracks.length === 1 ? "track" : "tracks" }} · source, metronome, stems and takes
+      {{ tracks.length }} {{ tracks.length === 1 ? "track" : "tracks" }} · source, metronome, stems
+      and takes
     </p>
     <div class="flex items-center gap-2">
-      <span v-if="timelineLoading" class="text-[11px] text-muted" role="status">Loading timeline…</span>
-      <button class="rounded-md border border-line px-2 py-1 text-[11px] text-muted transition-colors hover:border-accent/50 hover:text-primary" type="button" @click="emit('addMarker', 0)">+ Marker</button>
-      <div v-if="timelineScroll.canScrollLeft || timelineScroll.canScrollRight" class="flex items-center gap-2">
-        <button aria-label="Scroll timeline left" class="flex size-8 items-center justify-center rounded-md border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40" :disabled="!timelineScroll.canScrollLeft" type="button" @click="emit('scrollTimeline', -1)"><i aria-hidden="true" class="fa-solid fa-chevron-left text-base" /></button>
-        <button aria-label="Scroll timeline right" class="flex size-8 items-center justify-center rounded-md border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40" :disabled="!timelineScroll.canScrollRight" type="button" @click="emit('scrollTimeline', 1)"><i aria-hidden="true" class="fa-solid fa-chevron-right text-base" /></button>
+      <span v-if="timelineLoading" class="text-[11px] text-muted" role="status"
+        >Loading timeline…</span
+      >
+      <button
+        class="rounded-md border border-line px-2 py-1 text-[11px] text-muted transition-colors hover:border-accent/50 hover:text-primary"
+        type="button"
+        @click="emit('addMarker', 0)"
+      >
+        + Marker
+      </button>
+      <div
+        v-if="timelineScroll.canScrollLeft || timelineScroll.canScrollRight"
+        class="flex items-center gap-2"
+      >
+        <button
+          aria-label="Scroll timeline left"
+          class="flex size-8 items-center justify-center rounded-md border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          :disabled="!timelineScroll.canScrollLeft"
+          type="button"
+          @click="emit('scrollTimeline', -1)"
+        >
+          <i aria-hidden="true" class="fa-solid fa-chevron-left text-base" />
+        </button>
+        <button
+          aria-label="Scroll timeline right"
+          class="flex size-8 items-center justify-center rounded-md border border-line text-muted transition-colors hover:border-accent/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          :disabled="!timelineScroll.canScrollRight"
+          type="button"
+          @click="emit('scrollTimeline', 1)"
+        >
+          <i aria-hidden="true" class="fa-solid fa-chevron-right text-base" />
+        </button>
       </div>
     </div>
   </div>
 
-  <div :ref="handleViewportRef" aria-describedby="timeline-scroll-help" aria-label="Scrollable audio timeline" class="mt-1 touch-pan-x overflow-x-auto overscroll-x-contain border-y border-line bg-panel focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent" role="region" tabindex="0" @scroll="emit('scroll')">
+  <div
+    :ref="handleViewportRef"
+    aria-describedby="timeline-scroll-help"
+    aria-label="Scrollable audio timeline"
+    class="mt-1 touch-pan-x overflow-x-auto overscroll-x-contain border-y border-line bg-panel focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+    role="region"
+    tabindex="0"
+    @scroll="emit('scroll')"
+  >
     <div class="min-w-[54rem]" :style="{ minWidth: `${timelineWidthPx}px` }">
       <div class="grid grid-cols-[15rem_minmax(0,1fr)] bg-panel-raised/30">
-        <p class="sticky left-0 z-10 border-r border-line bg-panel-raised px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">Tracks</p>
-        <div data-timeline-lane aria-label="Timeline ruler" class="relative h-8 cursor-crosshair touch-none" role="group" @pointerdown="emit('rulerDown', $event)" @pointermove="emit('rulerMove', $event)" @pointerup="emit('rulerUp', $event)" @dblclick="onRulerDoubleClick">
-          <span v-for="(mark, index) in gridMarks" :key="index" class="absolute top-0 flex h-full items-center border-l pl-1 text-[9px] tabular-nums text-muted" :class="mark.major ? 'border-line' : 'border-line/30'" :style="{ left: `${mark.fraction * 100}%` }">{{ mark.label ?? "" }}</span>
-          <div v-if="globalSelection" aria-hidden="true" class="absolute inset-y-0 border-x border-accent/60 bg-accent/20" :style="{ left: `${globalSelection.start * 100}%`, width: `${(globalSelection.end - globalSelection.start) * 100}%` }" />
+        <p
+          class="sticky left-0 z-10 border-r border-line bg-panel-raised px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted"
+        >
+          Tracks
+        </p>
+        <div
+          data-timeline-lane
+          aria-label="Timeline ruler"
+          class="relative h-8 cursor-crosshair touch-none"
+          role="group"
+          @pointerdown="emit('rulerDown', $event)"
+          @pointermove="emit('rulerMove', $event)"
+          @pointerup="emit('rulerUp', $event)"
+          @dblclick="onRulerDoubleClick"
+        >
+          <span
+            v-for="(mark, index) in gridMarks"
+            :key="index"
+            class="absolute top-0 flex h-full items-center border-l pl-1 text-[9px] tabular-nums text-muted"
+            :class="mark.major ? 'border-line' : 'border-line/30'"
+            :style="{ left: `${mark.fraction * 100}%` }"
+            >{{ mark.label ?? "" }}</span
+          >
+          <div
+            v-if="globalSelection"
+            aria-hidden="true"
+            class="absolute inset-y-0 border-x border-accent/60 bg-accent/20"
+            :style="{
+              left: `${globalSelection.start * 100}%`,
+              width: `${(globalSelection.end - globalSelection.start) * 100}%`,
+            }"
+          />
         </div>
       </div>
 
       <div class="grid grid-cols-[15rem_minmax(0,1fr)] border-t border-line/60 bg-panel-raised/20">
-        <p class="sticky left-0 z-10 border-r border-line bg-panel-raised/80 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">Markers</p>
-        <div data-timeline-lane class="relative h-8 touch-none" role="group" aria-label="Timeline markers" @pointermove="onLanePointerMove" @pointerup="onLanePointerUp">
+        <p
+          class="sticky left-0 z-10 border-r border-line bg-panel-raised/80 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted"
+        >
+          Markers
+        </p>
+        <div
+          data-timeline-lane
+          class="relative h-8 touch-none"
+          role="group"
+          aria-label="Timeline markers"
+          @pointermove="onLanePointerMove"
+          @pointerup="onLanePointerUp"
+        >
           <button
             v-for="marker in markers"
             :key="marker.id"
@@ -161,13 +251,28 @@ function displayMs(markerOrCue: { positionMs?: number; startMs?: number; id: str
             <span class="h-3 w-px bg-amber-300/70" aria-hidden="true" />
             <span class="max-w-24 truncate">{{ marker.label }}</span>
           </button>
-          <span v-if="markers.length === 0" class="pointer-events-none absolute inset-y-0 left-2 flex items-center text-[10px] text-muted">Double-click the ruler or press + Marker</span>
+          <span
+            v-if="markers.length === 0"
+            class="pointer-events-none absolute inset-y-0 left-2 flex items-center text-[10px] text-muted"
+            >Double-click the ruler or press + Marker</span
+          >
         </div>
       </div>
 
       <div class="grid grid-cols-[15rem_minmax(0,1fr)] border-t border-line/60 bg-panel-raised/10">
-        <p class="sticky left-0 z-10 border-r border-line bg-panel-raised/70 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">Guide cues</p>
-        <div data-timeline-lane class="relative h-8 touch-none" role="group" aria-label="Guide cues" @pointermove="onLanePointerMove" @pointerup="onLanePointerUp">
+        <p
+          class="sticky left-0 z-10 border-r border-line bg-panel-raised/70 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted"
+        >
+          Guide cues
+        </p>
+        <div
+          data-timeline-lane
+          class="relative h-8 touch-none"
+          role="group"
+          aria-label="Guide cues"
+          @pointermove="onLanePointerMove"
+          @pointerup="onLanePointerUp"
+        >
           <button
             v-for="cue in guideCues"
             :key="cue.id"
@@ -181,7 +286,11 @@ function displayMs(markerOrCue: { positionMs?: number; startMs?: number; id: str
           >
             Cue
           </button>
-          <span v-if="guideCues.length === 0" class="pointer-events-none absolute inset-y-0 left-2 flex items-center text-[10px] text-muted">Guide cues appear when the timeline version includes them.</span>
+          <span
+            v-if="guideCues.length === 0"
+            class="pointer-events-none absolute inset-y-0 left-2 flex items-center text-[10px] text-muted"
+            >Guide cues appear when the timeline version includes them.</span
+          >
         </div>
       </div>
 
@@ -220,15 +329,29 @@ function displayMs(markerOrCue: { positionMs?: number; startMs?: number; id: str
           @time-update="emit('timeUpdate', track, $event)"
           @volume="emit('volume', track, $event)"
         />
-        <div aria-hidden="true" class="pointer-events-none absolute inset-y-0 left-[15rem] right-0 z-[5]">
-          <div v-if="globalSelection" class="absolute inset-y-0 border-x border-accent/60 bg-accent/15" :style="{ left: `${globalSelection.start * 100}%`, width: `${(globalSelection.end - globalSelection.start) * 100}%` }" />
-          <span class="absolute inset-y-0 w-px bg-accent-strong" :style="{ left: 'calc(var(--svs-progress, 0) * 100%)' }" />
+        <div
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-y-0 left-[15rem] right-0 z-[5]"
+        >
+          <div
+            v-if="globalSelection"
+            class="absolute inset-y-0 border-x border-accent/60 bg-accent/15"
+            :style="{
+              left: `${globalSelection.start * 100}%`,
+              width: `${(globalSelection.end - globalSelection.start) * 100}%`,
+            }"
+          />
+          <span
+            class="absolute inset-y-0 w-px bg-accent-strong"
+            :style="{ left: 'calc(var(--svs-progress, 0) * 100%)' }"
+          />
         </div>
       </div>
     </div>
   </div>
 
   <p id="timeline-scroll-help" class="px-3 pt-2 text-[11px] text-muted sm:px-5">
-    Swipe or use the arrows to move the timeline. Click a waveform to seek; drag to set a loop region. Drag markers/cues to move them (snap applies). Double-click the ruler to add a marker.
+    Swipe or use the arrows to move the timeline. Click a waveform to seek; drag to set a loop
+    region. Drag markers/cues to move them (snap applies). Double-click the ruler to add a marker.
   </p>
 </template>

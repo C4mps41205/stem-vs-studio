@@ -37,7 +37,22 @@ vi.mock("../services/projects", () => ({
 }));
 
 vi.mock("../services/timeline", () => ({
-  getTimeline: vi.fn(async () => ({ id:"tv1", projectId:"project-1", versionNumber:1, source:"manual", bpmMode:"fixed", bpm:120, beatOffsetMs:0, timeSignatureNum:4, timeSignatureDen:4, tempoMap:[], clickSettings:{timbre:"click", subdivision:"1", accent:true, countInBars:1}, createdAt:"2026-01-01T00:00:00.000Z", markers:[], guideCues:[] })),
+  getTimeline: vi.fn(async () => ({
+    id: "tv1",
+    projectId: "project-1",
+    versionNumber: 1,
+    source: "manual",
+    bpmMode: "fixed",
+    bpm: 120,
+    beatOffsetMs: 0,
+    timeSignatureNum: 4,
+    timeSignatureDen: 4,
+    tempoMap: [],
+    clickSettings: { timbre: "click", subdivision: "1", accent: true, countInBars: 1 },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    markers: [],
+    guideCues: [],
+  })),
   createTimelineVersion: vi.fn(),
   listTimelineVersions: vi.fn(),
   setCurrentTimelineVersion: vi.fn(),

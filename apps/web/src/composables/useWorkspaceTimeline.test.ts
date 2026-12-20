@@ -24,16 +24,35 @@ const baseVersion = {
   timeSignatureNum: 4,
   timeSignatureDen: 4,
   tempoMap: [],
-  clickSettings: { timbre: "click" as const, subdivision: "1" as const, accent: true, countInBars: 1 },
+  clickSettings: {
+    timbre: "click" as const,
+    subdivision: "1" as const,
+    accent: true,
+    countInBars: 1,
+  },
   createdAt: "2026-01-01T00:00:00.000Z",
-  markers: [{ id: "m1", label: "Intro", positionMs: 1000, bar: null, beat: null, color: null, sortOrder: 0 }],
+  markers: [
+    {
+      id: "m1",
+      label: "Intro",
+      positionMs: 1000,
+      bar: null,
+      beat: null,
+      color: null,
+      sortOrder: 0,
+    },
+  ],
   guideCues: [],
 };
 
 describe("useWorkspaceTimeline", () => {
   it("loads timeline and applies version", async () => {
     vi.mocked(getTimeline).mockResolvedValue(baseVersion);
-    const t = useWorkspaceTimeline({ projectId: () => "p1", durationMs: () => 10000, snapTime: (s: number) => s });
+    const t = useWorkspaceTimeline({
+      projectId: () => "p1",
+      durationMs: () => 10000,
+      snapTime: (s: number) => s,
+    });
     await t.load();
     expect(t.version.value?.id).toBe("v1");
     expect(t.bpm.value).toBe(120);
@@ -42,8 +61,17 @@ describe("useWorkspaceTimeline", () => {
 
   it("moves marker with snap and optimistic update then persists new version", async () => {
     vi.mocked(getTimeline).mockResolvedValue(baseVersion);
-    vi.mocked(createTimelineVersion).mockResolvedValue({ ...baseVersion, id: "v2", versionNumber: 2, markers: [{ ...baseVersion.markers[0], positionMs: 2000 }] });
-    const t = useWorkspaceTimeline({ projectId: () => "p1", durationMs: () => 10000, snapTime: (s: number) => Math.round(s * 2) / 2 });
+    vi.mocked(createTimelineVersion).mockResolvedValue({
+      ...baseVersion,
+      id: "v2",
+      versionNumber: 2,
+      markers: [{ ...baseVersion.markers[0], positionMs: 2000 }],
+    });
+    const t = useWorkspaceTimeline({
+      projectId: () => "p1",
+      durationMs: () => 10000,
+      snapTime: (s: number) => Math.round(s * 2) / 2,
+    });
     await t.load();
     const p = t.moveMarker("m1", 2100);
     expect(t.markers.value[0].positionMs).toBe(2000);
@@ -56,7 +84,11 @@ describe("useWorkspaceTimeline", () => {
   it("rolls back on save error", async () => {
     vi.mocked(getTimeline).mockResolvedValue(baseVersion);
     vi.mocked(createTimelineVersion).mockRejectedValue(new Error("boom"));
-    const t = useWorkspaceTimeline({ projectId: () => "p1", durationMs: () => 10000, snapTime: (s: number) => s });
+    const t = useWorkspaceTimeline({
+      projectId: () => "p1",
+      durationMs: () => 10000,
+      snapTime: (s: number) => s,
+    });
     await t.load();
     await t.moveMarker("m1", 3000);
     expect(t.markers.value[0].positionMs).toBe(1000);
