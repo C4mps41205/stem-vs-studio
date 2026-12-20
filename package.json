@@ -5,8 +5,8 @@
   "scripts": {
     "lint": "eslint apps workers",
     "lint:fix": "eslint apps workers --fix",
-    "format": "prettier --write \"apps/**/*.{ts,vue,json,css}\" \"workers/**/*.{ts,json}\" \"*.{json,mjs,yml,yaml}\"",
-    "format:check": "prettier --check \"apps/**/*.{ts,vue,json,css}\" \"workers/**/*.{ts,json}\" \"*.{json,mjs,yml,yaml}\""
+    "format": "prettier --write \"apps/**/*.{ts,vue,json,css}\" \"workers/**/*.{ts,json}\" \"*.{json,mjs,yml,yaml}\" \".github/**/*.{yml,yaml}\"",
+    "format:check": "prettier --check \"apps/**/*.{ts,vue,json,css}\" \"workers/**/*.{ts,json}\" \"*.{json,mjs,yml,yaml}\" \".github/**/*.{yml,yaml}\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
