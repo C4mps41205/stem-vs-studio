@@ -28,6 +28,10 @@ const router = useRouter();
 const collapsed = ref(props.collapsedByDefault);
 const signingOut = ref(false);
 
+// Versioning follows the GitHub releases: the release tag is injected at build
+// time. Local builds without it show "dev" instead of a made-up number.
+const appVersion = computed(() => import.meta.env.VITE_APP_VERSION?.trim() ?? "");
+
 // The shell now survives route changes, so follow the active view's preference
 // (the workspace wants a collapsed sidebar, library/separation an expanded one).
 watch(
@@ -181,7 +185,9 @@ async function signOut() {
             </div>
           </details>
         </div>
-        <p v-if="!collapsed" class="hidden px-1 text-[10px] tracking-wide text-muted md:block">v1.4.2</p>
+        <p v-if="!collapsed" class="hidden px-1 text-[10px] tracking-wide text-muted md:block">
+          {{ appVersion ? `v${appVersion}` : "dev" }}
+        </p>
       </div>
     </aside>
 
