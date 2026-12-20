@@ -5,7 +5,7 @@ from typing import Any
 
 SAMPLE_RATE = 48_000
 BIT_DEPTH = 24
-MAX_DURATION_MS = 3_600_000
+MAX_DURATION_MS = 900_000
 MIN_BPM = 40.0
 MAX_BPM = 240.0
 
@@ -20,7 +20,7 @@ TIMBRES: dict[str, tuple[float, float, float]] = {
 def _burst(frequency: float, amplitude: float, decay: float):
     import numpy as np
 
-    length = int(SAMPLE_RATE * max(decay * 4, 0.02))
+    length = int(SAMPLE_RATE * max(decay * 8, 0.02))
     time = np.arange(length) / SAMPLE_RATE
     envelope = np.exp(-time / decay)
     return (amplitude * np.sin(2 * np.pi * frequency * time) * envelope).astype(np.float32)
@@ -47,8 +47,11 @@ def synthesize_click(
     """Synthesizes a click track as float32 mono samples at 48 kHz.
 
     The returned buffer covers `count_in_ms + duration_ms` seconds: the count-in
-    is prepended and the timeline clicks start after it (the caller can use
-    `countInMs` to align). No sampled assets are involved.
+    is prepended and the timeline clicks start after it. `durationMs` is the
+    total buffer length and `timelineDurationMs` the requested timeline part;
+    `countInMs` lets the caller align. Count-in clicks always accent the first
+    beat of each bar (a count-in cue), independent of the `accent` setting.
+    No sampled assets are involved.
     """
     import numpy as np
 
@@ -86,11 +89,13 @@ def synthesize_click(
     count_in_samples = int(round(SAMPLE_RATE * count_in_ms / 1000))
     duration_seconds = duration_ms / 1000
     beat_index = 0
+    rendered_beats = 0
     while True:
         position = beat_offset_ms / 1000 + beat_index * beat_interval
         if position >= duration_seconds:
             break
         if position >= 0:
+            rendered_beats += 1
             start = count_in_samples + int(round(SAMPLE_RATE * position))
             is_bar_start = accent and beat_index % beats_per_bar == 0
             _mix(buffer, start, accent_burst if is_bar_start else normal_burst)
@@ -111,8 +116,9 @@ def synthesize_click(
         "sampleRate": SAMPLE_RATE,
         "bitDepth": BIT_DEPTH,
         "durationMs": total_ms,
+        "timelineDurationMs": duration_ms,
         "countInMs": count_in_ms,
-        "beatCount": beat_index,
+        "beatCount": rendered_beats,
     }
 
 

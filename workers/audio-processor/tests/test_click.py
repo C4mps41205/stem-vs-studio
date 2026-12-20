@@ -29,10 +29,12 @@ class ClickSynthesisTests(unittest.TestCase):
         self.assertGreater(peak(samples, 2.0), peak(samples, 2.5))
 
     def test_can_disable_the_accent(self) -> None:
-        samples = synthesize_click(
+        accented = synthesize_click(bpm=120, beats_per_bar=4, duration_ms=3000)["samples"]
+        plain = synthesize_click(
             bpm=120, beats_per_bar=4, duration_ms=3000, accent=False
         )["samples"]
-        self.assertAlmostEqual(peak(samples, 0.0), peak(samples, 2.0), delta=0.05)
+        self.assertGreater(peak(accented, 0.0), peak(plain, 0.0) + 0.2)
+        self.assertAlmostEqual(peak(plain, 0.0), peak(plain, 0.5), delta=0.05)
 
     def test_adds_subdivision_clicks(self) -> None:
         without = synthesize_click(bpm=120, beats_per_bar=4, duration_ms=2000)["samples"]
@@ -55,7 +57,8 @@ class ClickSynthesisTests(unittest.TestCase):
 
     def test_leaves_silence_after_the_last_beat(self) -> None:
         samples = synthesize_click(bpm=120, beats_per_bar=4, duration_ms=4000)["samples"]
-        self.assertLess(max(abs(value) for value in samples[-100:]), 1e-3)
+        # Last beat at 3.5 s; its burst is shorter than 0.2 s.
+        self.assertLess(peak(samples, 3.75, window=0.2), 1e-3)
 
     def test_respects_a_beat_offset(self) -> None:
         samples = synthesize_click(
@@ -63,6 +66,16 @@ class ClickSynthesisTests(unittest.TestCase):
         )["samples"]
         self.assertLess(peak(samples, 0.0), 1e-3)
         self.assertGreater(peak(samples, 0.5), 0.1)
+
+    def test_keeps_the_bar_grid_with_a_negative_offset(self) -> None:
+        result = synthesize_click(
+            bpm=120, beats_per_bar=4, duration_ms=3000, beat_offset_ms=-500
+        )
+        samples = result["samples"]
+        # Beats at 0, 0.5, 1.0 (normal) and 1.5 (accent, bar 2).
+        self.assertGreater(peak(samples, 0.0), 0.1)
+        self.assertGreater(peak(samples, 1.5), peak(samples, 1.0))
+        self.assertEqual(result["beatCount"], 6)
 
     def test_rejects_invalid_settings(self) -> None:
         with self.assertRaises(ValueError):
@@ -92,7 +105,10 @@ class ClickSynthesisTests(unittest.TestCase):
             self.assertEqual(info.subtype, "PCM_24")
             self.assertEqual(info.channels, 1)
             self.assertAlmostEqual(info.duration, 2.0, delta=0.01)
-            self.assertEqual(metadata["sizeBytes"], first.stat().st_size)
+            # 24-bit mono PCM: 3 bytes per sample plus the canonical 44-byte header.
+            expected_bytes = int(round(SAMPLE_RATE * 2.0)) * 3 + 44
+            self.assertEqual(first.stat().st_size, expected_bytes)
+            self.assertEqual(metadata["sizeBytes"], expected_bytes)
             self.assertEqual(
                 hashlib.sha256(first.read_bytes()).hexdigest(),
                 hashlib.sha256(second.read_bytes()).hexdigest(),
