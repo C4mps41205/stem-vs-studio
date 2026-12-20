@@ -34,7 +34,6 @@ vi.mock("../../lib/s3.js", () => ({
 
 import {
   createTimelineVersion,
-  
   getFileDownloadUrl,
   getFileWaveform,
   getProject,

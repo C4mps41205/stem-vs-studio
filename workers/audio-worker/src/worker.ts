@@ -353,7 +353,7 @@ async function processExportJob(pool: Pool, job: Job): Promise<void> {
 }
 
 async function recoverJobs(pool: Pool, queue: Queue, staleRunningSeconds: number): Promise<void> {
-    const rows = await getQueueRecoveryRows(pool, staleRunningSeconds);
+  const rows = await getQueueRecoveryRows(pool, staleRunningSeconds);
   for (const row of rows) {
     const isTempo = row.type === TEMPO_JOB_NAME;
     const isExport = row.type === RENDER_EXPORT_JOB_NAME;

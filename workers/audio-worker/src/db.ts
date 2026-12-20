@@ -94,7 +94,10 @@ export async function markJobRunning(pool: Pool, payload: JobRunningPayload): Pr
     if (payload.type && row.type !== payload.type) {
       throw new UnrecoverableError("Job type does not match");
     }
-    if (payload.sourceObjectKey !== undefined && row.source_object_key !== payload.sourceObjectKey) {
+    if (
+      payload.sourceObjectKey !== undefined &&
+      row.source_object_key !== payload.sourceObjectKey
+    ) {
       throw new UnrecoverableError("Job source object key does not match");
     }
     if (payload.model !== undefined && row.model !== payload.model) {
@@ -481,10 +484,7 @@ export async function getTimelineVersionForExport(
   return result.rows[0] ?? null;
 }
 
-export async function getStemsForExport(
-  pool: Pool,
-  projectId: string
-): Promise<StemForExport[]> {
+export async function getStemsForExport(pool: Pool, projectId: string): Promise<StemForExport[]> {
   const result = await pool.query<StemForExport>(
     `SELECT fo.object_key, t.name, t.stem_kind
      FROM tracks t
