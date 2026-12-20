@@ -372,7 +372,7 @@ onActivated(() => {
         <div class="min-w-0">
           <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">New separation</p>
           <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Separate a song into stems</h1>
-          <p class="mt-2 max-w-xl text-sm leading-6 text-muted">
+          <p class="mt-2 hidden max-w-xl text-sm leading-6 text-muted sm:block">
             Upload one audio file, choose a separation model and follow the job status.
           </p>
         </div>
@@ -390,7 +390,7 @@ onActivated(() => {
 
       <form
         id="separation-form"
-        class="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)]"
+        class="mt-6 grid grid-cols-1 items-start gap-6 sm:mt-8 sm:gap-8 lg:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)]"
         @submit.prevent="startSeparation"
       >
         <div class="min-w-0 space-y-6">
@@ -412,7 +412,7 @@ onActivated(() => {
             />
             <label
               for="audio-file"
-              class="flex cursor-pointer flex-col items-center rounded-lg px-2 py-8 text-center focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-accent"
+              class="flex cursor-pointer flex-col items-center rounded-lg px-2 py-6 text-center focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-accent sm:py-8"
             >
               <span class="flex size-12 items-center justify-center rounded-xl border border-line bg-panel-raised text-accent">
                 <i aria-hidden="true" class="fa-solid fa-upload text-xl" />
@@ -420,10 +420,10 @@ onActivated(() => {
               <span class="mt-4 text-sm font-medium">
                 {{ selectedFile ? "Choose a different file" : "Drop an audio file here or browse" }}
               </span>
-              <span class="mt-1.5 text-xs text-muted">
+              <span class="mt-1.5 break-words px-2 text-xs text-muted">
                 {{ acceptedExtensions.toUpperCase() }} · up to {{ maxFileSizeLabel }}
               </span>
-              <span class="mt-5 inline-flex min-h-9 items-center rounded-md border border-line px-4 text-xs font-semibold text-primary transition-colors hover:border-accent/50">
+              <span class="mt-5 inline-flex min-h-9 w-full items-center justify-center rounded-md border border-line px-4 text-xs font-semibold text-primary transition-colors hover:border-accent/50 sm:w-auto">
                 Choose an audio file
               </span>
             </label>
@@ -450,7 +450,7 @@ onActivated(() => {
 
           <p
             v-if="error"
-            class="rounded-md border border-rose-300/30 bg-rose-300/5 px-3 py-2.5 text-sm leading-6 text-rose-200"
+            class="break-words rounded-md border border-rose-300/30 bg-rose-300/5 px-3 py-2.5 text-sm leading-6 text-rose-200"
             role="alert"
           >
             {{ error }}
@@ -465,8 +465,8 @@ onActivated(() => {
               <StatusBadge :status="badgeStatus" :label="badgeLabel" />
               <span v-if="job" class="text-xs text-muted">Job status: {{ jobStatusLabel }}</span>
             </div>
-            <p class="mt-3 text-sm leading-6 text-muted">{{ stageMessage }}</p>
-            <p v-if="stage === 'failed' && job?.errorMessage" class="mt-2 text-sm text-rose-200">
+            <p class="mt-3 break-words text-sm leading-6 text-muted">{{ stageMessage }}</p>
+            <p v-if="stage === 'failed' && job?.errorMessage" class="mt-2 break-words text-sm text-rose-200">
               {{ job.errorMessage }}
             </p>
             <div class="mt-3 flex flex-wrap items-center gap-2">
@@ -513,7 +513,7 @@ onActivated(() => {
                 class="fa-solid fa-check absolute right-3 top-3 text-xs text-accent"
               />
               <p class="text-sm font-semibold">{{ model.label }}</p>
-              <p class="mt-0.5 text-xs text-muted">{{ model.description }}</p>
+              <p class="mt-0.5 hidden text-xs text-muted sm:block">{{ model.description }}</p>
               <div class="mt-2 flex flex-wrap gap-1">
                 <span
                   v-for="tag in modelTags[model.value]"
@@ -528,7 +528,7 @@ onActivated(() => {
               </p>
             </button>
           </div>
-          <p class="text-xs text-muted">Estimated: ~45s · {{ estimatedTracks }} individual tracks</p>
+          <p class="text-[11px] text-muted sm:text-xs">Estimated: ~45s · {{ estimatedTracks }} individual tracks</p>
           <BaseButton
             class="w-full"
             :disabled="busy || !selectedFile"
