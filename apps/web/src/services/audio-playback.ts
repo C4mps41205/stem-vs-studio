@@ -199,6 +199,23 @@ export function createSynchronizedPlayback() {
     isPlaying.value = false;
   }
 
+  function addTrack(trackId: string) {
+    if (controls.value.some((control) => control.id === trackId)) return;
+    controls.value = [
+      ...controls.value,
+      { id: trackId, available: false, muted: false, solo: false, volume: 0.8, pan: 0 }
+    ];
+    applyTrackControls();
+  }
+
+  function removeTrack(trackId: string) {
+    pause();
+    elements.delete(trackId);
+    lastCorrection.delete(trackId);
+    controls.value = controls.value.filter((control) => control.id !== trackId);
+    applyTrackControls();
+  }
+
   function toggleMute(trackId: string) {
     const control = getControl(trackId);
     if (!control) return;
@@ -240,6 +257,8 @@ export function createSynchronizedPlayback() {
     masterVolume,
     error,
     configure,
+    addTrack,
+    removeTrack,
     getControl,
     setAudioElement,
     setTrackAvailable,
