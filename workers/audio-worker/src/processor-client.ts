@@ -226,6 +226,38 @@ export type TempoAnalysisOutput = {
   confidence: number;
 };
 
+export type RenderExportPayload = {
+  jobId: string;
+  projectId: string;
+  userId: string;
+  timelineVersionId: string;
+  outputObjectKey: string;
+  bucket: string;
+  stems: Array<{
+    name: string;
+    objectKey: string;
+    stemKind: string;
+  }>;
+  click: {
+    bpm: number;
+    timeSignatureNum: number;
+    timeSignatureDen: number;
+    durationMs: number;
+    beatOffsetMs: number;
+    timbre: string;
+    subdivision: number;
+    accent: boolean;
+    countInBars: number;
+  };
+};
+
+export type RenderExportOutput = {
+  objectKey: string;
+  bucket: string;
+  sizeBytes: number;
+  format: string;
+};
+
 const MAX_TEMPO_MAP_ENTRIES = 1000;
 
 function validateTempoOutput(value: unknown, payload: TempoAnalysisPayload): TempoAnalysisOutput {
@@ -386,4 +418,36 @@ export async function requestTempoAnalysis(
 ): Promise<TempoAnalysisOutput> {
   const body = await postToProcessor("/v1/analyze/tempo", payload, options);
   return validateTempoOutput(body, payload);
+}
+
+export async function requestRenderExport(
+  payload: RenderExportPayload,
+  options: { url: string; token: string; timeoutMs: number }
+): Promise<RenderExportOutput> {
+  const body = await postToProcessor("/v1/render/export", payload, options);
+  if (
+    !isRecord(body) ||
+    body.ok !== true ||
+    body.jobId !== payload.jobId ||
+    !isRecord(body.output)
+  ) {
+    throw new UnrecoverableError("Audio processor returned an invalid export response");
+  }
+  const output = body.output;
+  if (
+    typeof output.objectKey !== "string" ||
+    typeof output.bucket !== "string" ||
+    typeof output.sizeBytes !== "number" ||
+    !Number.isSafeInteger(output.sizeBytes) ||
+    output.sizeBytes <= 0 ||
+    typeof output.format !== "string"
+  ) {
+    throw new UnrecoverableError("Audio processor returned invalid export metadata");
+  }
+  return {
+    objectKey: output.objectKey,
+    bucket: output.bucket,
+    sizeBytes: output.sizeBytes,
+    format: output.format,
+  };
 }

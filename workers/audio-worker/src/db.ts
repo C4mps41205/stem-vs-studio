@@ -18,6 +18,7 @@ export type QueueRecoveryRow = {
   source_object_key: string | null;
   upload_status: string | null;
   model: string | null;
+  timeline_version_id: string | null;
 };
 
 const stemOrder: Record<ProcessedStem["stemKind"], number> = {
@@ -38,11 +39,11 @@ export async function getQueueRecoveryRows(
 ): Promise<QueueRecoveryRow[]> {
   const result = await pool.query<QueueRecoveryRow>(
     `SELECT j.id,j.project_id,j.user_id,j.status,j.type,
-            f.object_key AS source_object_key,f.upload_status,j.input_json->>'model' AS model
+            f.object_key AS source_object_key,f.upload_status,j.input_json->>'model' AS model,j.timeline_version_id
      FROM jobs j
      LEFT JOIN projects p ON p.id=j.project_id AND p.user_id=j.user_id AND p.deleted_at IS NULL
      LEFT JOIN file_objects f ON f.id=p.source_file_id AND f.owner_user_id=j.user_id
-     WHERE j.type IN ('separate','analyze_tempo') AND (
+     WHERE j.type IN ('separate','analyze_tempo','render_export') AND (
        j.status='queued' OR
        (j.status='running' AND j.updated_at < NOW() - ($1 * INTERVAL '1 second'))
      )
@@ -52,7 +53,16 @@ export async function getQueueRecoveryRows(
   return result.rows;
 }
 
-export async function markJobRunning(pool: Pool, payload: SeparationPayload): Promise<boolean> {
+export type JobRunningPayload = {
+  jobId: string;
+  projectId: string;
+  userId: string;
+  sourceObjectKey?: string;
+  model?: string;
+  type?: string;
+};
+
+export async function markJobRunning(pool: Pool, payload: JobRunningPayload): Promise<boolean> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -78,15 +88,20 @@ export async function markJobRunning(pool: Pool, payload: SeparationPayload): Pr
     if (!row) {
       throw new UnrecoverableError("Job, project, or uploaded source file was not found");
     }
-    if (
-      row.project_id !== payload.projectId ||
-      row.user_id !== payload.userId ||
-      row.type !== "separate" ||
-      row.source_object_key !== payload.sourceObjectKey ||
-      row.upload_status !== "uploaded" ||
-      row.model !== payload.model
-    ) {
+    if (row.project_id !== payload.projectId || row.user_id !== payload.userId) {
       throw new UnrecoverableError("Job payload does not match its project and uploaded source");
+    }
+    if (payload.type && row.type !== payload.type) {
+      throw new UnrecoverableError("Job type does not match");
+    }
+    if (
+      payload.sourceObjectKey !== undefined &&
+      row.source_object_key !== payload.sourceObjectKey
+    ) {
+      throw new UnrecoverableError("Job source object key does not match");
+    }
+    if (payload.model !== undefined && row.model !== payload.model) {
+      throw new UnrecoverableError("Job model does not match");
     }
     if (row.status === "succeeded") {
       await client.query("COMMIT");
@@ -99,8 +114,8 @@ export async function markJobRunning(pool: Pool, payload: SeparationPayload): Pr
     await client.query(
       `UPDATE jobs
        SET status='running', attempts=attempts+1, started_at=COALESCE(started_at,NOW()),
-           finished_at=NULL, error_code=NULL, error_message=NULL, updated_at=NOW()
-       WHERE id=$1`,
+            finished_at=NULL, error_code=NULL, error_message=NULL, updated_at=NOW()
+        WHERE id=$1`,
       [payload.jobId]
     );
     await client.query(
@@ -416,8 +431,8 @@ export async function markJobFailed(
     const result = await client.query<{ project_id: string }>(
       `UPDATE jobs
        SET status='failed',error_code=$2,error_message=$3,finished_at=NOW(),updated_at=NOW()
-       WHERE id=$1 AND status IN ('queued','running')
-       RETURNING project_id`,
+        WHERE id=$1 AND status IN ('queued','running')
+        RETURNING project_id`,
       [payload.jobId, errorCode.slice(0, 100), errorMessage.slice(0, 2000)]
     );
     const projectId = result.rows[0]?.project_id ?? payload.projectId;
@@ -428,6 +443,138 @@ export async function markJobFailed(
         [projectId]
       );
     }
+    await client.query("COMMIT");
+  } catch (error) {
+    await rollback(client);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export type TimelineVersionForExport = {
+  id: string;
+  project_id: string;
+  bpm: number | null;
+  beat_offset_ms: number;
+  time_signature_num: number;
+  time_signature_den: number;
+  click_settings_json: unknown;
+};
+
+export type StemForExport = {
+  object_key: string;
+  name: string;
+  stem_kind: string;
+};
+
+export async function getTimelineVersionForExport(
+  pool: Pool,
+  projectId: string,
+  timelineVersionId: string
+): Promise<TimelineVersionForExport | null> {
+  const result = await pool.query<TimelineVersionForExport>(
+    `SELECT id, project_id, bpm, beat_offset_ms, time_signature_num, time_signature_den,
+            click_settings_json
+     FROM timeline_versions
+     WHERE id=$1 AND project_id=$2
+     LIMIT 1`,
+    [timelineVersionId, projectId]
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function getStemsForExport(pool: Pool, projectId: string): Promise<StemForExport[]> {
+  const result = await pool.query<StemForExport>(
+    `SELECT fo.object_key, t.name, t.stem_kind
+     FROM tracks t
+     JOIN file_objects fo ON fo.id = t.source_file_id
+     WHERE t.project_id=$1 AND t.type='stem' AND fo.upload_status='uploaded' AND fo.deleted_at IS NULL
+     ORDER BY t.display_order`,
+    [projectId]
+  );
+  return result.rows;
+}
+
+export async function createExportFileObject(
+  client: PoolClient,
+  userId: string,
+  bucket: string,
+  objectKey: string,
+  mimeType: string,
+  sizeBytes: number
+): Promise<string> {
+  const result = await client.query<{ id: string }>(
+    `INSERT INTO file_objects
+       (owner_user_id, bucket, object_key, purpose, mime_type, size_bytes, upload_status)
+     VALUES ($1, $2, $3, 'export_zip', $4, $5, 'uploaded')
+     RETURNING id`,
+    [userId, bucket, objectKey, mimeType, sizeBytes]
+  );
+  return result.rows[0].id;
+}
+
+export async function createExportRecord(
+  client: PoolClient,
+  projectId: string,
+  timelineVersionId: string,
+  jobId: string,
+  fileObjectId: string,
+  expiresAt: Date | null
+): Promise<void> {
+  await client.query(
+    `INSERT INTO exports
+       (project_id, timeline_version_id, job_id, file_object_id, format, expires_at)
+     VALUES ($1, $2, $3, $4, 'wav48_24_zip', $5)`,
+    [projectId, timelineVersionId, jobId, fileObjectId, expiresAt]
+  );
+}
+
+export async function markExportJobSucceeded(
+  pool: Pool,
+  payload: { jobId: string; projectId: string; userId: string; timelineVersionId: string },
+  output: { objectKey: string; bucket: string; sizeBytes: number }
+): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const jobResult = await client.query<{ id: string }>(
+      `SELECT id FROM jobs
+       WHERE id=$1 AND project_id=$2 AND user_id=$3 AND type='render_export' AND status='running'
+       FOR UPDATE`,
+      [payload.jobId, payload.projectId, payload.userId]
+    );
+    if (!jobResult.rows[0]) {
+      throw new Error("Export job is no longer running; refusing to persist output");
+    }
+
+    const fileObjectId = await createExportFileObject(
+      client,
+      payload.userId,
+      output.bucket,
+      output.objectKey,
+      "application/zip",
+      output.sizeBytes
+    );
+
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    await createExportRecord(
+      client,
+      payload.projectId,
+      payload.timelineVersionId,
+      payload.jobId,
+      fileObjectId,
+      expiresAt
+    );
+
+    await client.query(
+      `UPDATE jobs
+       SET status='succeeded', output_json=$2::jsonb, error_code=NULL, error_message=NULL,
+           finished_at=NOW(), updated_at=NOW()
+       WHERE id=$1 AND status='running'`,
+      [payload.jobId, JSON.stringify({ objectKey: output.objectKey, sizeBytes: output.sizeBytes })]
+    );
     await client.query("COMMIT");
   } catch (error) {
     await rollback(client);

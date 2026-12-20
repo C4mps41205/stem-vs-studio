@@ -82,12 +82,21 @@ export async function getProjectJobs(userId: string, projectId: string) {
 async function createProjectJob(params: {
   userId: string;
   projectId: string;
-  type: "separate" | "analyze_tempo";
+  type: "separate" | "analyze_tempo" | "render_export";
+  timelineVersionId?: string | null;
   idempotencyKey: string;
   inputJson: Record<string, unknown>;
   payload: (jobId: string) => AudioJobPayload;
 }) {
-  const { userId, projectId, type, idempotencyKey, inputJson, payload } = params;
+  const {
+    userId,
+    projectId,
+    type,
+    timelineVersionId = null,
+    idempotencyKey,
+    inputJson,
+    payload,
+  } = params;
   await getProject(userId, projectId);
 
   const active = await pool.query<{ id: string }>(
@@ -124,9 +133,17 @@ async function createProjectJob(params: {
     jobId = randomUUID();
     try {
       await pool.query(
-        `INSERT INTO jobs (id,user_id,project_id,type,status,idempotency_key,input_json)
-         VALUES ($1,$2,$3,$4,'queued',$5,$6::jsonb)`,
-        [jobId, userId, projectId, type, idempotencyKey, JSON.stringify(inputJson)]
+        `INSERT INTO jobs (id,user_id,project_id,timeline_version_id,type,status,idempotency_key,input_json)
+       VALUES ($1,$2,$3,$4,$5,'queued',$6,$7::jsonb)`,
+        [
+          jobId,
+          userId,
+          projectId,
+          timelineVersionId,
+          type,
+          idempotencyKey,
+          JSON.stringify(inputJson),
+        ]
       );
     } catch (err) {
       if ((err as { code?: string }).code === "23505") {
@@ -178,5 +195,43 @@ export async function createTempoAnalysisJob(userId: string, projectId: string) 
     idempotencyKey: `analyze:${projectId}:${sourceObjectKey}`,
     inputJson: { sourceObjectKey },
     payload: (jobId) => ({ jobId, projectId, userId, sourceObjectKey }),
+  });
+}
+
+export async function createRenderExportJob(userId: string, projectId: string) {
+  await getProject(userId, projectId);
+  const timeline = await pool.query<{ id: string }>(
+    `SELECT tv.id
+     FROM projects p
+     JOIN timeline_versions tv ON tv.id = p.current_timeline_version_id AND tv.project_id = p.id
+     WHERE p.id=$1 AND p.user_id=$2 AND p.deleted_at IS NULL
+     LIMIT 1`,
+    [projectId, userId]
+  );
+  const timelineVersionId = timeline.rows[0]?.id;
+  if (!timelineVersionId) {
+    fail(409, "timeline_not_found", "A timeline version is required before export.");
+  }
+
+  const stems = await pool.query<{ id: string }>(
+    `SELECT t.id
+     FROM tracks t
+     JOIN file_objects fo ON fo.id = t.source_file_id AND fo.owner_user_id = $2
+     WHERE t.project_id=$1 AND t.type='stem' AND fo.upload_status='uploaded' AND fo.deleted_at IS NULL
+     LIMIT 1`,
+    [projectId, userId]
+  );
+  if (!stems.rows[0]) {
+    fail(409, "stems_not_ready", "At least one separated stem is required before export.");
+  }
+
+  return createProjectJob({
+    userId,
+    projectId,
+    type: "render_export",
+    timelineVersionId,
+    idempotencyKey: `export:${projectId}:${timelineVersionId}`,
+    inputJson: { timelineVersionId },
+    payload: (jobId) => ({ jobId, projectId, userId, timelineVersionId }),
   });
 }

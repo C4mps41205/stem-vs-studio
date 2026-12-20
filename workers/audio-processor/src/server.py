@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from .errors import JobProcessingError
+from .export_render import parse_export_payload, process_export
 from .process_job import parse_payload, process
 from .tempo import parse_tempo_payload, process_tempo
 
@@ -74,7 +75,7 @@ class ProcessorHandler(BaseHTTPRequestHandler):
             return None
 
     def do_POST(self) -> None:
-        if self.path not in ("/v1/jobs/separate", "/v1/analyze/tempo"):
+        if self.path not in ("/v1/jobs/separate", "/v1/analyze/tempo", "/v1/render/export"):
             self._send_json(404, {"errorCode": "not_found", "errorMessage": "Endpoint not found"})
             return
         raw_payload = self._read_authorized_body()
@@ -82,6 +83,8 @@ class ProcessorHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/v1/analyze/tempo":
             self._handle_tempo(raw_payload)
+        elif self.path == "/v1/render/export":
+            self._handle_export(raw_payload)
         else:
             self._handle_separation(raw_payload)
 
@@ -142,6 +145,39 @@ class ProcessorHandler(BaseHTTPRequestHandler):
             return
 
         _log("tempo_analysis_succeeded", jobId=payload["jobId"], bpm=output.get("bpm"))
+        self._send_json(200, {"ok": True, "jobId": payload["jobId"], "output": output})
+
+    def _handle_export(self, raw_payload: str) -> None:
+        try:
+            payload = parse_export_payload(raw_payload)
+            _log(
+                "export_render_received",
+                jobId=payload["jobId"],
+                projectId=payload["projectId"],
+                timelineVersionId=payload["timelineVersionId"],
+            )
+            output = process_export(payload)
+        except JobProcessingError as exc:
+            status = 400 if exc.code == "invalid_payload" else 422
+            _log("export_render_rejected", errorCode=exc.code, errorMessage=exc.message[:1000])
+            self._send_json(status, {"errorCode": exc.code, "errorMessage": exc.message})
+            return
+        except Exception as exc:
+            _log(
+                "export_render_failed",
+                jobId=locals().get("payload", {}).get("jobId"),
+                errorCode="processor_failed",
+                errorMessage=str(exc)[:1000],
+            )
+            self._send_json(500, {"errorCode": "processor_failed", "errorMessage": str(exc)[:2000]})
+            return
+
+        _log(
+            "export_render_succeeded",
+            jobId=payload["jobId"],
+            objectKey=output["objectKey"],
+            sizeBytes=output["sizeBytes"],
+        )
         self._send_json(200, {"ok": True, "jobId": payload["jobId"], "output": output})
 
     def log_message(self, _format: str, *_args: Any) -> None:
