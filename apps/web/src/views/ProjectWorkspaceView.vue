@@ -612,6 +612,7 @@ function onTrackEnded(trackId: string) {
 }
 
 function seekToFraction(fraction: number) {
+  if (recordingLocked.value) return;
   const total = playback.duration.value;
   if (total <= 0) return;
   clearSelection();
@@ -681,10 +682,17 @@ function onRulerUp(event: PointerEvent) {
 }
 
 function seekBy(delta: number) {
+  if (recordingLocked.value) return;
   playback.seek(playback.currentTime.value + delta);
 }
 
+function onTransportSeek(time: number) {
+  if (recordingLocked.value) return;
+  playback.seek(time);
+}
+
 function toggleLoop() {
+  if (recordingLocked.value) return;
   if (!loopEnabled.value && loopEnd.value <= loopStart.value && playback.duration.value > 0) {
     loopStart.value = 0;
     loopEnd.value = playback.duration.value;
@@ -792,6 +800,8 @@ watch(
 );
 
 const recordingState = ref<RecordingState>({ phase: "idle" });
+// While the mic captures, moving the playhead would silently invalidate the take offset.
+const recordingLocked = computed(() => recordingState.value.phase === "recording");
 const inputDevices = ref<InputDevice[]>([]);
 const selectedDeviceId = ref("");
 const recordingNotice = ref("");
@@ -1201,7 +1211,7 @@ onBeforeUnmount(() => {
       @play="startPlayback"
       @reset-pitch="resetPitch"
       @rewind="seekBy(-5)"
-      @seek="playback.seek($event)"
+      @seek="onTransportSeek"
       @toggle-loop="toggleLoop"
     />
   </div>
