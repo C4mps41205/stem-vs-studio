@@ -122,6 +122,18 @@ Timeline and export:
 - `PUT /api/projects/:projectId/timeline/current` (selects an existing version)
 - `POST /api/projects/:projectId/export` (temporary `501 not_implemented` until the M1 export issue)
 
+Timeline payloads (versions are immutable: edits create a new version):
+- `POST .../timeline` body: `{ source?, bpmMode?, bpm?, beatOffsetMs?, timeSignatureNum?, timeSignatureDen?, tempoMap?, clickSettings?, markers?, guideCues? }`
+  - `source`: `manual|auto|hybrid` (default `manual`); `bpmMode`: `fixed|auto_map` (default `fixed`; `fixed` requires `bpm`, `auto_map` requires `tempoMap`).
+  - `bpm`: 40..240; `beatOffsetMs`: -60000..60000; time signature 1..16.
+  - `tempoMap`: `[{ positionMs, bpm, timeSignatureNum?, timeSignatureDen? }]` (max 1000).
+  - `clickSettings`: `{ timbre: click|beep|wood, subdivision: 1|2|4, accent: boolean, countInBars: 0..4 }`.
+  - `markers`: `[{ label, positionMs, bar?, beat?, color?, sortOrder? }]` (max 500).
+  - `guideCues`: `[{ trackId, cueAssetId, startMs, gainDb? }]` (max 500; the track must be a guide track of the project and the asset active).
+- `PUT .../timeline/current` body: `{ timelineVersionId }`.
+- `GET .../timeline` returns `{ id, projectId, versionNumber, source, bpmMode, bpm, beatOffsetMs, timeSignatureNum, timeSignatureDen, tempoMap, clickSettings, createdAt, markers[], guideCues[] }`.
+- `GET .../timeline/versions?limit=` returns version summaries (no markers/cues), newest first.
+
 Lyrics:
 - `GET /api/projects/:projectId/lyrics`
 - `PUT /api/projects/:projectId/lyrics`

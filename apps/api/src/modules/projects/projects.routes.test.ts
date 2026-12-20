@@ -244,6 +244,20 @@ describe("timeline routes", () => {
     expect(mocks.setCurrentTimelineVersion).toHaveBeenCalledWith(userId, projectId, version.id);
   });
 
+  it("maps timeline_not_found to 404 when switching to an unknown version", async () => {
+    mocks.setCurrentTimelineVersion.mockRejectedValue(
+      new HttpError(404, "timeline_not_found", "Timeline version not found.")
+    );
+
+    const res = await request(app)
+      .put(`/api/projects/${projectId}/timeline/current`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ timelineVersionId: version.id });
+
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe("timeline_not_found");
+  });
+
   it("returns 501 for POST /api/projects/:projectId/export until M1 export lands", async () => {
     mocks.exportProject.mockRejectedValue(
       new HttpError(501, "not_implemented", "Project export is not implemented yet.")

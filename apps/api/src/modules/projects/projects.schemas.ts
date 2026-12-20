@@ -31,6 +31,7 @@ export const playbackPreferencesSchema = z.object({
 export const MAX_TIMELINE_MARKERS = 500;
 export const MAX_GUIDE_CUES = 500;
 export const MAX_TEMPO_MAP_ENTRIES = 1000;
+const INT32_MAX = 2_147_483_647;
 
 export const clickSettingsSchema = z.object({
   timbre: z.enum(["click", "beep", "wood"]).default("click"),
@@ -40,7 +41,7 @@ export const clickSettingsSchema = z.object({
 });
 
 export const tempoMapEntrySchema = z.object({
-  positionMs: z.number().int().nonnegative(),
+  positionMs: z.number().int().nonnegative().max(INT32_MAX),
   bpm: z.number().min(40).max(240),
   timeSignatureNum: z.number().int().min(1).max(16).optional(),
   timeSignatureDen: z.number().int().min(1).max(16).optional(),
@@ -48,17 +49,17 @@ export const tempoMapEntrySchema = z.object({
 
 export const timelineMarkerInputSchema = z.object({
   label: z.string().trim().min(1).max(120),
-  positionMs: z.number().int().nonnegative(),
-  bar: z.number().int().positive().nullable().optional(),
-  beat: z.number().int().min(0).nullable().optional(),
+  positionMs: z.number().int().nonnegative().max(INT32_MAX),
+  bar: z.number().int().positive().max(INT32_MAX).nullable().optional(),
+  beat: z.number().int().min(0).max(INT32_MAX).nullable().optional(),
   color: z.string().trim().max(32).nullable().optional(),
-  sortOrder: z.number().int().min(0).optional(),
+  sortOrder: z.number().int().min(0).max(INT32_MAX).optional(),
 });
 
 export const guideCueInputSchema = z.object({
   trackId: z.uuid(),
   cueAssetId: z.uuid(),
-  startMs: z.number().int().nonnegative(),
+  startMs: z.number().int().nonnegative().max(INT32_MAX),
   gainDb: z.number().min(-60).max(12).optional(),
 });
 

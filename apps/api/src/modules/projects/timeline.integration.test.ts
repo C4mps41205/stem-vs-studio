@@ -58,6 +58,18 @@ suite("timeline persistence against disposable Postgres", () => {
     await disposable?.drop();
   }, 60_000);
 
+  it("returns timeline_not_found for a project without versions", async () => {
+    const empty = await pool.query<{ id: string }>(
+      `INSERT INTO projects (user_id, name) VALUES ($1,'Empty') RETURNING id`,
+      [userId]
+    );
+
+    await expect(service.getTimelineVersion(userId, empty.rows[0]!.id)).rejects.toMatchObject({
+      status: 404,
+      code: "timeline_not_found",
+    });
+  });
+
   it("creates immutable versions and keeps history after switching current", async () => {
     const first = await service.createTimelineVersion(userId, projectId, versionInput());
     expect(first).toMatchObject({ versionNumber: 1, bpm: 100, source: "manual" });
@@ -175,5 +187,27 @@ suite("timeline persistence against disposable Postgres", () => {
       [projectId]
     );
     expect(after.rows[0]!.count).toBe(before.rows[0]!.count);
+  });
+
+  it("rejects guide cues on a non-guide track", async () => {
+    const stemTrack = await pool.query<{ id: string }>(
+      `INSERT INTO tracks (project_id, type, name) VALUES ($1,'stem','Vocals') RETURNING id`,
+      [projectId]
+    );
+    const asset = await pool.query<{ id: string }>(
+      `SELECT id FROM cue_assets WHERE slug='verse-en' LIMIT 1`
+    );
+
+    await expect(
+      service.createTimelineVersion(
+        userId,
+        projectId,
+        versionInput({
+          guideCues: [
+            { trackId: stemTrack.rows[0]!.id, cueAssetId: asset.rows[0]!.id, startMs: 0 },
+          ],
+        })
+      )
+    ).rejects.toMatchObject({ status: 400, code: "invalid_guide_cue" });
   });
 });
