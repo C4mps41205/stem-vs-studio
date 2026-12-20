@@ -3,7 +3,7 @@
 SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Moises Studio.
 
 ## Status
-- Phase: Auth, project upload, separation jobs, playback workspace, lyrics persistence and recorded tracks implemented; M0 (cleanup and foundation) in progress for the Virtual Sound core.
+- Phase: Auth, project upload, separation jobs, playback workspace, lyrics persistence, recorded tracks, timeline editor, click synthesis, and export ZIP implemented; M1 (Virtual Sound core) complete.
 - Tracking: GitHub Issues (see repo issues).
 
 ## Product Goal (MVP)
@@ -120,7 +120,9 @@ Timeline and export:
 - `GET /api/projects/:projectId/timeline/versions?limit=` (version history)
 - `POST /api/projects/:projectId/timeline` (creates an immutable version and makes it current)
 - `PUT /api/projects/:projectId/timeline/current` (selects an existing version)
-- `POST /api/projects/:projectId/export` (temporary `501 not_implemented` until the M1 export issue)
+- `POST /api/projects/:projectId/export` (creates a `render_export` job, returns the job)
+- `GET /api/projects/:projectId/exports/latest` (latest export summary, null when none)
+- `GET /exports/:exportId/url` (short-lived signed download URL, `410` when expired)
 
 Timeline payloads (versions are immutable: edits create a new version):
 - `POST .../timeline` body: `{ source?, bpmMode?, bpm?, beatOffsetMs?, timeSignatureNum?, timeSignatureDen?, tempoMap?, clickSettings?, markers?, guideCues? }`

@@ -26,7 +26,7 @@
 
 ## Jobs / Exports
 - **jobs**: `id`, `user_id` (FK), `project_id` (FK), `timeline_version_id` (nullable FK), `type` (`separate|analyze_tempo|render_export`), `status` (`queued|running|succeeded|failed|canceled`), `idempotency_key` (unique per user and type), `input_json`, `output_json`, `error_code`, `error_message`, `attempts`, `started_at`, `finished_at`, timestamps.
-- **exports**: `id`, `project_id` (FK), `timeline_version_id` (FK), `job_id` (FK), `file_object_id` (FK), `format` (`wav48_24_zip`), `expires_at`, `created_at`.
+- **exports**: `id`, `project_id` (FK), `timeline_version_id` (FK), `job_id` (FK), `file_object_id` (FK), `format` (`wav48_24_zip`), `expires_at`, `created_at`. Exports expire 7 days after creation; signed download URLs are short-lived and return `410` after expiration.
 
 ## Key Constraints
 - `users.email` unique (citext).
