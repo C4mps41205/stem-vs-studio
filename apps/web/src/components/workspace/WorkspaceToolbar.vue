@@ -120,16 +120,16 @@ function updateClick<K extends keyof ClickSettings>(key: K, value: ClickSettings
               type="button"
               @click="gridUnitModel = 'beats'"
             >
-              <span class="w-3 text-accent">{{ gridUnit === "beats" ? "✓" : "" }}</span
-              >Beats and measures
+              <span class="w-3 text-accent">{{ gridUnit === "beats" ? "✓" : "" }}</span>Beats and
+              measures
             </button>
             <button
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-muted hover:bg-panel-raised hover:text-primary"
               type="button"
               @click="gridUnitModel = 'seconds'"
             >
-              <span class="w-3 text-accent">{{ gridUnit === "seconds" ? "✓" : "" }}</span
-              >Minutes and seconds
+              <span class="w-3 text-accent">{{ gridUnit === "seconds" ? "✓" : "" }}</span>Minutes
+              and seconds
             </button>
             <label class="mt-1 flex items-center gap-2 border-t border-line px-2 py-1.5 text-muted"
               ><input v-model="snapModel" class="accent-accent" type="checkbox" />Snap to
