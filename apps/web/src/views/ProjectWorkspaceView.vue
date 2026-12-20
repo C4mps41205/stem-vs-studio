@@ -9,7 +9,15 @@ import BaseButton from "../components/ui/BaseButton.vue";
 import SkeletonBlock from "../components/ui/SkeletonBlock.vue";
 import { errorMessage } from "../services/api";
 import { formatKeyLabel } from "../services/key-detection";
-import { getProjectDetails, type ProjectDetails } from "../services/projects";
+import {
+  createExportJob,
+  getExportDownloadUrl,
+  getLatestExport,
+  getProjectDetails,
+  type ExportDownloadUrl,
+  type ExportSummary,
+  type ProjectDetails,
+} from "../services/projects";
 import {
   getSeparationJob,
   listProjectSeparationJobs,
@@ -88,6 +96,73 @@ const {
   disposeTimeline,
 } = useTimelineGrid({ duration: playback.duration, bpm, timeSignature });
 snapTimeRef.fn = snapTime;
+
+const exportJob = ref<{ id: string; status: string } | null>(null);
+const exportSummary = ref<ExportSummary | null>(null);
+const exportUrl = ref<ExportDownloadUrl | null>(null);
+const exportLoading = ref(false);
+const exportError = ref("");
+const exportNotice = ref("");
+let exportPollTimer: number | null = null;
+
+async function createExport() {
+  const projectId = route.params.projectId;
+  if (typeof projectId !== "string" || !projectId) return;
+  exportLoading.value = true;
+  exportError.value = "";
+  exportNotice.value = "";
+  try {
+    const job = await createExportJob(projectId);
+    exportJob.value = { id: job.id, status: job.status };
+    exportNotice.value = "Export job created. Rendering…";
+    await pollLatestExport();
+  } catch (caught) {
+    exportError.value = errorMessage(caught, "Unable to start export.");
+    exportLoading.value = false;
+  }
+}
+
+async function pollLatestExport() {
+  const projectId = route.params.projectId;
+  if (typeof projectId !== "string" || !projectId) return;
+  try {
+    const summary = await getLatestExport(projectId);
+    exportSummary.value = summary;
+    if (summary && !summary.expired && summary.fileObjectId) {
+      try {
+        const url = await getExportDownloadUrl(summary.id);
+        exportUrl.value = url;
+        exportNotice.value = "Export ready. Click to download.";
+      } catch {
+        // URL not ready yet, will retry on next poll
+      }
+    }
+    exportLoading.value = false;
+  } catch (caught) {
+    exportError.value = errorMessage(caught, "Unable to check export status.");
+    exportLoading.value = false;
+  }
+}
+
+function startExportPoll() {
+  if (exportPollTimer) clearInterval(exportPollTimer);
+  exportPollTimer = window.setInterval(() => {
+    void pollLatestExport();
+  }, 3000);
+}
+
+function stopExportPoll() {
+  if (exportPollTimer) {
+    clearInterval(exportPollTimer);
+    exportPollTimer = null;
+  }
+}
+
+function downloadExport() {
+  if (exportUrl.value?.url) {
+    window.location.href = exportUrl.value.url;
+  }
+}
 
 const {
   downloadingTrackId,
@@ -318,6 +393,7 @@ async function loadProject() {
     await nextTick();
     observeTimelineViewport();
     loadState.value = "ready";
+    void startExportPoll();
     void timeline.load(signal);
     void loadTracksWithConcurrency(workspaceTracks.value, signal, version);
   } catch (caught) {
@@ -399,6 +475,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  stopExportPoll();
   disposeRecording();
   requestVersion += 1;
   requestController?.abort();
@@ -560,5 +637,43 @@ onBeforeUnmount(() => {
       @seek="onTransportSeek"
       @toggle-loop="toggleLoop"
     />
+
+    <section v-if="project" class="m-3 rounded-2xl border border-line bg-panel p-4 sm:p-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-muted"> Export </span>
+          <BaseButton
+            v-if="!exportJob && !exportLoading"
+            :disabled="!workspaceTracks.some((track) => track.kind === 'stem')"
+            variant="primary"
+            type="button"
+            @click="createExport"
+          >
+            Export ZIP
+          </BaseButton>
+          <span v-else-if="exportLoading" class="flex items-center gap-2 text-xs text-muted">
+            <SkeletonBlock class="size-4 rounded-full" />
+            <span>Rendering export…</span>
+          </span>
+          <span v-else-if="exportJob" class="text-xs text-muted">
+            Export job {{ exportJob.id.slice(0, 8) }}…
+          </span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span v-if="exportError" class="text-xs text-rose-200" role="alert">
+            {{ exportError }}
+          </span>
+          <span v-else-if="exportNotice" class="text-xs text-emerald-100">
+            {{ exportNotice }}
+          </span>
+          <BaseButton v-if="exportUrl" variant="secondary" type="button" @click="downloadExport">
+            Download ZIP
+          </BaseButton>
+          <span v-if="exportSummary?.expired" class="text-xs text-rose-200">
+            Export expired. Create a new export.
+          </span>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
