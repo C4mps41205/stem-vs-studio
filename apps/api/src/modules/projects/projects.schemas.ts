@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SEPARATION_MODEL_IDS } from "../../lib/separation-models.js";
 
 export const allowedAudioExtensions = [".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg"] as const;
 
@@ -21,7 +22,8 @@ export const createProjectSchema = z.object({
   fileId: z.uuid(),
 });
 
-export const separationModelSchema = z.enum(["2stems", "4stems", "5stems"]);
+export const separationModelSchema = z.enum(SEPARATION_MODEL_IDS);
+export type SeparationModel = z.infer<typeof separationModelSchema>;
 
 export const playbackPreferencesSchema = z.object({
   originalKey: z.string().trim().max(8).nullable().optional(),

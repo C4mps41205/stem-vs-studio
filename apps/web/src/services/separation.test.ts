@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
 import { authenticatedRequest } from "./auth";
+import { modelsForEngine, SEPARATION_MODEL_IDS, SEPARATION_MODELS } from "./separation-models";
 import {
   completeAudioUpload,
   createSeparationJob,
@@ -192,6 +193,85 @@ describe("audio separation flow", () => {
       "/api/projects/project-1/separation-jobs",
     ]);
     expect(request.mock.calls[0]?.[1]?.body).toEqual({ model: "4stems" });
+  });
+
+  it("registers a UI option for every supported separation model", () => {
+    expect(SEPARATION_MODELS.map((model) => model.value)).toEqual([...SEPARATION_MODEL_IDS]);
+    for (const model of SEPARATION_MODELS) {
+      expect(model.stems.length).toBeGreaterThan(0);
+      expect(new Set(model.stems).size).toBe(model.stems.length);
+      expect(model.shortLabel.trim().length).toBeGreaterThan(0);
+      expect(model.icon).toMatch(/^fa-(solid|regular|brands) fa-[a-z0-9-]+$/);
+    }
+    expect(SEPARATION_MODELS.some((model) => model.badge)).toBe(true);
+    expect(SEPARATION_MODELS.filter((model) => model.badge).map((model) => model.value)).toEqual(
+      expect.arrayContaining([
+        "htdemucs",
+        "htdemucs_ft",
+        "htdemucs_6s",
+        "mdx_extra",
+        "mdx_q",
+        "mdx_extra_q",
+      ])
+    );
+  });
+
+  it("groups the curated audio-separator models under their engine", () => {
+    expect(modelsForEngine("audio-separator").map((model) => model.value)).toEqual([
+      "as_mdxnet_voc_ft",
+      "as_mdxnet_inst_hq_3",
+      "as_kim_vocal_1",
+      "as_vr_vocal_4",
+    ]);
+  });
+
+  it("submits and parses a Demucs separation job", async () => {
+    queueApiResponses(jobResponse("queued", null, "htdemucs_6s"));
+
+    await expect(createSeparationJob("project-1", "htdemucs_6s")).resolves.toMatchObject({
+      model: "htdemucs_6s",
+      status: "queued",
+    });
+    expect(request).toHaveBeenCalledWith(
+      "/api/projects/project-1/separation-jobs",
+      expect.objectContaining({ body: { model: "htdemucs_6s" } })
+    );
+  });
+
+  it("parses all six stem kinds from a completed six-stem Demucs job", async () => {
+    const response = jobResponse("succeeded", null, "htdemucs_6s");
+    const stemKinds = ["vocals", "drums", "bass", "guitar", "piano", "other"] as const;
+    response.output = {
+      stems: stemKinds.map((stemKind) => ({
+        fileObjectId: `${stemKind}-file`,
+        stemKind,
+        name: stemKind,
+        sizeBytes: 1200,
+      })),
+    };
+    queueApiResponses({ items: [response] });
+
+    await expect(listProjectSeparationJobs("project-1")).resolves.toMatchObject([
+      { model: "htdemucs_6s", stems: stemKinds.map((stemKind) => ({ stemKind })) },
+    ]);
+  });
+
+  it("parses four stem kinds from a four-stem Demucs job", async () => {
+    const response = jobResponse("succeeded", null, "mdx_extra");
+    const stemKinds = ["vocals", "drums", "bass", "other"] as const;
+    response.output = {
+      stems: stemKinds.map((stemKind) => ({
+        fileObjectId: `${stemKind}-file`,
+        stemKind,
+        name: stemKind,
+        sizeBytes: 1200,
+      })),
+    };
+    queueApiResponses({ items: [response] });
+
+    await expect(listProjectSeparationJobs("project-1")).resolves.toMatchObject([
+      { model: "mdx_extra", stems: stemKinds.map((stemKind) => ({ stemKind })) },
+    ]);
   });
 
   it("finds an existing job after an ambiguous submit response", async () => {

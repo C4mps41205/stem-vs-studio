@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { pool } from "../../db/pool.js";
 import { fail, HttpError } from "../../lib/http.js";
 import { enqueueAudioJob, type AudioJobPayload } from "../../lib/queue.js";
+import type { SeparationModel } from "../../lib/separation-models.js";
 import { getProject, getSourceObjectKey } from "../projects/projects.service.js";
 
 type JobRow = {
@@ -22,8 +23,6 @@ type JobRow = {
   created_at: Date;
   updated_at: Date;
 };
-
-type SeparationModel = "2stems" | "4stems" | "5stems";
 
 function mapJob(row: JobRow) {
   return {

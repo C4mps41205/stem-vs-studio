@@ -1,5 +1,6 @@
 import type { ProjectDetails } from "./projects";
-import type { SeparationJob, SeparationModel, StemKind } from "./separation";
+import type { SeparationJob, StemKind } from "./separation";
+import { getSeparationModel, STEM_LABELS } from "./separation-models";
 import type { WaveformPeaks } from "./audio-media";
 
 export type WorkspaceTrack = {
@@ -19,20 +20,6 @@ export type WorkspaceTrack = {
   waveformState: "loading" | "ready" | "unavailable" | "error";
   waveformError: string | null;
   downloadError: string | null;
-};
-
-const stemOrder: Record<SeparationModel, StemKind[]> = {
-  "2stems": ["vocals", "other"],
-  "4stems": ["vocals", "drums", "bass", "other"],
-  "5stems": ["vocals", "drums", "bass", "piano", "other"],
-};
-
-const stemLabels: Record<StemKind, string> = {
-  vocals: "Vocals",
-  drums: "Drums",
-  bass: "Bass",
-  piano: "Piano",
-  other: "Other",
 };
 
 function createTrack(
@@ -92,9 +79,11 @@ export function createWorkspaceTracks(
 
   if (job?.status !== "succeeded" || !job.model) return tracks;
 
+  const orderedKinds =
+    getSeparationModel(job.model)?.stems ?? job.stems.map((stem) => stem.stemKind);
   const availableKinds = new Set<StemKind>();
   const stems = new Map(job.stems.map((stem) => [stem.stemKind, stem]));
-  for (const stemKind of stemOrder[job.model]) {
+  for (const stemKind of orderedKinds) {
     const stem = stems.get(stemKind);
     if (!stem || availableKinds.has(stemKind)) continue;
     availableKinds.add(stemKind);
@@ -102,7 +91,7 @@ export function createWorkspaceTracks(
       createTrack({
         id: `stem-${stem.fileObjectId}`,
         fileId: stem.fileObjectId,
-        name: stemLabels[stemKind],
+        name: STEM_LABELS[stemKind],
         kind: "stem",
         stemKind,
       })
