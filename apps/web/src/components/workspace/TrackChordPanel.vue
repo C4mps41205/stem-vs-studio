@@ -2,7 +2,10 @@
 import { computed, nextTick, ref, watch } from "vue";
 import BaseButton from "../ui/BaseButton.vue";
 import SkeletonBlock from "../ui/SkeletonBlock.vue";
+import GuitarChordDiagram from "./GuitarChordDiagram.vue";
+import PianoChordDiagram from "./PianoChordDiagram.vue";
 import { chordPrecisionWarning } from "../../services/chord-eligibility";
+import { buildGuitarChordShape, chordTonePitchClasses } from "../../services/chord-shapes";
 import type { TrackChordState } from "../../composables/useTrackChords";
 import type { WorkspaceTrack } from "../../services/workspace";
 
@@ -36,6 +39,26 @@ const activeIndex = computed(() => {
 
 const activeChord = computed(() =>
   activeIndex.value >= 0 ? props.state.segments[activeIndex.value] : null
+);
+const guitarShape = computed(() =>
+  activeChord.value ? buildGuitarChordShape(activeChord.value.label) : null
+);
+const pianoPitchClasses = computed(() =>
+  activeChord.value ? chordTonePitchClasses(activeChord.value.label) : []
+);
+const showGuitar = computed(
+  () =>
+    props.track.stemKind === "guitar" ||
+    props.track.kind === "source" ||
+    props.track.kind === "recorded" ||
+    props.track.stemKind === "other"
+);
+const showPiano = computed(
+  () =>
+    props.track.stemKind === "piano" ||
+    props.track.kind === "source" ||
+    props.track.kind === "recorded" ||
+    props.track.stemKind === "other"
 );
 
 function formatTime(milliseconds: number): string {
@@ -120,6 +143,15 @@ watch(activeIndex, async (index) => {
           Close
         </BaseButton>
       </div>
+    </div>
+
+    <div v-if="activeChord" class="mt-3 flex flex-wrap gap-3">
+      <GuitarChordDiagram v-if="showGuitar && guitarShape" :shape="guitarShape" />
+      <PianoChordDiagram
+        v-if="showPiano"
+        :label="activeChord.label"
+        :pitch-classes="pianoPitchClasses"
+      />
     </div>
 
     <div

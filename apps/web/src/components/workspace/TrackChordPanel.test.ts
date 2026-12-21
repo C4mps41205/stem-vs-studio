@@ -69,6 +69,35 @@ describe("track chord panel", () => {
     expect(empty.get('[role="status"]').text()).toContain("No chords detected");
   });
 
+  it("shows the guitar diagram only for a guitar track", () => {
+    const wrapper = mountPanel(readyState, 0.2);
+    expect(wrapper.find('svg[aria-label="C guitar chord"]').exists()).toBe(true);
+    expect(wrapper.find('svg[aria-label="C piano chord"]').exists()).toBe(false);
+  });
+
+  it("shows the piano diagram only for a piano track", () => {
+    const wrapper = mountPanel(readyState, 0.2, {
+      ...track,
+      id: "stem-piano",
+      name: "Piano",
+      stemKind: "piano",
+    });
+    expect(wrapper.find('svg[aria-label="C piano chord"]').exists()).toBe(true);
+    expect(wrapper.find('svg[aria-label="C guitar chord"]').exists()).toBe(false);
+  });
+
+  it("shows both diagrams for a mixed source track", () => {
+    const wrapper = mountPanel(readyState, 0.2, {
+      ...track,
+      id: "source-1",
+      name: "Original mix",
+      kind: "source",
+      stemKind: null,
+    });
+    expect(wrapper.find('svg[aria-label="C guitar chord"]').exists()).toBe(true);
+    expect(wrapper.find('svg[aria-label="C piano chord"]').exists()).toBe(true);
+  });
+
   it("warns about mixed-instrument tracks", () => {
     const wrapper = mountPanel(readyState, 0.2, {
       ...track,
