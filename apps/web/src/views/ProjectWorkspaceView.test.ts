@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   pitchShift: {
     attach: vi.fn(),
     setSemitones: vi.fn(() => Promise.resolve()),
+    setPan: vi.fn(),
     resume: vi.fn(() => Promise.resolve()),
     suspend: vi.fn(() => Promise.resolve()),
     dispose: vi.fn(),

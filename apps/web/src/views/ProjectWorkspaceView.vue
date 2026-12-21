@@ -419,6 +419,12 @@ function controlsFor(trackId: string) {
 function setAudioElement(trackId: string, element: HTMLAudioElement | null) {
   playback.setAudioElement(trackId, element);
   pitchShift.attach(trackId, element);
+  pitchShift.setPan(trackId, controlsFor(trackId).pan);
+}
+
+function setTrackPan(trackId: string, value: number) {
+  playback.setPan(trackId, value);
+  pitchShift.setPan(trackId, value);
 }
 
 function handleTrackMediaReady(track: WorkspaceTrack) {
@@ -573,7 +579,7 @@ onBeforeUnmount(() => {
         @media-ready="handleTrackMediaReady"
         @metadata="(track, duration) => playback.setDuration(track.id, duration)"
         @mute="(track) => playback.toggleMute(track.id)"
-        @pan="(track, value) => playback.setPan(track.id, value)"
+        @pan="(track, value) => setTrackPan(track.id, value)"
         @rename="renameRecordedTrack"
         @retry="retryTrack"
         @ruler-down="onRulerDown"

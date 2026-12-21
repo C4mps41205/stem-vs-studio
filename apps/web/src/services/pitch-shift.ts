@@ -18,6 +18,12 @@ export type PitchSourceConnection = {
   disconnect: () => void;
 };
 
+export type PitchPannerNode = {
+  pan: { value: number };
+  connect: (destination: AudioNode) => AudioNode;
+  disconnect: () => void;
+};
+
 export type PitchWorkletMetrics = {
   /** Frames available in the processor's output buffer at the last render block. */
   framesBuffered: number;
@@ -35,6 +41,8 @@ export type PitchShiftContext = {
   readonly state: AudioContextState;
   readonly sampleRate?: number;
   createMediaElementSource: (element: HTMLAudioElement) => PitchSourceConnection;
+  /** Optional so existing fakes and browsers without StereoPanner keep working. */
+  createStereoPanner?: () => PitchPannerNode;
   resume: () => Promise<void>;
   suspend: () => Promise<void>;
   close?: () => Promise<void>;
@@ -123,6 +131,8 @@ export function createPitchShift(dependencies: PitchShiftDependencies = {}) {
   let suspendPending: Promise<void> | null = null;
   const sources = new Map<string, PitchSourceConnection>();
   const sourceByElement = new WeakMap<HTMLAudioElement, PitchSourceConnection>();
+  const panners = new Map<string, PitchPannerNode>();
+  const panValues = new Map<string, number>();
 
   function ensureContext(): PitchShiftContext | null {
     if (context) return context;
@@ -165,20 +175,22 @@ export function createPitchShift(dependencies: PitchShiftDependencies = {}) {
     return workletLoading;
   }
 
-  function connectSource(source: PitchSourceConnection, throughWorklet: boolean): void {
+  function connectTrack(trackId: string, throughWorklet: boolean): void {
     const current = context;
     if (!current) return;
-    source.disconnect();
+    const output = panners.get(trackId) ?? sources.get(trackId);
+    if (!output) return;
+    output.disconnect();
     if (throughWorklet && worklet) {
-      source.connect(worklet as unknown as AudioNode);
+      output.connect(worklet as unknown as AudioNode);
     } else {
-      source.connect(current.destination);
+      output.connect(current.destination);
     }
   }
 
   function connectAll(throughWorklet: boolean): void {
     routedThroughWorklet = throughWorklet;
-    for (const source of sources.values()) connectSource(source, throughWorklet);
+    for (const trackId of sources.keys()) connectTrack(trackId, throughWorklet);
   }
 
   async function applyRouting(): Promise<void> {
@@ -209,12 +221,12 @@ export function createPitchShift(dependencies: PitchShiftDependencies = {}) {
    * element can only ever have one source node.
    */
   function attach(trackId: string, element: HTMLAudioElement | null): void {
-    const existing = sources.get(trackId);
     if (!element) {
-      if (existing) {
-        existing.disconnect();
-        sources.delete(trackId);
-      }
+      panners.get(trackId)?.disconnect();
+      panners.delete(trackId);
+      sources.get(trackId)?.disconnect();
+      sources.delete(trackId);
+      panValues.delete(trackId);
       return;
     }
 
@@ -232,9 +244,25 @@ export function createPitchShift(dependencies: PitchShiftDependencies = {}) {
     }
 
     const previous = sources.get(trackId);
-    if (previous && previous !== source) previous.disconnect();
+    if (previous && previous !== source) {
+      previous.disconnect();
+      panners.get(trackId)?.disconnect();
+      panners.delete(trackId);
+    }
     sources.set(trackId, source);
-    connectSource(source, routedThroughWorklet);
+
+    const pan = panValues.get(trackId) ?? 0;
+    if (pan !== 0 && current.createStereoPanner) {
+      let panner = panners.get(trackId);
+      if (!panner) {
+        panner = current.createStereoPanner();
+        panners.set(trackId, panner);
+        source.disconnect();
+        source.connect(panner as unknown as AudioNode);
+      }
+      panner.pan.value = pan;
+    }
+    connectTrack(trackId, routedThroughWorklet);
   }
 
   /** Applies a pitch offset in semitones (clamped to -12..12, 0 = bypass). */
@@ -249,6 +277,41 @@ export function createPitchShift(dependencies: PitchShiftDependencies = {}) {
     semitones = next;
     if (worklet) worklet.pitchSemitones.value = next;
     await applyRouting();
+  }
+
+  /**
+   * Applies a stereo pan (-1 left, 0 center, 1 right) to one track. Center
+   * removes the panner so the default graph stays unchanged.
+   */
+  function setPan(trackId: string, value: number): void {
+    if (!Number.isFinite(value)) return;
+    const pan = Math.max(-1, Math.min(1, value));
+    panValues.set(trackId, pan);
+
+    const current = context;
+    const source = sources.get(trackId);
+    if (!current || !source) return;
+
+    const existing = panners.get(trackId);
+    if (pan === 0) {
+      if (!existing) return;
+      existing.disconnect();
+      panners.delete(trackId);
+      connectTrack(trackId, routedThroughWorklet);
+      return;
+    }
+
+    if (!current.createStereoPanner) return;
+    if (existing) {
+      existing.pan.value = pan;
+      return;
+    }
+    const panner = current.createStereoPanner();
+    panner.pan.value = pan;
+    panners.set(trackId, panner);
+    source.disconnect();
+    source.connect(panner as unknown as AudioNode);
+    connectTrack(trackId, routedThroughWorklet);
   }
 
   /** Resumes the shared context; call from a user gesture to satisfy autoplay policies. */
@@ -300,6 +363,9 @@ export function createPitchShift(dependencies: PitchShiftDependencies = {}) {
   function dispose(): void {
     generation += 1;
     workletLoading = null;
+    for (const panner of panners.values()) panner.disconnect();
+    panners.clear();
+    panValues.clear();
     for (const source of sources.values()) source.disconnect();
     sources.clear();
     worklet?.disconnect();
@@ -309,7 +375,7 @@ export function createPitchShift(dependencies: PitchShiftDependencies = {}) {
     context = null;
   }
 
-  return { attach, setSemitones, resume, suspend, latencySeconds, dispose };
+  return { attach, setSemitones, setPan, resume, suspend, latencySeconds, dispose };
 }
 
 export type PitchShiftController = ReturnType<typeof createPitchShift>;
