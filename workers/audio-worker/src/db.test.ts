@@ -5,12 +5,16 @@ import {
   markChordJobRunning,
   markChordJobSucceeded,
   markJobSucceeded,
+  markLyricsJobRunning,
+  markLyricsJobSucceeded,
   markTempoJobRunning,
   markTempoJobSucceeded,
 } from "./db.js";
 import type {
   ChordAnalysisOutput,
   ChordAnalysisPayload,
+  LyricsAnalysisOutput,
+  LyricsAnalysisPayload,
   ProcessorOutput,
   SeparationPayload,
   TempoAnalysisOutput,
@@ -323,4 +327,94 @@ test("rolls back when the chord job is no longer running", async () => {
   await assert.rejects(markChordJobSucceeded(pool, chordPayload, chordOutput));
   assert.ok(calls.some((call) => call.query === "ROLLBACK"));
   assert.ok(!calls.some((call) => call.query.includes("INSERT INTO chord_analyses")));
+});
+
+const lyricsPayload: LyricsAnalysisPayload = {
+  jobId: "00000000-0000-0000-0000-000000000021",
+  projectId: "00000000-0000-0000-0000-000000000022",
+  userId: "00000000-0000-0000-0000-000000000023",
+  sourceObjectKey: "users/user-id/uploads/source.wav",
+  vocalsObjectKey: "users/user-id/stems/vocals.wav",
+  sourceFileId: "00000000-0000-0000-0000-000000000024",
+};
+
+const lyricsOutput: LyricsAnalysisOutput = {
+  model: "faster-whisper-small",
+  language: "en",
+  segments: [
+    {
+      startMs: 0,
+      endMs: 1000,
+      text: "hello",
+      confidence: 0.8,
+      words: [{ startMs: 0, endMs: 500, text: "hello", probability: 0.9 }],
+    },
+  ],
+  text: "hello",
+  durationMs: 1000,
+  vocalsIsolated: false,
+};
+
+function createLyricsPool(options: { jobRunning?: boolean } = {}) {
+  const calls: Array<{ query: string; values?: unknown[] }> = [];
+  const client = {
+    async query(query: string, values?: unknown[]) {
+      calls.push({ query, values });
+      if (query.includes("JOIN projects") && query.includes("FOR UPDATE OF j,p")) {
+        return {
+          rows: [
+            {
+              status: "queued",
+              project_id: lyricsPayload.projectId,
+              user_id: lyricsPayload.userId,
+              type: "transcribe_lyrics",
+              source_object_key: lyricsPayload.sourceObjectKey,
+              upload_status: "uploaded",
+              source_file_id: lyricsPayload.sourceFileId,
+              vocals_object_key: lyricsPayload.vocalsObjectKey,
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (query.includes("FROM jobs j")) {
+        return {
+          rows: options.jobRunning === false ? [] : [{ id: lyricsPayload.jobId }],
+          rowCount: 1,
+        };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+    release() {},
+  } as unknown as PoolClient;
+  return { pool: { connect: async () => client } as unknown as Pool, calls };
+}
+
+test("marks a lyrics job running without touching project status", async () => {
+  const { pool, calls } = createLyricsPool();
+
+  assert.equal(await markLyricsJobRunning(pool, lyricsPayload), true);
+  assert.ok(calls.some((call) => call.query.includes("SET status='running'")));
+  assert.ok(!calls.some((call) => call.query.includes("UPDATE projects")));
+});
+
+test("persists lyrics and finalizes the job", async () => {
+  const { pool, calls } = createLyricsPool();
+
+  await markLyricsJobSucceeded(pool, lyricsPayload, lyricsOutput);
+
+  const insert = calls.find((call) => call.query.includes("INSERT INTO project_lyrics"));
+  assert.ok(insert);
+  assert.equal(insert.values?.[0], lyricsPayload.projectId);
+  assert.equal(insert.values?.[1], "hello");
+  assert.equal(insert.values?.[4], lyricsPayload.sourceFileId);
+  assert.ok(calls.some((call) => call.query === "COMMIT"));
+});
+
+test("rolls back when the lyrics job is no longer running", async () => {
+  const { pool, calls } = createLyricsPool({ jobRunning: false });
+
+  await assert.rejects(markLyricsJobSucceeded(pool, lyricsPayload, lyricsOutput));
+  assert.ok(calls.some((call) => call.query === "ROLLBACK"));
+  assert.ok(!calls.some((call) => call.query.includes("INSERT INTO project_lyrics")));
 });

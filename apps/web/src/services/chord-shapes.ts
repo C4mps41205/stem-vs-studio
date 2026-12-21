@@ -19,7 +19,48 @@ const NATURAL_PITCH_CLASSES: Record<string, number> = {
 export type ParsedChord = {
   root: number;
   quality: "major" | "minor";
+  intervals: number[];
+  bass: number | null;
+  suffix: string;
   label: string;
+};
+
+const QUALITY_INTERVALS: Record<string, number[]> = {
+  "": [0, 4, 7],
+  m: [0, 3, 7],
+  maj: [0, 4, 7],
+  min: [0, 3, 7],
+  maj7: [0, 4, 7, 11],
+  min7: [0, 3, 7, 10],
+  "7": [0, 4, 7, 10],
+  dim: [0, 3, 6],
+  aug: [0, 4, 8],
+  sus2: [0, 2, 7],
+  sus4: [0, 5, 7],
+  "6": [0, 4, 7, 9],
+  min6: [0, 3, 7, 9],
+  dim7: [0, 3, 6, 9],
+  hdim7: [0, 3, 6, 10],
+  "9": [0, 4, 7, 10, 14],
+  maj9: [0, 4, 7, 11, 14],
+  min9: [0, 3, 7, 10, 14],
+  "11": [0, 4, 7, 10, 14, 17],
+  "13": [0, 4, 7, 10, 14, 17, 21],
+};
+
+const DEGREE_PITCH_CLASSES: Record<string, number> = {
+  "1": 0,
+  b2: 1,
+  "2": 2,
+  b3: 3,
+  "3": 4,
+  "4": 5,
+  b5: 6,
+  "5": 7,
+  b6: 8,
+  "6": 9,
+  b7: 10,
+  "7": 11,
 };
 
 export type GuitarChordShape = {
@@ -30,16 +71,40 @@ export type GuitarChordShape = {
   barre: { fret: number; fromString: number; toString: number } | null;
 };
 
-export function parseChordLabel(label: string): ParsedChord | null {
-  const match = /^([A-G])(#|b)?(m)?$/.exec(label.trim());
+function noteNameToPitchClass(value: string): number | null {
+  const match = /^([A-G])(#|b)?$/.exec(value.trim());
   if (!match) return null;
   let root = NATURAL_PITCH_CLASSES[match[1]];
   if (match[2] === "#") root += 1;
   if (match[2] === "b") root -= 1;
+  return ((root % 12) + 12) % 12;
+}
+
+export function parseChordLabel(label: string): ParsedChord | null {
+  const trimmed = label.trim();
+  if (!trimmed || trimmed === "N" || trimmed === "N.C.") return null;
+  const [chordPart, bassPart] = trimmed.split("/");
+  const [rootText, qualityText] = chordPart.split(":");
+  const match = /^([A-G])(#|b)?/.exec(rootText);
+  if (!match) return null;
+  const root = noteNameToPitchClass(match[0]);
+  if (root === null) return null;
+
+  const suffix = qualityText ?? rootText.slice(match[0].length);
+  const intervals = QUALITY_INTERVALS[suffix] ?? (suffix.includes("min") ? [0, 3, 7] : [0, 4, 7]);
+  const bass = bassPart
+    ? DEGREE_PITCH_CLASSES[bassPart] !== undefined
+      ? (root + DEGREE_PITCH_CLASSES[bassPart]) % 12
+      : noteNameToPitchClass(bassPart)
+    : null;
+
   return {
-    root: ((root % 12) + 12) % 12,
-    quality: match[3] === "m" ? "minor" : "major",
-    label: label.trim(),
+    root,
+    quality: intervals.includes(3) ? "minor" : "major",
+    intervals,
+    bass,
+    suffix,
+    label: trimmed,
   };
 }
 
@@ -47,8 +112,7 @@ export function parseChordLabel(label: string): ParsedChord | null {
 export function chordTonePitchClasses(label: string): number[] {
   const parsed = parseChordLabel(label);
   if (!parsed) return [];
-  const third = parsed.quality === "minor" ? 3 : 4;
-  return [parsed.root, (parsed.root + third) % 12, (parsed.root + 7) % 12];
+  return [...new Set(parsed.intervals.map((interval) => (parsed.root + interval) % 12))];
 }
 
 type OpenShape = { frets: Array<number | null>; barre?: GuitarChordShape["barre"] };

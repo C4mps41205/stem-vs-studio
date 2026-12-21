@@ -36,9 +36,19 @@ export type ChordJobPayload = {
   trackName: string;
 };
 
+export type LyricsJobPayload = {
+  jobId: string;
+  projectId: string;
+  userId: string;
+  sourceObjectKey: string;
+  vocalsObjectKey: string | null;
+  sourceFileId: string;
+};
+
 export type AudioJobPayload =
-  SeparateJobPayload | TempoJobPayload | RenderExportPayload | ChordJobPayload;
-export type AudioJobName = "separate" | "analyze_tempo" | "render_export" | "analyze_chords";
+  SeparateJobPayload | TempoJobPayload | RenderExportPayload | ChordJobPayload | LyricsJobPayload;
+export type AudioJobName =
+  "separate" | "analyze_tempo" | "render_export" | "analyze_chords" | "transcribe_lyrics";
 
 export const audioQueue = new Queue<AudioJobPayload>(env.AUDIO_QUEUE_NAME, {
   connection: { url: env.REDIS_URL },
@@ -83,4 +93,8 @@ export async function enqueueRenderExport(payload: RenderExportPayload): Promise
 
 export async function enqueueChordAnalysis(payload: ChordJobPayload): Promise<string> {
   return enqueueAudioJob("analyze_chords", payload);
+}
+
+export async function enqueueLyricsTranscription(payload: LyricsJobPayload): Promise<string> {
+  return enqueueAudioJob("transcribe_lyrics", payload);
 }

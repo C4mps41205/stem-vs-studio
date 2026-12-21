@@ -1,6 +1,7 @@
 --extra-index-url https://download.pytorch.org/whl/cpu
 audio-separator[cpu]==0.24.0
 demucs==4.0.1
+faster-whisper==1.1.1
 diffq==0.2.4
 torch==2.0.1+cpu
 torchaudio==2.0.2+cpu

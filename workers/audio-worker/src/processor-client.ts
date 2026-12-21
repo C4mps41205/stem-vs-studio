@@ -242,6 +242,39 @@ export type ChordAnalysisOutput = {
   durationMs: number;
 };
 
+export type LyricsWord = {
+  startMs: number;
+  endMs: number;
+  text: string;
+  probability: number;
+};
+
+export type LyricsSegment = {
+  startMs: number;
+  endMs: number;
+  text: string;
+  confidence: number;
+  words: LyricsWord[];
+};
+
+export type LyricsAnalysisPayload = {
+  jobId: string;
+  projectId: string;
+  userId: string;
+  sourceObjectKey: string;
+  vocalsObjectKey: string | null;
+  sourceFileId: string;
+};
+
+export type LyricsAnalysisOutput = {
+  model: string;
+  language: string | null;
+  segments: LyricsSegment[];
+  text: string;
+  durationMs: number;
+  vocalsIsolated: boolean;
+};
+
 export type RenderExportPayload = {
   jobId: string;
   projectId: string;
@@ -444,6 +477,107 @@ function validateChordOutput(value: unknown, payload: ChordAnalysisPayload): Cho
   };
 }
 
+const MAX_LYRICS_SEGMENTS = 5000;
+const MAX_LYRICS_WORDS = 5000;
+
+function validateLyricsOutput(
+  value: unknown,
+  payload: LyricsAnalysisPayload
+): LyricsAnalysisOutput {
+  if (
+    !isRecord(value) ||
+    value.ok !== true ||
+    value.jobId !== payload.jobId ||
+    !isRecord(value.output)
+  ) {
+    throw new UnrecoverableError("Audio processor returned an invalid lyrics response");
+  }
+  const output = value.output;
+  if (
+    output.projectId !== payload.projectId ||
+    output.sourceObjectKey !== payload.sourceObjectKey ||
+    typeof output.model !== "string" ||
+    !(output.language === null || typeof output.language === "string") ||
+    typeof output.text !== "string" ||
+    typeof output.durationMs !== "number" ||
+    !Number.isInteger(output.durationMs) ||
+    output.durationMs < 0 ||
+    typeof output.vocalsIsolated !== "boolean" ||
+    !Array.isArray(output.segments) ||
+    output.segments.length > MAX_LYRICS_SEGMENTS
+  ) {
+    throw new UnrecoverableError("Audio processor returned invalid lyrics metadata");
+  }
+
+  let previousEnd = 0;
+  const segments: LyricsSegment[] = output.segments.map((segment: unknown) => {
+    if (
+      !isRecord(segment) ||
+      typeof segment.startMs !== "number" ||
+      !Number.isInteger(segment.startMs) ||
+      segment.startMs < previousEnd ||
+      typeof segment.endMs !== "number" ||
+      !Number.isInteger(segment.endMs) ||
+      segment.endMs < segment.startMs ||
+      typeof segment.text !== "string" ||
+      segment.text.length > 5000 ||
+      typeof segment.confidence !== "number" ||
+      !Number.isFinite(segment.confidence) ||
+      segment.confidence < 0 ||
+      segment.confidence > 1 ||
+      !Array.isArray(segment.words) ||
+      segment.words.length > MAX_LYRICS_WORDS
+    ) {
+      throw new UnrecoverableError("Audio processor returned invalid lyrics segment");
+    }
+    previousEnd = segment.endMs;
+    let previousWordEnd = segment.startMs;
+    const words: LyricsWord[] = segment.words.map((word: unknown) => {
+      if (
+        !isRecord(word) ||
+        typeof word.startMs !== "number" ||
+        !Number.isInteger(word.startMs) ||
+        word.startMs < previousWordEnd ||
+        typeof word.endMs !== "number" ||
+        !Number.isInteger(word.endMs) ||
+        word.endMs < word.startMs ||
+        typeof word.text !== "string" ||
+        word.text.length === 0 ||
+        word.text.length > 200 ||
+        typeof word.probability !== "number" ||
+        !Number.isFinite(word.probability) ||
+        word.probability < 0 ||
+        word.probability > 1
+      ) {
+        throw new UnrecoverableError("Audio processor returned invalid lyrics word");
+      }
+      previousWordEnd = word.endMs;
+      return {
+        startMs: word.startMs,
+        endMs: word.endMs,
+        text: word.text,
+        probability: word.probability,
+      };
+    });
+    return {
+      startMs: segment.startMs,
+      endMs: segment.endMs,
+      text: segment.text,
+      confidence: segment.confidence,
+      words,
+    };
+  });
+
+  return {
+    model: output.model,
+    language: output.language,
+    segments,
+    text: output.text,
+    durationMs: output.durationMs,
+    vocalsIsolated: output.vocalsIsolated,
+  };
+}
+
 async function postToProcessor(
   path: string,
   payload: unknown,
@@ -517,6 +651,14 @@ export async function requestChordAnalysis(
 ): Promise<ChordAnalysisOutput> {
   const body = await postToProcessor("/v1/analyze/chords", payload, options);
   return validateChordOutput(body, payload);
+}
+
+export async function requestLyricsAnalysis(
+  payload: LyricsAnalysisPayload,
+  options: { url: string; token: string; timeoutMs: number }
+): Promise<LyricsAnalysisOutput> {
+  const body = await postToProcessor("/v1/analyze/lyrics", payload, options);
+  return validateLyricsOutput(body, payload);
 }
 
 export async function requestRenderExport(

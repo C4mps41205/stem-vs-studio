@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
+import LyricsPanel from "../components/workspace/LyricsPanel.vue";
 import PlaybackTransport from "../components/workspace/PlaybackTransport.vue";
 import RecordControls from "../components/workspace/RecordControls.vue";
 import WorkspaceTimelinePanel from "../components/workspace/WorkspaceTimelinePanel.vue";
@@ -263,6 +264,11 @@ const trackChords = useTrackChords({
   },
 });
 const chordPanelTrackId = ref<string | null>(null);
+const lyricsPanelOpen = ref(true);
+const sourceChordSegments = computed(() => {
+  const sourceFileId = project.value?.sourceFileId;
+  return sourceFileId ? (trackChords.analyses.value[sourceFileId]?.chords ?? []) : [];
+});
 
 function openTrackChords(track: WorkspaceTrack) {
   const previousId = chordPanelTrackId.value;
@@ -686,54 +692,67 @@ onBeforeUnmount(() => {
     </section>
 
     <template v-else-if="project">
-      <WorkspaceTimelinePanel
-        :chord-panel-track-id="chordPanelTrackId"
-        :chord-state-for="trackChords.stateFor"
-        :controls-for="controlsFor"
-        :current-time="playback.currentTime.value"
-        :downloading-track-id="downloadingTrackId"
-        :duration-ms="Math.round(playback.duration.value * 1000)"
-        :global-selection="globalSelection"
-        :grid-marks="gridMarks"
-        :guide-cues="timeline.guideCues.value"
-        :markers="timeline.markers.value"
-        :selected-track-id="selectedTrackId"
-        :timeline-loading="timeline.loading.value"
-        :timeline-scroll="timelineScroll"
-        :timeline-width-px="timelineWidthPx"
-        :tracks="workspaceTracks"
-        :viewport-ref="setTimelineViewport"
-        @add-marker="(ms) => void timeline.addMarkerAt(ms)"
-        @audio-element="(track, element) => setAudioElement(track.id, element)"
-        @cue-move="(id, ms) => void timeline.moveGuideCue(id, ms)"
-        @close-chords="closeTrackChords"
-        @delete="deleteTrack"
-        @download="downloadTrack"
-        @ended="(track) => onTrackEnded(track.id)"
-        @marker-move="(id, ms) => void timeline.moveMarker(id, ms)"
-        @media-error="handleTrackFailure"
-        @media-ready="handleTrackMediaReady"
-        @metadata="(track, duration) => playback.setDuration(track.id, duration)"
-        @mute="(track) => playback.toggleMute(track.id)"
-        @pan="(track, value) => setTrackPan(track.id, value)"
-        @reanalyze-chords="reanalyzeTrackChords"
-        @rename="renameRecordedTrack"
-        @retry="retryTrackAudio"
-        @ruler-down="onRulerDown"
-        @ruler-move="onRulerMove"
-        @ruler-up="onRulerUp"
-        @scroll="updateTimelineScroll"
-        @scroll-timeline="scrollTimeline"
-        @seek="(track, fraction) => onTrackSeek(track.id, fraction)"
-        @select="(track) => (selectedTrackId = track.id)"
-        @select-commit="commitSelection"
-        @select-move="extendSelection"
-        @select-start="beginSelection"
-        @solo="(track) => playback.toggleSolo(track.id)"
-        @time-update="(track, time) => playback.updateFromTrack(track.id, time)"
-        @view-chords="openTrackChords"
-        @volume="(track, value) => playback.setVolume(track.id, value)"
-      />
+      <div class="flex min-h-0 items-stretch">
+        <div class="min-w-0 flex-1">
+          <WorkspaceTimelinePanel
+            :chord-panel-track-id="chordPanelTrackId"
+            :chord-state-for="trackChords.stateFor"
+            :controls-for="controlsFor"
+            :current-time="playback.currentTime.value"
+            :downloading-track-id="downloadingTrackId"
+            :duration-ms="Math.round(playback.duration.value * 1000)"
+            :global-selection="globalSelection"
+            :grid-marks="gridMarks"
+            :guide-cues="timeline.guideCues.value"
+            :markers="timeline.markers.value"
+            :selected-track-id="selectedTrackId"
+            :timeline-loading="timeline.loading.value"
+            :timeline-scroll="timelineScroll"
+            :timeline-width-px="timelineWidthPx"
+            :tracks="workspaceTracks"
+            :viewport-ref="setTimelineViewport"
+            @add-marker="(ms) => void timeline.addMarkerAt(ms)"
+            @audio-element="(track, element) => setAudioElement(track.id, element)"
+            @cue-move="(id, ms) => void timeline.moveGuideCue(id, ms)"
+            @close-chords="closeTrackChords"
+            @delete="deleteTrack"
+            @download="downloadTrack"
+            @ended="(track) => onTrackEnded(track.id)"
+            @marker-move="(id, ms) => void timeline.moveMarker(id, ms)"
+            @media-error="handleTrackFailure"
+            @media-ready="handleTrackMediaReady"
+            @metadata="(track, duration) => playback.setDuration(track.id, duration)"
+            @mute="(track) => playback.toggleMute(track.id)"
+            @pan="(track, value) => setTrackPan(track.id, value)"
+            @reanalyze-chords="reanalyzeTrackChords"
+            @rename="renameRecordedTrack"
+            @retry="retryTrackAudio"
+            @ruler-down="onRulerDown"
+            @ruler-move="onRulerMove"
+            @ruler-up="onRulerUp"
+            @scroll="updateTimelineScroll"
+            @scroll-timeline="scrollTimeline"
+            @seek="(track, fraction) => onTrackSeek(track.id, fraction)"
+            @select="(track) => (selectedTrackId = track.id)"
+            @select-commit="commitSelection"
+            @select-move="extendSelection"
+            @select-start="beginSelection"
+            @solo="(track) => playback.toggleSolo(track.id)"
+            @time-update="(track, time) => playback.updateFromTrack(track.id, time)"
+            @view-chords="openTrackChords"
+            @volume="(track, value) => playback.setVolume(track.id, value)"
+          />
+        </div>
+        <LyricsPanel
+          :chord-segments="sourceChordSegments"
+          :current-time="playback.currentTime.value"
+          :open="lyricsPanelOpen"
+          :project-id="project.id"
+          :source-file-id="project.sourceFileId"
+          @close="lyricsPanelOpen = false"
+          @open="lyricsPanelOpen = true"
+        />
+      </div>
     </template>
 
     <p v-if="recordingNotice" class="px-3 pt-2 text-xs text-rose-200 sm:px-5" role="alert">

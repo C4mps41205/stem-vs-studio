@@ -8,6 +8,8 @@ type LyricsRow = {
   language: string | null;
   source: string;
   segments_json: unknown;
+  source_file_id: string | null;
+  analysis_model: string | null;
 };
 
 export type LyricsDocument = {
@@ -15,6 +17,8 @@ export type LyricsDocument = {
   language: string | null;
   source: "manual" | "ai";
   segments: LyricsSegment[];
+  sourceFileId: string | null;
+  analysisModel: string | null;
 };
 
 const EMPTY_LYRICS: LyricsDocument = {
@@ -22,6 +26,8 @@ const EMPTY_LYRICS: LyricsDocument = {
   language: null,
   source: "manual",
   segments: [],
+  sourceFileId: null,
+  analysisModel: null,
 };
 
 function mapLyrics(row: LyricsRow | undefined): LyricsDocument {
@@ -31,6 +37,8 @@ function mapLyrics(row: LyricsRow | undefined): LyricsDocument {
     language: row.language,
     source: row.source === "ai" ? "ai" : "manual",
     segments: Array.isArray(row.segments_json) ? (row.segments_json as LyricsSegment[]) : [],
+    sourceFileId: row.source_file_id ?? null,
+    analysisModel: row.analysis_model ?? null,
   };
 }
 
@@ -42,7 +50,7 @@ async function requireOwnedProject(userId: string, projectId: string): Promise<v
 export async function getLyrics(userId: string, projectId: string): Promise<LyricsDocument> {
   await requireOwnedProject(userId, projectId);
   const result = await pool.query<LyricsRow>(
-    `SELECT content, language, source, segments_json
+    `SELECT content, language, source, segments_json, source_file_id, analysis_model
      FROM project_lyrics
      WHERE project_id=$1
      LIMIT 1`,
@@ -67,7 +75,7 @@ export async function upsertLyrics(
            source='manual',
            segments_json=EXCLUDED.segments_json,
            updated_at=NOW()
-     RETURNING content, language, source, segments_json`,
+     RETURNING content, language, source, segments_json, source_file_id, analysis_model`,
     [
       projectId,
       input.content,

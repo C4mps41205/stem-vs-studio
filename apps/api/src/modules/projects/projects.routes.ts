@@ -96,6 +96,19 @@ projectsRouter.get("/projects/:projectId/lyrics", async (req: AuthenticatedReque
   }
 });
 
+projectsRouter.post(
+  "/projects/:projectId/lyrics-analysis",
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      res
+        .status(201)
+        .json(await jobService.createLyricsAnalysisJob(req.user!.id, req.params.projectId));
+    } catch (err) {
+      handleRouteError(err, res);
+    }
+  }
+);
+
 projectsRouter.put("/projects/:projectId/lyrics", async (req: AuthenticatedRequest, res) => {
   try {
     const projectId = projectIdParamSchema.parse(req.params.projectId);

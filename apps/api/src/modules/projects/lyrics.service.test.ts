@@ -62,6 +62,8 @@ describe("project lyrics", () => {
       language: null,
       source: "manual",
       segments: [],
+      sourceFileId: null,
+      analysisModel: null,
     });
     expect(mocks.query).toHaveBeenLastCalledWith(expect.stringContaining("FROM project_lyrics"), [
       projectId,
@@ -79,6 +81,8 @@ describe("project lyrics", () => {
       language: "en",
       source: "ai",
       segments,
+      sourceFileId: null,
+      analysisModel: null,
     });
   });
 
@@ -92,6 +96,8 @@ describe("project lyrics", () => {
       language: null,
       source: "manual",
       segments: [],
+      sourceFileId: null,
+      analysisModel: null,
     });
 
     const [sql, params] = mocks.query.mock.calls[1];
@@ -113,6 +119,8 @@ describe("project lyrics", () => {
       language: "fr",
       source: "manual",
       segments,
+      sourceFileId: null,
+      analysisModel: null,
     });
 
     const [, params] = mocks.query.mock.calls[1];

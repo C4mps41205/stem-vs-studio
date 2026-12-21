@@ -77,6 +77,10 @@
       S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
       PROCESSOR_API_TOKEN: ${PROCESSOR_API_TOKEN:?Set PROCESSOR_API_TOKEN in the root .env file}
       PROCESSOR_TIMEOUT_SECONDS: ${PROCESSOR_TIMEOUT_SECONDS:-900}
+      WHISPER_MODEL_SIZE: ${WHISPER_MODEL_SIZE:-small}
+      WHISPER_MODEL_DIR: /models/whisper
+    volumes:
+      - whisper_models:/models/whisper
 
   audio-worker:
     build:
@@ -109,3 +113,4 @@ volumes:
   postgres_data:
   redis_data:
   minio_data:
+  whisper_models:

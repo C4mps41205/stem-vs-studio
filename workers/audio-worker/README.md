@@ -94,3 +94,4 @@ docker compose exec audio-worker node -e "fetch('http://audio-processor:8000/hea
 - Audio Separator is an experimental CPU-only engine using curated public UVR models. It produces vocals and instrumental (`other`) stems and downloads model weights on first use. The processor pins `audio-separator==0.24.0` to stay compatible with the existing PyTorch/TensorFlow stack.
 - Separation model metadata is centralized in `src/separation-models.ts`; keep it in sync with the API and audio processor registries when adding a model.
 - `analyze_chords` jobs call the processor's `/v1/analyze/chords` endpoint and persist results in `chord_analyses`, keyed by file object and model.
+- `transcribe_lyrics` jobs call `/v1/analyze/lyrics` (Spleeter vocal isolation when needed + faster-whisper) and persist timed segments in `project_lyrics`.

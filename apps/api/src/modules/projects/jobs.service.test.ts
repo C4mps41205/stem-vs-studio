@@ -17,6 +17,7 @@ vi.mock("./projects.service.js", () => ({
 
 import {
   createChordAnalysisJob,
+  createLyricsAnalysisJob,
   createSeparationJob,
   createTempoAnalysisJob,
   getJob,
@@ -325,5 +326,49 @@ describe("createChordAnalysisJob", () => {
       stemKind: "guitar",
       trackName: "Guitar",
     });
+  });
+});
+
+describe("createLyricsAnalysisJob", () => {
+  it("reuses an existing vocals stem and enqueues a transcribe_lyrics job", async () => {
+    mocks.query
+      .mockResolvedValueOnce({
+        rows: [{ source_file_id: "file-source", object_key: "users/u/source.wav" }],
+      })
+      .mockResolvedValueOnce({ rows: [{ object_key: "users/u/vocals.wav" }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [
+          jobRow({
+            type: "transcribe_lyrics",
+            input_json: { sourceFileId: "file-source" },
+          }),
+        ],
+      });
+
+    await expect(createLyricsAnalysisJob(userId, projectId)).resolves.toMatchObject({
+      id: jobId,
+      type: "transcribe_lyrics",
+    });
+    expect(mocks.enqueueAudioJob).toHaveBeenCalledWith("transcribe_lyrics", {
+      jobId: expect.any(String),
+      projectId,
+      userId,
+      sourceObjectKey: "users/u/source.wav",
+      vocalsObjectKey: "users/u/vocals.wav",
+      sourceFileId: "file-source",
+    });
+  });
+
+  it("rejects a project without an uploaded source", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [] });
+
+    await expect(createLyricsAnalysisJob(userId, projectId)).rejects.toMatchObject({
+      status: 409,
+      code: "source_not_ready",
+    } satisfies Partial<HttpError>);
+    expect(mocks.enqueueAudioJob).not.toHaveBeenCalled();
   });
 });
