@@ -1,11 +1,26 @@
 import { describe, expect, it } from "vitest";
+import { SEPARATION_MODEL_IDS } from "../../lib/separation-models.js";
 import {
   MAX_GUIDE_CUES,
   MAX_TEMPO_MAP_ENTRIES,
   MAX_TIMELINE_MARKERS,
+  separationModelSchema,
   timelineVersionInputSchema,
   timelineVersionsQuerySchema,
 } from "./projects.schemas.js";
+
+describe("separation model input", () => {
+  it("accepts every registered Spleeter and Demucs model", () => {
+    for (const modelId of SEPARATION_MODEL_IDS) {
+      expect(separationModelSchema.parse(modelId)).toBe(modelId);
+    }
+  });
+
+  it("rejects unknown models", () => {
+    expect(() => separationModelSchema.parse("demucs")).toThrow();
+    expect(() => separationModelSchema.parse("3stems")).toThrow();
+  });
+});
 
 describe("timeline version input", () => {
   it("requires bpm for a fixed timeline", () => {

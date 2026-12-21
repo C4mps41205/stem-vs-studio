@@ -6,13 +6,13 @@
 - Database: PostgreSQL
 - Queue: Redis + BullMQ
 - Audio worker: Node.js/TypeScript + BullMQ (`workers/audio-worker`)
-- Audio processor: Python 3.10 in Docker - Spleeter, TensorFlow, FFmpeg (`workers/audio-processor`), called over internal HTTP
+- Audio processor: Python 3.10 in Docker - Spleeter (Deezer), Demucs (Meta/Facebook), TensorFlow, PyTorch, FFmpeg (`workers/audio-processor`), called over internal HTTP
 - Storage: S3-compatible (MinIO dev / S3 prod), signed URLs
 - Tooling: one shared ESLint + Prettier standard at the repo root (dev-only `package.json`)
 - CI: GitHub Actions (`.github/workflows/ci.yml`)
 
 ## Product Decisions (confirmed)
-- Split: 2/4/5 stems (Spleeter).
+- Split: Spleeter (`2stems`, `4stems`, `5stems`) and Demucs (`htdemucs`, `htdemucs_ft`, `htdemucs_6s`, `hdemucs_mmi`, `mdx`, `mdx_extra`, `mdx_q`, `mdx_extra_q`); Demucs is CPU-only/experimental and adds guitar on `htdemucs_6s`.
 - Tempo: fixed BPM+offset+manual markers AND auto downbeat/tempo-map (both editable), versioned timeline JSON as canonical source.
 - VS: click track (timbre/subdivision/accent/count-in) + guide cues (EN/PT/ES/FR; sections + dynamic cues); synthesized click and `cue_assets` ready for user-provided samples; drag/snap timeline.
 - Export: ZIP, WAV 48 kHz/24-bit (stems + click + guide), signed URL with 7-day expiration. Preview via streaming.

@@ -25,8 +25,9 @@ const stemOrder: Record<ProcessedStem["stemKind"], number> = {
   vocals: 0,
   drums: 1,
   bass: 2,
-  piano: 3,
-  other: 4,
+  guitar: 3,
+  piano: 4,
+  other: 5,
 };
 
 async function rollback(client: PoolClient): Promise<void> {

@@ -1,0 +1,1 @@
+ALTER TYPE stem_kind ADD VALUE IF NOT EXISTS 'guitar';

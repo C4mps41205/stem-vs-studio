@@ -1,17 +1,20 @@
 import { ApiError, errorMessage } from "./api";
 import { authenticatedRequest } from "./auth";
+import {
+  isSeparationModel,
+  isStemKind,
+  SEPARATION_MODELS,
+  type SeparationModel,
+  type StemKind,
+} from "./separation-models";
+
+export { SEPARATION_MODELS };
+export type { SeparationModel, StemKind };
 
 export const MAX_AUDIO_FILE_BYTES = 100 * 1024 * 1024;
 export const AUDIO_FILE_EXTENSIONS = [".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg"] as const;
-export const SEPARATION_MODELS = [
-  { value: "2stems", label: "2 stems", description: "Vocals and accompaniment" },
-  { value: "4stems", label: "4 stems", description: "Vocals, drums, bass, and other" },
-  { value: "5stems", label: "5 stems", description: "Vocals, drums, bass, piano, and other" },
-] as const;
 
-export type SeparationModel = (typeof SEPARATION_MODELS)[number]["value"];
 export type SeparationJobStatus = "queued" | "running" | "succeeded" | "failed";
-export type StemKind = "vocals" | "drums" | "bass" | "piano" | "other";
 
 export type UploadTicket = {
   fileId: string;
@@ -50,20 +53,6 @@ function isStringRecord(value: unknown): value is Record<string, string> {
 
 function isJobStatus(value: unknown): value is SeparationJobStatus {
   return jobStatuses.some((status) => status === value);
-}
-
-function isSeparationModel(value: unknown): value is SeparationModel {
-  return typeof value === "string" && SEPARATION_MODELS.some((model) => model.value === value);
-}
-
-function isStemKind(value: unknown): value is StemKind {
-  return (
-    value === "vocals" ||
-    value === "drums" ||
-    value === "bass" ||
-    value === "piano" ||
-    value === "other"
-  );
 }
 
 function parseUploadTicket(value: unknown): UploadTicket {

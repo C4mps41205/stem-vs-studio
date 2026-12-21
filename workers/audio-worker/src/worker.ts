@@ -21,6 +21,7 @@ import {
   type SeparationPayload,
   type TempoAnalysisPayload,
 } from "./processor-client.js";
+import { isSeparationModel } from "./separation-models.js";
 
 const QUEUE_NAME = "audio";
 const JOB_NAME = "separate";
@@ -68,7 +69,7 @@ function isPayload(value: unknown): value is SeparationPayload {
     UUID_PATTERN.test(v.userId) &&
     typeof v.sourceObjectKey === "string" &&
     v.sourceObjectKey.trim().length > 0 &&
-    (v.model === "2stems" || v.model === "4stems" || v.model === "5stems")
+    isSeparationModel(v.model)
   );
 }
 

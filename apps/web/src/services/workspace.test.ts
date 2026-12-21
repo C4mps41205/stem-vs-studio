@@ -44,6 +44,32 @@ describe("workspace track selection", () => {
     ]);
   });
 
+  it("renders all six stems returned by the six-stem Demucs model", () => {
+    const stemKinds = ["vocals", "drums", "bass", "guitar", "piano", "other"] as const;
+    const tracks = createWorkspaceTracks(
+      project,
+      separationJob({
+        model: "htdemucs_6s",
+        stems: stemKinds.map((stemKind) => ({
+          fileObjectId: `${stemKind}-file`,
+          stemKind,
+          name: stemKind,
+          sizeBytes: 1000,
+        })),
+      })
+    );
+
+    expect(tracks.map(({ name }) => name)).toEqual([
+      "Original mix",
+      "Vocals",
+      "Drums",
+      "Bass",
+      "Guitar",
+      "Piano",
+      "Other",
+    ]);
+  });
+
   it("keeps the original mix but does not show stems while a job is still processing", () => {
     const tracks = createWorkspaceTracks(project, separationJob({ status: "running" }));
 

@@ -8,9 +8,14 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from .audio import STEM_KIND_ORDER, StemOutput, convert_stem_to_pcm16, run_spleeter
+from .audio import STEM_KIND_ORDER, StemOutput, convert_stem_to_pcm16, run_separation
 from .config import Config, load_config
 from .errors import JobProcessingError
+from .separation_models import (
+    SEPARATION_MODEL_IDS,
+    SeparationModel,
+    get_separation_model,
+)
 from .storage import download_to_path, upload_file
 from .waveform import (
     MAX_WAVEFORM_BYTES,
@@ -47,8 +52,13 @@ def parse_payload(raw: str) -> dict[str, Any]:
         raise JobProcessingError("invalid_payload", f"Missing required payload fields: {', '.join(missing)}")
 
     model = str(payload["model"])
-    if model not in {"2stems", "4stems", "5stems"}:
-        raise JobProcessingError("invalid_payload", "model must be one of: 2stems, 4stems, 5stems")
+    try:
+        get_separation_model(model)
+    except ValueError as exc:
+        raise JobProcessingError(
+            "invalid_payload",
+            f"model must be one of: {', '.join(SEPARATION_MODEL_IDS)}",
+        ) from exc
 
     for key in ("jobId", "projectId", "userId"):
         try:
@@ -113,6 +123,7 @@ def process(payload: dict[str, Any]) -> dict[str, Any]:
     user_id = payload["userId"]
     source_object_key = payload["sourceObjectKey"]
     model = payload["model"]
+    model_spec: SeparationModel = get_separation_model(model)
 
     with tempfile.TemporaryDirectory(prefix="svs-audio-") as tmp:
         tmp_dir = Path(tmp)
@@ -124,15 +135,15 @@ def process(payload: dict[str, Any]) -> dict[str, Any]:
         if downloaded_bytes <= 0:
             raise JobProcessingError("source_download_failed", "Downloaded source file is empty")
 
-        stem_outputs = run_spleeter(
+        stem_outputs = run_separation(
             job_id=job_id,
             input_path=source_path,
             output_dir=stems_dir,
-            model=model,
+            model=model_spec,
             timeout_seconds=config.process_timeout_seconds,
         )
 
-        # Convert Spleeter's 32-bit float stems to 16-bit PCM so playback is lighter.
+        # Convert the model's float stems to 16-bit PCM so playback is lighter.
         converted_dir = tmp_dir / "converted"
         converted_outputs: list[StemOutput] = []
         for stem in stem_outputs:

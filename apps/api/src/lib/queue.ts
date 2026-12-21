@@ -1,5 +1,6 @@
 ﻿import { Queue } from "bullmq";
 import { loadEnv } from "../config.js";
+import type { SeparationModel } from "./separation-models.js";
 
 const env = loadEnv();
 
@@ -8,7 +9,7 @@ export type SeparateJobPayload = {
   projectId: string;
   userId: string;
   sourceObjectKey: string;
-  model: "2stems" | "4stems" | "5stems";
+  model: SeparationModel;
 };
 
 export type TempoJobPayload = {

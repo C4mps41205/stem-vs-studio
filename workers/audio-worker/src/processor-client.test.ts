@@ -106,6 +106,116 @@ test("sends a private processor request and accepts valid stem metadata", async 
   assert.equal(result.waveforms.length, 3);
 });
 
+test("accepts all six stems returned for the six-stem Demucs model", async () => {
+  const demucsPayload: SeparationPayload = { ...payload, model: "htdemucs_6s" };
+  const stemKinds = ["vocals", "drums", "bass", "guitar", "piano", "other"] as const;
+  const stems = stemKinds.map((stemKind) => {
+    const objectKey = `users/user-id/projects/project-id/stems/job-id/${stemKind}.wav`;
+    return {
+      stemKind,
+      name: stemKind,
+      objectKey,
+      bucket: "stem-vs-studio",
+      sizeBytes: 120,
+      mimeType: "audio/wav",
+    };
+  });
+  const audioObjectKeys = [payload.sourceObjectKey, ...stems.map((stem) => stem.objectKey)];
+  const waveforms = audioObjectKeys.map((audioObjectKey) => ({
+    audioObjectKey,
+    objectKey: `${audioObjectKey}.waveform-v1.json`,
+    bucket: "stem-vs-studio",
+    sizeBytes: 120,
+    mimeType: "application/json",
+    version: 1,
+    algorithm: "ffmpeg-mono-peak-v1",
+    normalization: "global_peak",
+    durationMs: 180000,
+    peakCount: 2048,
+  }));
+  const demucsResponse = {
+    ...validResponse,
+    output: {
+      model: "htdemucs_6s",
+      sourceObjectKey: payload.sourceObjectKey,
+      stems,
+      waveforms,
+    },
+  };
+  let request: Request | undefined;
+  globalThis.fetch = (async (input, init) => {
+    request = new Request(input, init);
+    return Response.json(demucsResponse);
+  }) as typeof fetch;
+
+  const result = await requestAudioProcessor(demucsPayload, {
+    url: "http://audio-processor:8000",
+    token: "test-token",
+    timeoutMs: 1000,
+    bucket: "stem-vs-studio",
+  });
+
+  assert.equal(result.model, "htdemucs_6s");
+  assert.deepEqual(
+    result.stems.map((stem) => stem.stemKind),
+    stemKinds
+  );
+  assert.ok(request);
+  assert.equal(JSON.parse(await request.text()).model, "htdemucs_6s");
+});
+
+test("accepts four stems returned for a four-stem Demucs model", async () => {
+  const demucsPayload: SeparationPayload = { ...payload, model: "mdx_extra" };
+  const stemKinds = ["vocals", "drums", "bass", "other"] as const;
+  const stems = stemKinds.map((stemKind) => {
+    const objectKey = `users/user-id/projects/project-id/stems/job-id/${stemKind}.wav`;
+    return {
+      stemKind,
+      name: stemKind,
+      objectKey,
+      bucket: "stem-vs-studio",
+      sizeBytes: 120,
+      mimeType: "audio/wav",
+    };
+  });
+  const audioObjectKeys = [payload.sourceObjectKey, ...stems.map((stem) => stem.objectKey)];
+  const waveforms = audioObjectKeys.map((audioObjectKey) => ({
+    audioObjectKey,
+    objectKey: `${audioObjectKey}.waveform-v1.json`,
+    bucket: "stem-vs-studio",
+    sizeBytes: 120,
+    mimeType: "application/json",
+    version: 1,
+    algorithm: "ffmpeg-mono-peak-v1",
+    normalization: "global_peak",
+    durationMs: 180000,
+    peakCount: 2048,
+  }));
+  const demucsResponse = {
+    ...validResponse,
+    output: {
+      model: "mdx_extra",
+      sourceObjectKey: payload.sourceObjectKey,
+      stems,
+      waveforms,
+    },
+  };
+  globalThis.fetch = (async () => Response.json(demucsResponse)) as typeof fetch;
+
+  const result = await requestAudioProcessor(demucsPayload, {
+    url: "http://audio-processor:8000",
+    token: "test-token",
+    timeoutMs: 1000,
+    bucket: "stem-vs-studio",
+  });
+
+  assert.equal(result.model, "mdx_extra");
+  assert.deepEqual(
+    result.stems.map((stem) => stem.stemKind),
+    stemKinds
+  );
+});
+
 test("rejects incomplete or out-of-scope processor output without retrying", async () => {
   globalThis.fetch = (async () =>
     Response.json({

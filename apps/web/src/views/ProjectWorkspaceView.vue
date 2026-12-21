@@ -28,6 +28,7 @@ import {
   listProjectSeparationJobs,
   type SeparationJob,
 } from "../services/separation";
+import { separationEngineLabel } from "../services/separation-models";
 import { createWorkspaceTracks, type WorkspaceTrack } from "../services/workspace";
 import { usePlaybackPreferences } from "../composables/usePlaybackPreferences";
 import { useTimelineGrid } from "../composables/useTimelineGrid";
@@ -335,7 +336,7 @@ const isProcessing = computed(
 
 const workspaceNotice = computed(() => {
   if (isProcessing.value)
-    return "Spleeter is processing this project. The original mix remains available.";
+    return `${separationEngineLabel(currentJob.value?.model)} is processing this project. The original mix remains available.`;
   if (currentJob.value?.status === "failed") {
     return (
       currentJob.value.errorMessage ||
