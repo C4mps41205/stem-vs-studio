@@ -95,7 +95,8 @@ describe("audio track row", () => {
     const button = wrapper.get('button[aria-label="View chords for Guitar"]');
     expect(button.attributes("disabled")).toBeUndefined();
     await button.trigger("click");
-    expect(wrapper.emitted("view-chords")).toHaveLength(1);
+    await wrapper.get('button[aria-label="Chords for Guitar"]').trigger("click");
+    expect(wrapper.emitted("view-chords")).toHaveLength(2);
   });
 
   it("disables View chords until track media is ready", () => {
@@ -109,6 +110,9 @@ describe("audio track row", () => {
     expect(
       wrapper.get('button[aria-label="View chords for Piano"]').attributes("disabled")
     ).toBeDefined();
+    expect(
+      wrapper.get('button[aria-label="Chords for Piano"]').attributes("disabled")
+    ).toBeDefined();
   });
 
   it("does not offer View chords for vocals, drums, bass or metronome", () => {
@@ -119,6 +123,7 @@ describe("audio track row", () => {
     ] as const) {
       const wrapper = mountTrack({ ...vocalsTrack, stemKind, name });
       expect(wrapper.find(`button[aria-label="View chords for ${name}"]`).exists()).toBe(false);
+      expect(wrapper.find(`button[aria-label="Chords for ${name}"]`).exists()).toBe(false);
     }
 
     const metronome = mountTrack({

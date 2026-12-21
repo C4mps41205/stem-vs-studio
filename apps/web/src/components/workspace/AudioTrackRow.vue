@@ -131,6 +131,17 @@ function showStatusLine(): boolean {
         >
           {{ track.name }}
         </button>
+        <button
+          v-if="chordEligible"
+          :aria-label="`Chords for ${track.name}`"
+          :disabled="!chordReady"
+          :title="chordReady ? 'View chords' : 'Audio must finish loading first.'"
+          class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-panel hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          type="button"
+          @click="emit('view-chords')"
+        >
+          <i aria-hidden="true" class="fa-solid fa-guitar text-base" />
+        </button>
         <details class="relative shrink-0">
           <summary
             :aria-label="`Track actions for ${track.name}`"
