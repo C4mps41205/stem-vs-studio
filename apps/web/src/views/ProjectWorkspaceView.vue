@@ -627,7 +627,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="workspaceRoot" class="flex min-h-full flex-col">
+  <div ref="workspaceRoot" class="flex h-full min-h-0 flex-col overflow-hidden">
     <WorkspaceToolbar
       v-model:bpm="bpm"
       v-model:grid-unit="gridUnit"
@@ -692,8 +692,8 @@ onBeforeUnmount(() => {
     </section>
 
     <template v-else-if="project">
-      <div class="flex min-h-0 items-stretch">
-        <div class="min-w-0 flex-1">
+      <div class="flex min-h-0 flex-1 items-stretch overflow-hidden">
+        <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <WorkspaceTimelinePanel
             :chord-panel-track-id="chordPanelTrackId"
             :chord-state-for="trackChords.stateFor"

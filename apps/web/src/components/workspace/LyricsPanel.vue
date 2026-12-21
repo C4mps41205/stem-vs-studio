@@ -204,6 +204,12 @@ const activeChordLabel = computed(() => {
   return null;
 });
 
+const displayedChord = computed(
+  () =>
+    selectedChord.value ??
+    (activeChordLabel.value && activeChordLabel.value !== "N" ? activeChordLabel.value : null)
+);
+
 const jobLabel = computed(() => {
   switch (jobStatus.value) {
     case "queued":
@@ -434,7 +440,7 @@ onBeforeUnmount(() => {
   <aside
     ref="panelRef"
     aria-label="Synchronized lyrics"
-    class="relative flex min-h-0 max-w-[85vw] shrink-0 flex-col border-l border-line bg-panel/70 outline-none"
+    class="relative flex h-full min-h-0 max-w-[85vw] shrink-0 flex-col overflow-hidden border-l border-line bg-panel/70 outline-none"
     :class="open ? '' : 'w-11'"
     :style="open ? { width: `${width}px` } : undefined"
     tabindex="-1"
@@ -544,15 +550,17 @@ onBeforeUnmount(() => {
             <p v-else class="text-emerald-200">{{ jobNotice }}</p>
           </div>
 
-          <ChordInspector v-if="selectedChord" :chord-label="selectedChord">
+          <ChordInspector v-if="displayedChord" :chord-label="displayedChord">
             <template #actions>
               <button
+                v-if="selectedChord"
                 class="text-[10px] text-muted hover:text-primary"
                 type="button"
                 @click="selectedChord = null"
               >
                 Close
               </button>
+              <span v-else class="text-[10px] text-muted">Following playback</span>
             </template>
           </ChordInspector>
 
