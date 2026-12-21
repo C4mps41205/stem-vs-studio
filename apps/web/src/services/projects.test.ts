@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authenticatedRequest } from "./auth";
 import {
   createProjectLibrary,
+  createTempoAnalysisJob,
   filterProjects,
   getProjectDetails,
+  getTempoAnalysisJob,
   updatePlaybackPreferences,
   type ProjectSummary,
 } from "./projects";
@@ -130,6 +132,69 @@ describe("playback preferences", () => {
       method: "PATCH",
       body: { originalKey: "D", pitchOffset: -3 },
       signal: undefined,
+    });
+  });
+});
+
+describe("tempo analysis", () => {
+  beforeEach(() => {
+    requestMock.mockReset();
+  });
+
+  it("POSTs a tempo analysis job and parses the response", async () => {
+    requestMock.mockResolvedValueOnce({
+      id: "tempo-job-1",
+      projectId: "project-1",
+      type: "analyze_tempo",
+      status: "queued",
+      errorMessage: null,
+    });
+
+    await expect(createTempoAnalysisJob("project-1")).resolves.toEqual({
+      id: "tempo-job-1",
+      projectId: "project-1",
+      type: "analyze_tempo",
+      status: "queued",
+      errorMessage: null,
+    });
+    expect(requestMock).toHaveBeenCalledWith("/api/projects/project-1/tempo-analysis", {
+      method: "POST",
+      signal: undefined,
+    });
+  });
+
+  it("GETs a tempo analysis job and parses the response", async () => {
+    requestMock.mockResolvedValueOnce({
+      id: "tempo-job-1",
+      projectId: "project-1",
+      type: "analyze_tempo",
+      status: "succeeded",
+      errorMessage: null,
+    });
+
+    await expect(getTempoAnalysisJob("tempo-job-1")).resolves.toEqual({
+      id: "tempo-job-1",
+      projectId: "project-1",
+      type: "analyze_tempo",
+      status: "succeeded",
+      errorMessage: null,
+    });
+    expect(requestMock).toHaveBeenCalledWith("/api/jobs/tempo-job-1", {
+      signal: undefined,
+    });
+  });
+
+  it("rejects malformed tempo analysis responses", async () => {
+    requestMock.mockResolvedValueOnce({
+      id: "tempo-job-1",
+      projectId: "project-1",
+      type: "analyze_tempo",
+      status: "mystery",
+      errorMessage: null,
+    });
+
+    await expect(getTempoAnalysisJob("tempo-job-1")).rejects.toMatchObject({
+      code: "invalid_tempo_response",
     });
   });
 });

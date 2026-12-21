@@ -25,6 +25,9 @@ const props = defineProps<{
   timelineSaving: boolean;
   timelineNotice: string;
   timelineError: string;
+  tempoAnalysisLoading: boolean;
+  tempoAnalysisError: string;
+  tempoAnalysisNotice: string;
 }>();
 
 const emit = defineEmits<{
@@ -37,6 +40,7 @@ const emit = defineEmits<{
   (event: "update:clickSettings", value: ClickSettings): void;
   (event: "saveTimeline"): void;
   (event: "clearLoop"): void;
+  (event: "createTempoAnalysis"): void;
 }>();
 
 const gridUnitModel = computed({
@@ -66,6 +70,25 @@ function updateClick<K extends keyof ClickSettings>(key: K, value: ClickSettings
     <div class="flex flex-wrap items-center gap-2">
       <div class="flex min-w-0 items-center gap-2">
         <BaseButton :to="'/separate'" variant="primary">Separate Stems</BaseButton>
+        <BaseButton
+          :aria-busy="tempoAnalysisLoading"
+          :disabled="tempoAnalysisLoading || loadState === 'loading'"
+          class="min-w-[10.5rem]"
+          variant="secondary"
+          type="button"
+          @click="emit('createTempoAnalysis')"
+        >
+          <i
+            aria-hidden="true"
+            :class="
+              tempoAnalysisLoading
+                ? 'fa-solid fa-circle-notch animate-spin'
+                : 'fa-solid fa-gauge-high'
+            "
+            class="text-base"
+          />
+          {{ tempoAnalysisLoading ? "Analyzing…" : "Analyze Tempo" }}
+        </BaseButton>
         <BaseButton
           aria-label="Reload project"
           :disabled="loadState === 'loading'"
@@ -296,6 +319,20 @@ function updateClick<K extends keyof ClickSettings>(key: K, value: ClickSettings
       role="alert"
     >
       {{ timelineError }}
+    </p>
+    <p
+      v-if="tempoAnalysisError"
+      class="rounded-lg border border-rose-300/20 bg-rose-300/5 px-3 py-2 text-xs text-rose-100"
+      role="alert"
+    >
+      {{ tempoAnalysisError }}
+    </p>
+    <p
+      v-if="tempoAnalysisNotice"
+      class="rounded-lg border border-emerald-300/20 bg-emerald-200/5 px-3 py-2 text-xs text-emerald-100"
+      role="status"
+    >
+      {{ tempoAnalysisNotice }}
     </p>
   </div>
 </template>

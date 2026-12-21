@@ -9,12 +9,22 @@ import BaseButton from "../components/ui/BaseButton.vue";
 import SkeletonBlock from "../components/ui/SkeletonBlock.vue";
 import { errorMessage } from "../services/api";
 import { formatKeyLabel } from "../services/key-detection";
-import { getProjectDetails, type ProjectDetails } from "../services/projects";
+import {
+  createExportJob,
+  getExportDownloadUrl,
+  getLatestExport,
+  getProjectDetails,
+  type ExportDownloadUrl,
+  type ExportSummary,
+  type ProjectDetails,
+} from "../services/projects";
+import { createTempoAnalysisJob, getTempoAnalysisJob } from "../services/projects";
 import {
   getSeparationJob,
   listProjectSeparationJobs,
   type SeparationJob,
 } from "../services/separation";
+import { separationEngineLabel } from "../services/separation-models";
 import { createWorkspaceTracks, type WorkspaceTrack } from "../services/workspace";
 import { usePlaybackPreferences } from "../composables/usePlaybackPreferences";
 import { useTimelineGrid } from "../composables/useTimelineGrid";
@@ -57,6 +67,7 @@ const {
 } = useWorkspacePlayback({
   workspaceRoot,
   getBpm: () => effectiveBpm.value,
+  getBeatOffsetMs: () => timeline.version.value?.beatOffsetMs ?? 0,
   getBeatsPerBar: () => beatsPerBar.value,
   pitchOffset,
   getMetronomeTrackId: () => metronomeTrackId,
@@ -89,6 +100,136 @@ const {
 } = useTimelineGrid({ duration: playback.duration, bpm, timeSignature });
 snapTimeRef.fn = snapTime;
 
+const exportJob = ref<{ id: string; status: string } | null>(null);
+const exportSummary = ref<ExportSummary | null>(null);
+const exportUrl = ref<ExportDownloadUrl | null>(null);
+const exportLoading = ref(false);
+const exportError = ref("");
+const exportNotice = ref("");
+let exportPollTimer: number | null = null;
+
+const tempoAnalysisLoading = ref(false);
+const tempoAnalysisError = ref("");
+const tempoAnalysisNotice = ref("");
+let tempoAnalysisController: AbortController | null = null;
+
+function waitForTempoAnalysis(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+      return;
+    }
+
+    const timeout = window.setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, 2000);
+    const abort = () => {
+      window.clearTimeout(timeout);
+      signal.removeEventListener("abort", abort);
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    };
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+async function createExport() {
+  const projectId = route.params.projectId;
+  if (typeof projectId !== "string" || !projectId) return;
+  exportLoading.value = true;
+  exportError.value = "";
+  exportNotice.value = "";
+  try {
+    const job = await createExportJob(projectId);
+    exportJob.value = { id: job.id, status: job.status };
+    exportNotice.value = "Export job created. Rendering…";
+    await pollLatestExport();
+  } catch (caught) {
+    exportError.value = errorMessage(caught, "Unable to start export.");
+    exportLoading.value = false;
+  }
+}
+
+async function createTempoAnalysis() {
+  const projectId = route.params.projectId;
+  if (typeof projectId !== "string" || !projectId) return;
+  tempoAnalysisController?.abort();
+  const controller = new AbortController();
+  tempoAnalysisController = controller;
+  tempoAnalysisLoading.value = true;
+  tempoAnalysisError.value = "";
+  tempoAnalysisNotice.value = "";
+  try {
+    let job = await createTempoAnalysisJob(projectId, controller.signal);
+    tempoAnalysisNotice.value = "Tempo analysis job created. Detecting tempo…";
+    while (job.status === "queued" || job.status === "running") {
+      await waitForTempoAnalysis(controller.signal);
+      job = await getTempoAnalysisJob(job.id, controller.signal);
+    }
+    if (job.status === "failed") {
+      throw new Error(job.errorMessage || "Tempo analysis failed.");
+    }
+    await timeline.load(controller.signal);
+    if (timeline.error.value) {
+      throw new Error(
+        `Tempo was detected, but the timeline could not be refreshed: ${timeline.error.value}`
+      );
+    }
+    tempoAnalysisNotice.value = `Tempo analysis complete. Metronome set to ${effectiveBpm.value} BPM.`;
+  } catch (caught) {
+    if (!controller.signal.aborted) {
+      tempoAnalysisError.value = errorMessage(caught, "Unable to analyze tempo.");
+    }
+  } finally {
+    if (tempoAnalysisController === controller) {
+      tempoAnalysisController = null;
+      tempoAnalysisLoading.value = false;
+    }
+  }
+}
+
+async function pollLatestExport() {
+  const projectId = route.params.projectId;
+  if (typeof projectId !== "string" || !projectId) return;
+  try {
+    const summary = await getLatestExport(projectId);
+    exportSummary.value = summary;
+    if (summary && !summary.expired && summary.fileObjectId) {
+      try {
+        const url = await getExportDownloadUrl(summary.id);
+        exportUrl.value = url;
+        exportNotice.value = "Export ready. Click to download.";
+      } catch {
+        // URL not ready yet, will retry on next poll
+      }
+    }
+    exportLoading.value = false;
+  } catch (caught) {
+    exportError.value = errorMessage(caught, "Unable to check export status.");
+    exportLoading.value = false;
+  }
+}
+
+function startExportPoll() {
+  if (exportPollTimer) clearInterval(exportPollTimer);
+  exportPollTimer = window.setInterval(() => {
+    void pollLatestExport();
+  }, 3000);
+}
+
+function stopExportPoll() {
+  if (exportPollTimer) {
+    clearInterval(exportPollTimer);
+    exportPollTimer = null;
+  }
+}
+
+function downloadExport() {
+  if (exportUrl.value?.url) {
+    window.location.href = exportUrl.value.url;
+  }
+}
+
 const {
   downloadingTrackId,
   releaseObjectUrl,
@@ -97,6 +238,10 @@ const {
   loadTracksWithConcurrency,
   retryTrack,
   downloadTrack,
+  canRedetectKey,
+  keyDetectionBusy,
+  keyDetectionError,
+  redetectOriginalKey,
 } = useWorkspaceMedia({
   playback,
   originalKey,
@@ -184,7 +329,7 @@ const isProcessing = computed(
 
 const workspaceNotice = computed(() => {
   if (isProcessing.value)
-    return "Spleeter is processing this project. The original mix remains available.";
+    return `${separationEngineLabel(currentJob.value?.model)} is processing this project. The original mix remains available.`;
   if (currentJob.value?.status === "failed") {
     return (
       currentJob.value.errorMessage ||
@@ -220,6 +365,9 @@ function setTimelineViewport(element: Element | null) {
 }
 
 async function loadProject() {
+  tempoAnalysisController?.abort();
+  tempoAnalysisController = null;
+  tempoAnalysisLoading.value = false;
   const version = ++requestVersion;
   requestController?.abort();
   const controller = new AbortController();
@@ -318,6 +466,7 @@ async function loadProject() {
     await nextTick();
     observeTimelineViewport();
     loadState.value = "ready";
+    void startExportPoll();
     void timeline.load(signal);
     void loadTracksWithConcurrency(workspaceTracks.value, signal, version);
   } catch (caught) {
@@ -343,6 +492,12 @@ function controlsFor(trackId: string) {
 function setAudioElement(trackId: string, element: HTMLAudioElement | null) {
   playback.setAudioElement(trackId, element);
   pitchShift.attach(trackId, element);
+  pitchShift.setPan(trackId, controlsFor(trackId).pan);
+}
+
+function setTrackPan(trackId: string, value: number) {
+  playback.setPan(trackId, value);
+  pitchShift.setPan(trackId, value);
 }
 
 function handleTrackMediaReady(track: WorkspaceTrack) {
@@ -399,6 +554,8 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  stopExportPoll();
+  tempoAnalysisController?.abort();
   disposeRecording();
   requestVersion += 1;
   requestController?.abort();
@@ -428,9 +585,13 @@ onBeforeUnmount(() => {
       :timeline-error="timeline.error.value"
       :timeline-notice="timeline.notice.value"
       :timeline-saving="timeline.saving.value"
+      :tempo-analysis-loading="tempoAnalysisLoading"
+      :tempo-analysis-error="tempoAnalysisError"
+      :tempo-analysis-notice="tempoAnalysisNotice"
       :workspace-notice="workspaceNotice"
       :zoom="zoom"
       @clear-loop="clearLoop"
+      @create-tempo-analysis="createTempoAnalysis()"
       @reload="loadProject"
       @save-timeline="void timeline.saveSettings()"
       @update:click-settings="(value) => (timeline.clickSettings.value = value)"
@@ -496,7 +657,7 @@ onBeforeUnmount(() => {
         @media-ready="handleTrackMediaReady"
         @metadata="(track, duration) => playback.setDuration(track.id, duration)"
         @mute="(track) => playback.toggleMute(track.id)"
-        @pan="(track, value) => playback.setPan(track.id, value)"
+        @pan="(track, value) => setTrackPan(track.id, value)"
         @rename="renameRecordedTrack"
         @retry="retryTrack"
         @ruler-down="onRulerDown"
@@ -538,12 +699,15 @@ onBeforeUnmount(() => {
         workspaceTracks.every((track) => track.mediaState !== 'loading') &&
         playback.controls.value.some((control) => control.available)
       "
+      :can-redetect-key="canRedetectKey"
       :current-time="playback.currentTime.value"
       :duration="playback.duration.value"
       :error="playback.error.value"
       :grid-unit="gridUnit"
       :is-playing="playback.isPlaying.value"
       :key-label="keyLabel"
+      :key-detection-busy="keyDetectionBusy"
+      :key-detection-error="keyDetectionError"
       :loop="loopEnabled"
       :master-volume="playback.masterVolume.value"
       :pitch-offset="pitchOffset"
@@ -555,10 +719,49 @@ onBeforeUnmount(() => {
       @pause="pausePlayback"
       @pitch="changePitch"
       @play="startPlayback"
+      @redetect-key="redetectOriginalKey"
       @reset-pitch="resetPitch"
       @rewind="seekBy(-5)"
       @seek="onTransportSeek"
       @toggle-loop="toggleLoop"
     />
+
+    <section v-if="project" class="m-3 rounded-2xl border border-line bg-panel p-4 sm:p-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-muted"> Export </span>
+          <BaseButton
+            v-if="!exportJob && !exportLoading"
+            :disabled="!workspaceTracks.some((track) => track.kind === 'stem')"
+            variant="primary"
+            type="button"
+            @click="createExport"
+          >
+            Export ZIP
+          </BaseButton>
+          <span v-else-if="exportLoading" class="flex items-center gap-2 text-xs text-muted">
+            <SkeletonBlock class="size-4 rounded-full" />
+            <span>Rendering export…</span>
+          </span>
+          <span v-else-if="exportJob" class="text-xs text-muted">
+            Export job {{ exportJob.id.slice(0, 8) }}…
+          </span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span v-if="exportError" class="text-xs text-rose-200" role="alert">
+            {{ exportError }}
+          </span>
+          <span v-else-if="exportNotice" class="text-xs text-emerald-100">
+            {{ exportNotice }}
+          </span>
+          <BaseButton v-if="exportUrl" variant="secondary" type="button" @click="downloadExport">
+            Download ZIP
+          </BaseButton>
+          <span v-if="exportSummary?.expired" class="text-xs text-rose-200">
+            Export expired. Create a new export.
+          </span>
+        </div>
+      </div>
+    </section>
   </div>
 </template>

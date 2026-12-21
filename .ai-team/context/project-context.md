@@ -6,16 +6,16 @@
 - Database: PostgreSQL
 - Queue: Redis + BullMQ
 - Audio worker: Node.js/TypeScript + BullMQ (`workers/audio-worker`)
-- Audio processor: Python 3.10 in Docker - Spleeter, TensorFlow, FFmpeg (`workers/audio-processor`), called over internal HTTP
+- Audio processor: Python 3.10 in Docker - Spleeter (Deezer), Demucs (Meta/Facebook), Audio Separator (UVR/Nomad Karaoke), TensorFlow, PyTorch, FFmpeg (`workers/audio-processor`), called over internal HTTP
 - Storage: S3-compatible (MinIO dev / S3 prod), signed URLs
 - Tooling: one shared ESLint + Prettier standard at the repo root (dev-only `package.json`)
 - CI: GitHub Actions (`.github/workflows/ci.yml`)
 
 ## Product Decisions (confirmed)
-- Split: 2/4/5 stems (Spleeter).
+- Split: Spleeter (`2stems`, `4stems`, `5stems`), Demucs (`htdemucs`, `htdemucs_ft`, `htdemucs_6s`, `hdemucs_mmi`, `mdx`, `mdx_extra`, `mdx_q`, `mdx_extra_q`), and Audio Separator (`as_mdxnet_voc_ft`, `as_mdxnet_inst_hq_3`, `as_kim_vocal_1`, `as_vr_vocal_4`); Demucs and Audio Separator are CPU-only/experimental, and Audio Separator produces vocals plus instrumental (`other`).
 - Tempo: fixed BPM+offset+manual markers AND auto downbeat/tempo-map (both editable), versioned timeline JSON as canonical source.
 - VS: click track (timbre/subdivision/accent/count-in) + guide cues (EN/PT/ES/FR; sections + dynamic cues); synthesized click and `cue_assets` ready for user-provided samples; drag/snap timeline.
-- Export: ZIP, WAV 48 kHz/24-bit (stems + click + guide). Preview via streaming.
+- Export: ZIP, WAV 48 kHz/24-bit (stems + click + guide), signed URL with 7-day expiration. Preview via streaming.
 - Auth: multi-user email/password, email verification, strong password, reset, optional TOTP 2FA + recovery codes.
 - Limits: 100 MB upload, 1 active job per user (extras queued).
 - Language: English-only for code, docs, DB, and identifiers.
@@ -28,6 +28,6 @@
 
 ## Open Items
 - RavenSamples licensing validation before bundling/distribution. Decision: click is synthesized and `cue_assets` is designed to receive user-provided guide samples later; no RavenSamples files are committed or bundled.
-- Exact tempo-map JSON schema and marker model details (M1).
 - Branching: resolved - `main` plus one integration branch per milestone (`m0/...`, `m1/...`), one PR per issue into the integration branch, final PR to `main` only with maintainer approval.
 - Hosting/CI provider: resolved - GitHub Actions; Docker Compose for local infrastructure.
+- Export lifecycle: resolved - 7-day expiration, short-lived signed URLs, `410` when expired.

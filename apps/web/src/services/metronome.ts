@@ -3,6 +3,7 @@ export type MetronomeConfig = {
   beatsPerBar: number;
   volume: number;
   muted: boolean;
+  beatOffsetMs?: number;
   /**
    * Delay applied to every click so it follows the latency-compensated music
    * (the pitch-shift worklet buffers audio before it is audible).
@@ -25,6 +26,14 @@ export function beatScheduleTime(
 ): number {
   const latency = Number.isFinite(latencySeconds) && latencySeconds > 0 ? latencySeconds : 0;
   return anchorContextTime + (beatSongTime - anchorSongTime) + latency;
+}
+
+export function firstBeatIndexAtOrAfter(
+  songTime: number,
+  beatOffsetSeconds: number,
+  beatSeconds: number
+): number {
+  return Math.max(0, Math.ceil((songTime - beatOffsetSeconds) / beatSeconds));
 }
 
 export function createMetronome() {
@@ -67,9 +76,10 @@ export function createMetronome() {
     if (!context || !readSongTime || !readConfig) return;
     const config = readConfig();
     const beatSeconds = 60 / Math.max(1, config.bpm);
+    const beatOffsetSeconds = (config.beatOffsetMs ?? 0) / 1000;
     const horizon = context.currentTime + SCHEDULE_AHEAD_SECONDS;
     for (let guard = 0; guard < 64; guard += 1) {
-      const beatSongTime = nextBeat * beatSeconds;
+      const beatSongTime = beatOffsetSeconds + nextBeat * beatSeconds;
       const scheduledTime = beatScheduleTime(
         beatSongTime,
         anchorSongTime,
@@ -78,7 +88,8 @@ export function createMetronome() {
       );
       if (scheduledTime > horizon) break;
       if (scheduledTime >= context.currentTime - 0.05) {
-        const accent = nextBeat % Math.max(1, config.beatsPerBar) === 0;
+        const beatsPerBar = Math.max(1, config.beatsPerBar);
+        const accent = ((nextBeat % beatsPerBar) + beatsPerBar) % beatsPerBar === 0;
         if (!config.muted)
           scheduleClick(Math.max(scheduledTime, context.currentTime), accent, config.volume);
       }
@@ -86,12 +97,13 @@ export function createMetronome() {
     }
   }
 
-  function resetAnchor(songTime: number, bpm: number) {
+  function resetAnchor(songTime: number, config: MetronomeConfig) {
     if (!context) return;
     anchorContextTime = context.currentTime;
     anchorSongTime = songTime;
-    const beatSeconds = 60 / Math.max(1, bpm);
-    nextBeat = Math.ceil(songTime / beatSeconds);
+    const beatSeconds = 60 / Math.max(1, config.bpm);
+    const beatOffsetSeconds = (config.beatOffsetMs ?? 0) / 1000;
+    nextBeat = firstBeatIndexAtOrAfter(songTime, beatOffsetSeconds, beatSeconds);
   }
 
   function scheduleLoop() {
@@ -106,7 +118,7 @@ export function createMetronome() {
     void ctx.resume();
     readSongTime = songClock;
     readConfig = config;
-    resetAnchor(songTime, config().bpm);
+    resetAnchor(songTime, config());
     if (frame != null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
     frame = null;
     scheduleLoop();
@@ -122,7 +134,7 @@ export function createMetronome() {
   function resync(songTime: number) {
     const config = readConfig?.();
     if (frame == null || !config) return;
-    resetAnchor(songTime, config.bpm);
+    resetAnchor(songTime, config);
   }
 
   return { start, stop, resync };

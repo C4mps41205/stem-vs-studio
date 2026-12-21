@@ -232,3 +232,152 @@ export function createProjectLibrary(
 
   return { projects, status, error, load };
 }
+
+/** Export types and service functions. */
+export type ExportStatus = "queued" | "running" | "succeeded" | "failed" | "expired" | null;
+
+export type ExportSummary = {
+  id: string;
+  projectId: string;
+  timelineVersionId: string;
+  jobId: string;
+  fileObjectId: string;
+  format: string;
+  createdAt: string;
+  expiresAt: string | null;
+  expired: boolean;
+};
+
+export type ExportDownloadUrl = {
+  exportId: string;
+  fileId: string;
+  url: string;
+  expiresInSeconds: number;
+  expiresAt: string | null;
+};
+
+export async function createExportJob(
+  projectId: string,
+  signal?: AbortSignal
+): Promise<{ id: string; projectId: string; userId: string; type: string; status: string }> {
+  const response = await authenticatedRequest<unknown>(
+    `/api/projects/${encodeURIComponent(projectId)}/export`,
+    { method: "POST", signal }
+  );
+  if (!isRecord(response) || typeof response.id !== "string") {
+    throw new ApiError(502, "invalid_export_response", "The API returned an invalid export job.");
+  }
+  return {
+    id: response.id as string,
+    projectId: response.projectId as string,
+    userId: response.userId as string,
+    type: response.type as string,
+    status: response.status as string,
+  };
+}
+
+export async function getLatestExport(
+  projectId: string,
+  signal?: AbortSignal
+): Promise<ExportSummary | null> {
+  const response = await authenticatedRequest<unknown>(
+    `/api/projects/${encodeURIComponent(projectId)}/exports/latest`,
+    { signal }
+  );
+  if (response === null) return null;
+  if (!isRecord(response)) {
+    throw new ApiError(502, "invalid_export_response", "The API returned an invalid export list.");
+  }
+  return {
+    id: response.id as string,
+    projectId: response.projectId as string,
+    timelineVersionId: response.timelineVersionId as string,
+    jobId: response.jobId as string,
+    fileObjectId: response.fileObjectId as string,
+    format: response.format as string,
+    createdAt: response.createdAt as string,
+    expiresAt: response.expiresAt as string | null,
+    expired: response.expired as boolean,
+  };
+}
+
+export async function getExportDownloadUrl(
+  exportId: string,
+  signal?: AbortSignal
+): Promise<ExportDownloadUrl> {
+  const response = await authenticatedRequest<unknown>(
+    `/api/exports/${encodeURIComponent(exportId)}/url`,
+    { signal }
+  );
+  if (!isRecord(response) || typeof response.url !== "string") {
+    throw new ApiError(502, "invalid_export_response", "The API returned an invalid export URL.");
+  }
+  return {
+    exportId: response.exportId as string,
+    fileId: response.fileId as string,
+    url: response.url as string,
+    expiresInSeconds: response.expiresInSeconds as number,
+    expiresAt: response.expiresAt as string | null,
+  };
+}
+
+/** Tempo analysis job service functions. */
+export type TempoAnalysisJob = {
+  id: string;
+  projectId: string;
+  type: "analyze_tempo";
+  status: "queued" | "running" | "succeeded" | "failed";
+  errorMessage: string | null;
+};
+
+const tempoAnalysisStatuses: TempoAnalysisJob["status"][] = [
+  "queued",
+  "running",
+  "succeeded",
+  "failed",
+];
+
+function parseTempoAnalysisJob(value: unknown): TempoAnalysisJob {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    typeof value.projectId !== "string" ||
+    value.type !== "analyze_tempo" ||
+    !tempoAnalysisStatuses.includes(value.status as TempoAnalysisJob["status"]) ||
+    !(value.errorMessage === null || typeof value.errorMessage === "string")
+  ) {
+    throw new ApiError(
+      502,
+      "invalid_tempo_response",
+      "The API returned an invalid tempo analysis job."
+    );
+  }
+  return {
+    id: value.id,
+    projectId: value.projectId,
+    type: "analyze_tempo",
+    status: value.status as TempoAnalysisJob["status"],
+    errorMessage: value.errorMessage,
+  };
+}
+
+export async function createTempoAnalysisJob(
+  projectId: string,
+  signal?: AbortSignal
+): Promise<TempoAnalysisJob> {
+  const response = await authenticatedRequest<unknown>(
+    `/api/projects/${encodeURIComponent(projectId)}/tempo-analysis`,
+    { method: "POST", signal }
+  );
+  return parseTempoAnalysisJob(response);
+}
+
+export async function getTempoAnalysisJob(
+  jobId: string,
+  signal?: AbortSignal
+): Promise<TempoAnalysisJob> {
+  const response = await authenticatedRequest<unknown>(`/api/jobs/${encodeURIComponent(jobId)}`, {
+    signal,
+  });
+  return parseTempoAnalysisJob(response);
+}

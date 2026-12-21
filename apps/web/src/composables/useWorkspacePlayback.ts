@@ -11,11 +11,19 @@ import {
 export function useWorkspacePlayback(options: {
   workspaceRoot: Ref<HTMLElement | null>;
   getBpm: () => number;
+  getBeatOffsetMs: () => number;
   getBeatsPerBar: () => number;
   pitchOffset: Ref<number>;
   getMetronomeTrackId: () => string | null;
 }) {
-  const { workspaceRoot, getBpm, getBeatsPerBar, pitchOffset, getMetronomeTrackId } = options;
+  const {
+    workspaceRoot,
+    getBpm,
+    getBeatOffsetMs,
+    getBeatsPerBar,
+    pitchOffset,
+    getMetronomeTrackId,
+  } = options;
   const pitchNotice = ref("");
   const pitchUnavailable = ref(false);
   const pitchLatency = ref(0);
@@ -91,6 +99,7 @@ export function useWorkspacePlayback(options: {
     const soloActive = playback.controls.value.some((item) => item.available && item.solo);
     return {
       bpm: getBpm(),
+      beatOffsetMs: getBeatOffsetMs(),
       beatsPerBar: getBeatsPerBar(),
       volume: control?.volume ?? 0.8,
       muted: !control || control.muted || (soloActive && !control.solo),

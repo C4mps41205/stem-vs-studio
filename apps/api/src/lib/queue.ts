@@ -1,5 +1,6 @@
-import { Queue } from "bullmq";
+﻿import { Queue } from "bullmq";
 import { loadEnv } from "../config.js";
+import type { SeparationModel } from "./separation-models.js";
 
 const env = loadEnv();
 
@@ -8,7 +9,7 @@ export type SeparateJobPayload = {
   projectId: string;
   userId: string;
   sourceObjectKey: string;
-  model: "2stems" | "4stems" | "5stems";
+  model: SeparationModel;
 };
 
 export type TempoJobPayload = {
@@ -18,8 +19,15 @@ export type TempoJobPayload = {
   sourceObjectKey: string;
 };
 
-export type AudioJobPayload = SeparateJobPayload | TempoJobPayload;
-export type AudioJobName = "separate" | "analyze_tempo";
+export type RenderExportPayload = {
+  jobId: string;
+  projectId: string;
+  userId: string;
+  timelineVersionId: string;
+};
+
+export type AudioJobPayload = SeparateJobPayload | TempoJobPayload | RenderExportPayload;
+export type AudioJobName = "separate" | "analyze_tempo" | "render_export";
 
 export const audioQueue = new Queue<AudioJobPayload>(env.AUDIO_QUEUE_NAME, {
   connection: { url: env.REDIS_URL },
@@ -56,4 +64,8 @@ export async function enqueueSeparation(payload: SeparateJobPayload): Promise<st
 
 export async function enqueueTempoAnalysis(payload: TempoJobPayload): Promise<string> {
   return enqueueAudioJob("analyze_tempo", payload);
+}
+
+export async function enqueueRenderExport(payload: RenderExportPayload): Promise<string> {
+  return enqueueAudioJob("render_export", payload);
 }

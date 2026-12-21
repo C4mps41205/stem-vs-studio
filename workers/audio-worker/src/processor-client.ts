@@ -1,4 +1,10 @@
 import { UnrecoverableError } from "bullmq";
+import {
+  expectedStems,
+  isStemKind,
+  type SeparationModel,
+  type StemKind,
+} from "./separation-models.js";
 
 const MAX_WAVEFORM_BYTES = 32 * 1024;
 const MAX_WAVEFORM_PEAKS = 2048;
@@ -8,11 +14,11 @@ export type SeparationPayload = {
   projectId: string;
   userId: string;
   sourceObjectKey: string;
-  model: "2stems" | "4stems" | "5stems";
+  model: SeparationModel;
 };
 
 export type ProcessedStem = {
-  stemKind: "vocals" | "drums" | "bass" | "piano" | "other";
+  stemKind: StemKind;
   name: string;
   objectKey: string;
   bucket: string;
@@ -40,24 +46,8 @@ export type ProcessorOutput = {
   waveforms: ProcessedWaveform[];
 };
 
-const expectedStems: Record<SeparationPayload["model"], ProcessedStem["stemKind"][]> = {
-  "2stems": ["vocals", "other"],
-  "4stems": ["vocals", "drums", "bass", "other"],
-  "5stems": ["vocals", "drums", "bass", "piano", "other"],
-};
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
-}
-
-function isStemKind(value: unknown): value is ProcessedStem["stemKind"] {
-  return (
-    value === "vocals" ||
-    value === "drums" ||
-    value === "bass" ||
-    value === "piano" ||
-    value === "other"
-  );
 }
 
 function validateOutput(
@@ -84,7 +74,7 @@ function validateOutput(
     throw new UnrecoverableError("Audio processor response does not match the requested job");
   }
 
-  const expected = expectedStems[payload.model];
+  const expected = expectedStems(payload.model);
   const stems: ProcessedStem[] = [];
   for (const candidate of output.stems) {
     if (!isRecord(candidate)) {
@@ -224,6 +214,38 @@ export type TempoAnalysisOutput = {
   beatCount: number;
   durationMs: number;
   confidence: number;
+};
+
+export type RenderExportPayload = {
+  jobId: string;
+  projectId: string;
+  userId: string;
+  timelineVersionId: string;
+  outputObjectKey: string;
+  bucket: string;
+  stems: Array<{
+    name: string;
+    objectKey: string;
+    stemKind: string;
+  }>;
+  click: {
+    bpm: number;
+    timeSignatureNum: number;
+    timeSignatureDen: number;
+    durationMs: number;
+    beatOffsetMs: number;
+    timbre: string;
+    subdivision: number;
+    accent: boolean;
+    countInBars: number;
+  };
+};
+
+export type RenderExportOutput = {
+  objectKey: string;
+  bucket: string;
+  sizeBytes: number;
+  format: string;
 };
 
 const MAX_TEMPO_MAP_ENTRIES = 1000;
@@ -386,4 +408,36 @@ export async function requestTempoAnalysis(
 ): Promise<TempoAnalysisOutput> {
   const body = await postToProcessor("/v1/analyze/tempo", payload, options);
   return validateTempoOutput(body, payload);
+}
+
+export async function requestRenderExport(
+  payload: RenderExportPayload,
+  options: { url: string; token: string; timeoutMs: number }
+): Promise<RenderExportOutput> {
+  const body = await postToProcessor("/v1/render/export", payload, options);
+  if (
+    !isRecord(body) ||
+    body.ok !== true ||
+    body.jobId !== payload.jobId ||
+    !isRecord(body.output)
+  ) {
+    throw new UnrecoverableError("Audio processor returned an invalid export response");
+  }
+  const output = body.output;
+  if (
+    typeof output.objectKey !== "string" ||
+    typeof output.bucket !== "string" ||
+    typeof output.sizeBytes !== "number" ||
+    !Number.isSafeInteger(output.sizeBytes) ||
+    output.sizeBytes <= 0 ||
+    typeof output.format !== "string"
+  ) {
+    throw new UnrecoverableError("Audio processor returned invalid export metadata");
+  }
+  return {
+    objectKey: output.objectKey,
+    bucket: output.bucket,
+    sizeBytes: output.sizeBytes,
+    format: output.format,
+  };
 }

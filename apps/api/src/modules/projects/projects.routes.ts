@@ -215,12 +215,32 @@ projectsRouter.put(
 
 projectsRouter.post("/projects/:projectId/export", async (req: AuthenticatedRequest, res) => {
   try {
-    res.json(await projectService.exportProject(req.user!.id, req.params.projectId));
+    res
+      .status(202)
+      .json(await jobService.createRenderExportJob(req.user!.id, req.params.projectId));
   } catch (err) {
     handleRouteError(err, res);
   }
 });
 
+projectsRouter.get(
+  "/projects/:projectId/exports/latest",
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json(await projectService.getLatestExport(req.user!.id, req.params.projectId));
+    } catch (err) {
+      handleRouteError(err, res);
+    }
+  }
+);
+
+projectsRouter.get("/exports/:exportId/url", async (req: AuthenticatedRequest, res) => {
+  try {
+    res.json(await projectService.getExportDownloadUrl(req.user!.id, req.params.exportId));
+  } catch (err) {
+    handleRouteError(err, res);
+  }
+});
 projectsRouter.get("/files/:fileId/url", async (req: AuthenticatedRequest, res) => {
   try {
     res.json(await projectService.getFileDownloadUrl(req.user!.id, req.params.fileId));

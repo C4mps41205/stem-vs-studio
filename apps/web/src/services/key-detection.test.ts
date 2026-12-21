@@ -170,6 +170,36 @@ describe("key detection math", () => {
       expect(result.confidence).toBeGreaterThan(0);
     });
 
+    it("preserves key notes that cancel when stereo audio is downmixed", async () => {
+      const length = SAMPLE_RATE;
+      const left = new Float32Array(length);
+      const right = new Float32Array(length);
+      for (let index = 0; index < length; index += 1) {
+        const time = index / SAMPLE_RATE;
+        const a = 0.3 * Math.sin(2 * Math.PI * 440 * time);
+        const c = 0.3 * Math.sin(2 * Math.PI * 261.63 * time);
+        const e = 0.3 * Math.sin(2 * Math.PI * 329.63 * time);
+        left[index] = a + c + e;
+        right[index] = a - c + e;
+      }
+
+      class StereoOfflineAudioContext {
+        constructor(_channels: number, _length: number, _sampleRate: number) {}
+        async decodeAudioData(_data: ArrayBuffer) {
+          return {
+            sampleRate: SAMPLE_RATE,
+            length,
+            numberOfChannels: 2,
+            getChannelData: (channel: number) => (channel === 0 ? left : right),
+          };
+        }
+      }
+
+      vi.stubGlobal("OfflineAudioContext", StereoOfflineAudioContext);
+      const result = await detectKey(new ArrayBuffer(16));
+      expect(result.key).toBe("Am");
+    });
+
     it("falls back to C when decoding fails", async () => {
       class FailingOfflineAudioContext {
         constructor(_channels: number, _length: number, _sampleRate: number) {}
