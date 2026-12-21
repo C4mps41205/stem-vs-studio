@@ -19,11 +19,12 @@ const props = defineProps<{
   projectId: string;
   sourceFileId: string | null;
   chordSegments: ChordEvent[];
+  chordSourceLabel?: string | null;
   currentTime: number;
   open: boolean;
 }>();
 
-const emit = defineEmits<{ open: []; close: [] }>();
+const emit = defineEmits<{ open: []; close: []; "request-chords": [] }>();
 
 const MIN_WIDTH = 320;
 const MAX_WIDTH = 640;
@@ -166,7 +167,7 @@ const lines = computed<LyricLine[]>(() => {
     const endMs = ranges[segmentIndex].endMs;
     const words = wordsForSegment(segment, endMs);
     for (const chord of chordsByLine.get(segmentIndex) ?? []) {
-      if (words.length === 0) continue;
+      if (chord.label === "N" || words.length === 0) continue;
       const index = chord.startMs <= segment.startMs ? 0 : findWordIndex(words, chord.startMs);
       words[index].chords.push(chord.label);
     }
@@ -548,6 +549,22 @@ onBeforeUnmount(() => {
             </p>
             <p v-else-if="jobError" class="text-rose-200" role="alert">{{ jobError }}</p>
             <p v-else class="text-emerald-200">{{ jobNotice }}</p>
+          </div>
+
+          <div
+            v-if="chordSourceLabel || chordSegments.length === 0"
+            class="flex items-center justify-between gap-2 text-[10px] text-muted"
+          >
+            <span v-if="chordSourceLabel">Chords: {{ chordSourceLabel }}</span>
+            <button
+              v-else
+              :disabled="jobBusy"
+              class="rounded border border-line px-2 py-1 font-medium hover:text-primary disabled:opacity-40"
+              type="button"
+              @click="emit('request-chords')"
+            >
+              Analyze chords for this mix
+            </button>
           </div>
 
           <ChordInspector v-if="displayedChord" :chord-label="displayedChord">

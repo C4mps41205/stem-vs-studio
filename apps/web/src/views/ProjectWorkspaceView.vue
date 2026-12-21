@@ -265,9 +265,16 @@ const trackChords = useTrackChords({
 });
 const chordPanelTrackId = ref<string | null>(null);
 const lyricsPanelOpen = ref(true);
-const sourceChordSegments = computed(() => {
+const lyricsChordData = computed(() => {
+  const analyses = Object.values(trackChords.analyses.value);
   const sourceFileId = project.value?.sourceFileId;
-  return sourceFileId ? (trackChords.analyses.value[sourceFileId]?.chords ?? []) : [];
+  const source = sourceFileId ? trackChords.analyses.value[sourceFileId] : undefined;
+  if (source) return { segments: source.chords, label: "Original mix" };
+  for (const stemKind of ["piano", "guitar", "other"]) {
+    const match = analyses.find((analysis) => analysis.stemKind === stemKind);
+    if (match) return { segments: match.chords, label: match.trackName };
+  }
+  return { segments: [], label: null };
 });
 
 function openTrackChords(track: WorkspaceTrack) {
@@ -284,6 +291,11 @@ function openTrackChords(track: WorkspaceTrack) {
 function closeTrackChords() {
   if (chordPanelTrackId.value) trackChords.cancel(chordPanelTrackId.value);
   chordPanelTrackId.value = null;
+}
+
+function requestLyricsChords() {
+  const source = workspaceTracks.value.find((track) => track.kind === "source");
+  if (source) void trackChords.analyze(source);
 }
 
 function reanalyzeTrackChords(track: WorkspaceTrack) {
@@ -744,13 +756,15 @@ onBeforeUnmount(() => {
           />
         </div>
         <LyricsPanel
-          :chord-segments="sourceChordSegments"
+          :chord-segments="lyricsChordData.segments"
+          :chord-source-label="lyricsChordData.label"
           :current-time="playback.currentTime.value"
           :open="lyricsPanelOpen"
           :project-id="project.id"
           :source-file-id="project.sourceFileId"
           @close="lyricsPanelOpen = false"
           @open="lyricsPanelOpen = true"
+          @request-chords="requestLyricsChords"
         />
       </div>
     </template>
