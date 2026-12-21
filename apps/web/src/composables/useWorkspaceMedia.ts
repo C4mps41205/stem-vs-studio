@@ -2,7 +2,7 @@ import { markRaw, nextTick, ref, type Ref } from "vue";
 import { ApiError, errorMessage } from "../services/api";
 import { downloadAudioFile, getFileMediaUrl, getFileWaveform } from "../services/audio-media";
 import { createSynchronizedPlayback } from "../services/audio-playback";
-import { detectKey, MAX_KEY_DETECTION_BYTES } from "../services/key-detection";
+import { detectKey, MAX_KEY_DETECTION_BYTES, type DetectedKey } from "../services/key-detection";
 import type { WorkspaceTrack } from "../services/workspace";
 
 type Playback = ReturnType<typeof createSynchronizedPlayback>;
@@ -37,6 +37,11 @@ export function useWorkspaceMedia(options: {
   const { playback, originalKey, request } = options;
   const objectUrls = new Map<string, string>();
   const downloadingTrackId = ref<string | null>(null);
+  const canRedetectKey = ref(false);
+  const keyDetectionBusy = ref(false);
+  const keyDetectionError = ref("");
+  let sourceAudioBlob: Blob | null = null;
+  let sourceAudioBlobVersion = 0;
 
   function releaseObjectUrl(trackId: string) {
     const url = objectUrls.get(trackId);
@@ -49,18 +54,45 @@ export function useWorkspaceMedia(options: {
   function releaseAllObjectUrls() {
     for (const url of objectUrls.values()) URL.revokeObjectURL(url);
     objectUrls.clear();
+    sourceAudioBlob = null;
+    canRedetectKey.value = false;
+    keyDetectionBusy.value = false;
+    keyDetectionError.value = "";
   }
 
-  async function detectOriginalKey(blob: Blob, version: number) {
+  async function detectOriginalKey(
+    blob: Blob,
+    version: number,
+    replaceExisting = false
+  ): Promise<DetectedKey | null> {
     // Only the leading, size-capped portion is analysed; detectKey also caps the buffer.
     const input =
       blob.size > MAX_KEY_DETECTION_BYTES ? blob.slice(0, MAX_KEY_DETECTION_BYTES) : blob;
     const audioData = await input.arrayBuffer().catch(() => null);
-    if (!audioData || version !== request().version) return;
+    if (!audioData || version !== request().version) return null;
     const result = await detectKey(audioData);
-    if (version !== request().version) return;
-    // A user-provided key always wins over the best-effort detection.
-    if (!originalKey.value) originalKey.value = result.key;
+    if (version !== request().version) return null;
+    // Initial detection preserves saved keys; explicit re-detection replaces them.
+    if (result.confidence > 0 && (replaceExisting || !originalKey.value))
+      originalKey.value = result.key;
+    return result;
+  }
+
+  async function redetectOriginalKey() {
+    const blob = sourceAudioBlob;
+    const version = sourceAudioBlobVersion;
+    if (!blob) return;
+    keyDetectionError.value = "";
+    keyDetectionBusy.value = true;
+    try {
+      const result = await detectOriginalKey(blob, version, true);
+      if (version !== request().version) return;
+      if (!result || result.confidence <= 0) {
+        keyDetectionError.value = "The key could not be detected from this audio.";
+      }
+    } finally {
+      if (version === request().version) keyDetectionBusy.value = false;
+    }
   }
 
   async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, version: number) {
@@ -89,8 +121,12 @@ export function useWorkspaceMedia(options: {
           objectUrls.set(track.id, playableUrl);
         }
         track.mediaUrl = playableUrl;
-        if (track.kind === "source" && preloaded.blob)
+        if (track.kind === "source" && preloaded.blob) {
+          sourceAudioBlob = preloaded.blob;
+          sourceAudioBlobVersion = version;
+          canRedetectKey.value = true;
           void detectOriginalKey(preloaded.blob, version);
+        }
       } catch (caught) {
         if (!stillCurrent() || isAbortError(caught)) return;
         track.mediaState =
@@ -156,11 +192,15 @@ export function useWorkspaceMedia(options: {
 
   return {
     downloadingTrackId,
+    canRedetectKey,
+    keyDetectionBusy,
+    keyDetectionError,
     releaseObjectUrl,
     releaseAllObjectUrls,
     loadTrackMedia,
     loadTracksWithConcurrency,
     retryTrack,
     downloadTrack,
+    redetectOriginalKey,
   };
 }

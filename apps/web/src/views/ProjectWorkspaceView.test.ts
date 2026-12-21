@@ -355,6 +355,47 @@ describe("project workspace", () => {
     }
   });
 
+  it("lets a user re-detect and replace a previously saved key", async () => {
+    const blob = {
+      size: 8,
+      arrayBuffer: vi.fn(async () => new ArrayBuffer(8)),
+      slice: vi.fn(),
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, blob: async () => blob }))
+    );
+    const restoreObjectUrls = stubObjectUrls();
+    mocks.getProjectDetails.mockResolvedValue({
+      id: "project-1",
+      name: "Test project",
+      status: "ready",
+      durationMs: 6000,
+      sourceFileId: "source-file",
+      originalKey: "A",
+      pitchOffset: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      tracks: [],
+    });
+    mocks.detectKey.mockResolvedValue({ key: "Am", confidence: 0.9 });
+
+    try {
+      const wrapper = mount(ProjectWorkspaceView);
+      await flushPromises();
+      expect(wrapper.get('button[aria-label^="Reset pitch"]').text()).toBe("A");
+
+      await wrapper.get('button[aria-label="Detect key again"]').trigger("click");
+      await vi.waitFor(() => {
+        expect(wrapper.get('button[aria-label^="Reset pitch"]').text()).toBe("Am");
+      });
+      expect(mocks.detectKey).toHaveBeenCalledTimes(2);
+      wrapper.unmount();
+    } finally {
+      restoreObjectUrls();
+    }
+  });
+
   it("restores the saved pitch offset and persists changes after the debounce", async () => {
     mocks.getProjectDetails.mockResolvedValue({
       id: "project-1",

@@ -16,6 +16,9 @@ const props = withDefaults(
     pitchOffset?: number;
     masterVolume?: number;
     gridUnit?: "beats" | "seconds";
+    canRedetectKey?: boolean;
+    keyDetectionBusy?: boolean;
+    keyDetectionError?: string;
   }>(),
   {
     trackLabel: "No track selected",
@@ -26,6 +29,9 @@ const props = withDefaults(
     pitchOffset: 0,
     masterVolume: 1,
     gridUnit: "beats",
+    canRedetectKey: false,
+    keyDetectionBusy: false,
+    keyDetectionError: "",
   }
 );
 
@@ -39,6 +45,7 @@ const emit = defineEmits<{
   "master-volume": [value: number];
   pitch: [delta: number];
   "reset-pitch": [];
+  "redetect-key": [];
   download: [];
 }>();
 
@@ -111,6 +118,15 @@ function togglePlayback() {
               @click="emit('download')"
             >
               Download current track
+            </button>
+            <button
+              aria-label="Detect key again"
+              class="flex w-full items-center rounded-md px-3 py-2 text-left text-xs font-medium text-muted hover:bg-panel-raised hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+              :disabled="!canRedetectKey || keyDetectionBusy"
+              type="button"
+              @click="emit('redetect-key')"
+            >
+              {{ keyDetectionBusy ? "Analyzing key…" : "Detect key again" }}
             </button>
           </div>
         </details>
@@ -243,5 +259,8 @@ function togglePlayback() {
       </div>
     </div>
     <p v-if="error" class="px-4 pb-2 text-xs text-rose-200 sm:px-6" role="alert">{{ error }}</p>
+    <p v-if="keyDetectionError" class="px-4 pb-2 text-xs text-rose-200 sm:px-6" role="alert">
+      {{ keyDetectionError }}
+    </p>
   </footer>
 </template>

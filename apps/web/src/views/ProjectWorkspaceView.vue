@@ -70,6 +70,7 @@ const {
 } = useWorkspacePlayback({
   workspaceRoot,
   getBpm: () => effectiveBpm.value,
+  getBeatOffsetMs: () => timeline.version.value?.beatOffsetMs ?? 0,
   getBeatsPerBar: () => beatsPerBar.value,
   pitchOffset,
   getMetronomeTrackId: () => metronomeTrackId,
@@ -243,6 +244,10 @@ const {
   loadTracksWithConcurrency,
   retryTrack,
   downloadTrack,
+  canRedetectKey,
+  keyDetectionBusy,
+  keyDetectionError,
+  redetectOriginalKey,
 } = useWorkspaceMedia({
   playback,
   originalKey,
@@ -694,12 +699,15 @@ onBeforeUnmount(() => {
         workspaceTracks.every((track) => track.mediaState !== 'loading') &&
         playback.controls.value.some((control) => control.available)
       "
+      :can-redetect-key="canRedetectKey"
       :current-time="playback.currentTime.value"
       :duration="playback.duration.value"
       :error="playback.error.value"
       :grid-unit="gridUnit"
       :is-playing="playback.isPlaying.value"
       :key-label="keyLabel"
+      :key-detection-busy="keyDetectionBusy"
+      :key-detection-error="keyDetectionError"
       :loop="loopEnabled"
       :master-volume="playback.masterVolume.value"
       :pitch-offset="pitchOffset"
@@ -711,6 +719,7 @@ onBeforeUnmount(() => {
       @pause="pausePlayback"
       @pitch="changePitch"
       @play="startPlayback"
+      @redetect-key="redetectOriginalKey"
       @reset-pitch="resetPitch"
       @rewind="seekBy(-5)"
       @seek="onTransportSeek"
