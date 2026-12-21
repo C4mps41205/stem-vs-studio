@@ -8,7 +8,7 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 
 ## Product Goal (MVP)
 - Upload audio (max 100 MB).
-- Separate stems with Spleeter (`2stems`, `4stems`, `5stems`) or Demucs (`htdemucs`, `htdemucs_ft`, `htdemucs_6s`, `hdemucs_mmi`, `mdx`, `mdx_extra`, `mdx_q`, `mdx_extra_q`).
+- Separate stems with Spleeter (`2stems`, `4stems`, `5stems`), Demucs (`htdemucs`, `htdemucs_ft`, `htdemucs_6s`, `hdemucs_mmi`, `mdx`, `mdx_extra`, `mdx_q`, `mdx_extra_q`), or Audio Separator (`as_mdxnet_voc_ft`, `as_mdxnet_inst_hq_3`, `as_kim_vocal_1`, `as_vr_vocal_4`).
 - Detect tempo/grid and support manual fixed-BPM workflow.
 - Build a simple VS timeline (click + guide cues) with drag/snap editing.
 - Export ZIP (stems + click + guide, WAV 48 kHz / 24-bit).
@@ -18,7 +18,7 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 - Backend: Node.js (TypeScript).
 - Database: PostgreSQL.
 - Queue: Redis + BullMQ.
-- Audio worker: Node.js/TypeScript + BullMQ; Python 3.10 processor in Docker (Spleeter, experimental Demucs, TensorFlow, PyTorch, and FFmpeg).
+- Audio worker: Node.js/TypeScript + BullMQ; Python 3.10 processor in Docker (Spleeter, experimental Demucs, experimental Audio Separator/UVR, TensorFlow, PyTorch, and FFmpeg).
 - Storage: S3-compatible (MinIO local / S3 prod) with signed URLs.
 - Auth: multi-user (email/password, email verification, strong password, password reset, optional TOTP 2FA + recovery codes).
 - Limits (MVP): 100 MB upload, 1 active job per user (extra jobs queued).
@@ -28,14 +28,14 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 - `apps/web` (Vue/TS): library + editor UI (mixer, timeline, inspector).
 - `apps/api` (Node/TS): auth, projects, timeline, jobs, exports, signed URLs.
 - `workers/audio-worker` (Node/TypeScript): BullMQ queue consumer and PostgreSQL state transitions.
-- `workers/audio-processor` (Python): Spleeter/Demucs processing and S3-compatible file transfer over a private HTTP API.
+- `workers/audio-processor` (Python): Spleeter/Demucs/Audio Separator processing and S3-compatible file transfer over a private HTTP API.
 - `PostgreSQL`: source of truth. `Redis/BullMQ`: job orchestration. `S3`: artifacts.
 
 ## Repository Layout
 - `apps/web` - Vue 3 + TypeScript web app (Vite)
 - `apps/api` - Node.js + TypeScript API (Express)
 - `workers/audio-worker` - Node.js/TypeScript BullMQ worker
-- `workers/audio-processor` - Python Spleeter and Demucs HTTP processor
+- `workers/audio-processor` - Python Spleeter, Demucs, and Audio Separator HTTP processor
 - `docs/` - product/engineering docs
 - `.ai-team/` - AI team protocol, context, and agent roles
 
@@ -54,6 +54,8 @@ npm run format:check
 ```
 
 Demucs is an experimental alternative and does not replace Spleeter. Its four-stem models produce vocals, drums, bass, and other; `htdemucs_6s` adds guitar and piano. Demucs runs on CPU and downloads model weights on first use. The upstream Demucs repository is no longer actively maintained.
+
+Audio Separator is an experimental CPU-only engine backed by `python-audio-separator` and a curated set of public UVR models. It produces vocals and instrumental (`other`) stems. The processor pins `audio-separator[cpu]==0.24.0`, the newest release compatible with the existing PyTorch 2.0/TensorFlow 2.12 stack; newer releases require PyTorch 2.3+. Model weights download on first use. Heavier RoFormer and MDX23C models are intentionally not exposed yet because CPU inference can exceed the job timeout on full-length songs.
 
 Separation models are defined by small registries per layer: `workers/audio-processor/src/separation_models.py`, `workers/audio-worker/src/separation-models.ts`, `apps/api/src/lib/separation-models.ts`, and `apps/web/src/services/separation-models.ts`. Adding a model there exposes it end to end; adding a new engine also requires a runner in `workers/audio-processor/src/audio.py`.
 

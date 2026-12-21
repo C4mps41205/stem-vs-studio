@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-SeparationEngine = Literal["spleeter", "demucs"]
+SeparationEngine = Literal["spleeter", "demucs", "audio-separator"]
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,9 @@ class SeparationModel:
     engine: SeparationEngine
     engine_model: str
     stems: tuple[str, ...]
+    # Canonical stem kind emitted as the engine's primary output. Only needed
+    # by engines that name outputs by role instead of by stem (audio-separator).
+    primary_stem: str | None = None
 
 
 SPLEETER_MODELS: tuple[SeparationModel, ...] = (
@@ -95,8 +98,39 @@ DEMUCS_MODELS: tuple[SeparationModel, ...] = (
     ),
 )
 
+AUDIO_SEPARATOR_MODELS: tuple[SeparationModel, ...] = (
+    SeparationModel(
+        id="as_mdxnet_voc_ft",
+        engine="audio-separator",
+        engine_model="UVR-MDX-NET-Voc_FT.onnx",
+        stems=("vocals", "other"),
+        primary_stem="vocals",
+    ),
+    SeparationModel(
+        id="as_mdxnet_inst_hq_3",
+        engine="audio-separator",
+        engine_model="UVR-MDX-NET-Inst_HQ_3.onnx",
+        stems=("vocals", "other"),
+        primary_stem="other",
+    ),
+    SeparationModel(
+        id="as_kim_vocal_1",
+        engine="audio-separator",
+        engine_model="Kim_Vocal_1.onnx",
+        stems=("vocals", "other"),
+        primary_stem="vocals",
+    ),
+    SeparationModel(
+        id="as_vr_vocal_4",
+        engine="audio-separator",
+        engine_model="4_HP-Vocal-UVR.pth",
+        stems=("vocals", "other"),
+        primary_stem="vocals",
+    ),
+)
+
 SEPARATION_MODELS: dict[str, SeparationModel] = {
-    model.id: model for model in (*SPLEETER_MODELS, *DEMUCS_MODELS)
+    model.id: model for model in (*SPLEETER_MODELS, *DEMUCS_MODELS, *AUDIO_SEPARATOR_MODELS)
 }
 SEPARATION_MODEL_IDS: tuple[str, ...] = tuple(SEPARATION_MODELS)
 

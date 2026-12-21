@@ -4,7 +4,7 @@
  * workers/audio-processor/src/separation_models.py when adding a model.
  */
 export type StemKind = "vocals" | "drums" | "bass" | "guitar" | "piano" | "other";
-export type SeparationEngine = "spleeter" | "demucs";
+export type SeparationEngine = "spleeter" | "demucs" | "audio-separator";
 
 export type SeparationModelInfo = {
   engine: SeparationEngine;
@@ -26,6 +26,10 @@ export const SEPARATION_MODELS = {
   mdx_extra: { engine: "demucs", stems: ["vocals", "drums", "bass", "other"] },
   mdx_q: { engine: "demucs", stems: ["vocals", "drums", "bass", "other"] },
   mdx_extra_q: { engine: "demucs", stems: ["vocals", "drums", "bass", "other"] },
+  as_mdxnet_voc_ft: { engine: "audio-separator", stems: ["vocals", "other"] },
+  as_mdxnet_inst_hq_3: { engine: "audio-separator", stems: ["vocals", "other"] },
+  as_kim_vocal_1: { engine: "audio-separator", stems: ["vocals", "other"] },
+  as_vr_vocal_4: { engine: "audio-separator", stems: ["vocals", "other"] },
 } as const satisfies Record<string, SeparationModelInfo>;
 
 export type SeparationModel = keyof typeof SEPARATION_MODELS;

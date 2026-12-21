@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -41,6 +42,10 @@ class StemOutput:
     display_name: str
     file_path: Path
 
+
+AUDIO_SEPARATOR_MODEL_DIR = Path(
+    os.environ.get("AUDIO_SEPARATOR_MODEL_DIR", "/tmp/audio-separator-models")
+)
 
 STEM_SAMPLE_RATE = 44100
 STEM_CHANNELS = 2
@@ -285,6 +290,53 @@ def run_demucs(
     return outputs
 
 
+def run_audio_separator(
+    *, job_id: str, input_path: Path, output_dir: Path, model: SeparationModel, timeout_seconds: int
+) -> list[StemOutput]:
+    if set(model.stems) != {"vocals", "other"}:
+        raise ValueError(f"audio-separator models must produce vocals and other: {model.id}")
+
+    primary_stem = model.primary_stem
+    if primary_stem is None or primary_stem not in {"vocals", "other"}:
+        raise ValueError(f"audio-separator model requires a valid primary_stem: {model.id}")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    AUDIO_SEPARATOR_MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    secondary_stem = "other" if primary_stem == "vocals" else "vocals"
+
+    # audio_separator.utils.cli has no __main__ entry point, so invoke main().
+    cmd = [
+        sys.executable,
+        "-c",
+        "from audio_separator.utils.cli import main; main()",
+        "-m",
+        model.engine_model,
+        "--output_dir",
+        str(output_dir),
+        "--model_file_dir",
+        str(AUDIO_SEPARATOR_MODEL_DIR),
+        "--output_format",
+        "WAV",
+        "--primary_output_name",
+        primary_stem,
+        "--secondary_output_name",
+        secondary_stem,
+        str(input_path),
+    ]
+    _run_engine_command(
+        cmd=cmd,
+        event_prefix="audio_separator",
+        engine_label="Audio Separator",
+        job_id=job_id,
+        model=model,
+        timeout_seconds=timeout_seconds,
+    )
+
+    outputs = _collect_stems(stem_dir=output_dir, model=model, engine_label="Audio Separator")
+    _log_completed(event_prefix="audio_separator", job_id=job_id, model=model, outputs=outputs)
+    return outputs
+
+
 SeparationRunner = Callable[..., list[StemOutput]]
 
 
@@ -294,6 +346,7 @@ def _engine_runners() -> dict[str, SeparationRunner]:
     return {
         "spleeter": run_spleeter,
         "demucs": run_demucs,
+        "audio-separator": run_audio_separator,
     }
 
 

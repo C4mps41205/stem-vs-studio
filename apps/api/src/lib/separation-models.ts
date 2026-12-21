@@ -15,6 +15,10 @@ export const SEPARATION_MODEL_IDS = [
   "mdx_extra",
   "mdx_q",
   "mdx_extra_q",
+  "as_mdxnet_voc_ft",
+  "as_mdxnet_inst_hq_3",
+  "as_kim_vocal_1",
+  "as_vr_vocal_4",
 ] as const;
 
 export type SeparationModel = (typeof SEPARATION_MODEL_IDS)[number];
