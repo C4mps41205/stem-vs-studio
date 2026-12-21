@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
 import { authenticatedRequest } from "./auth";
-import { SEPARATION_MODEL_IDS, SEPARATION_MODELS } from "./separation-models";
+import { modelsForEngine, SEPARATION_MODEL_IDS, SEPARATION_MODELS } from "./separation-models";
 import {
   completeAudioUpload,
   createSeparationJob,
@@ -214,6 +214,15 @@ describe("audio separation flow", () => {
         "mdx_extra_q",
       ])
     );
+  });
+
+  it("groups the curated audio-separator models under their engine", () => {
+    expect(modelsForEngine("audio-separator").map((model) => model.value)).toEqual([
+      "as_mdxnet_voc_ft",
+      "as_mdxnet_inst_hq_3",
+      "as_kim_vocal_1",
+      "as_vr_vocal_4",
+    ]);
   });
 
   it("submits and parses a Demucs separation job", async () => {

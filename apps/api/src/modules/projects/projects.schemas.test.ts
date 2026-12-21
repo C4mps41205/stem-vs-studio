@@ -10,7 +10,7 @@ import {
 } from "./projects.schemas.js";
 
 describe("separation model input", () => {
-  it("accepts every registered Spleeter and Demucs model", () => {
+  it("accepts every registered separation model", () => {
     for (const modelId of SEPARATION_MODEL_IDS) {
       expect(separationModelSchema.parse(modelId)).toBe(modelId);
     }

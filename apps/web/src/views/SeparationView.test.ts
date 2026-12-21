@@ -137,6 +137,8 @@ describe("SeparationView", () => {
 
     expect(wrapper.text()).toContain("3 models");
     expect(wrapper.text()).toContain("8 models");
+    expect(wrapper.text()).toContain("4 models");
+    expect(wrapper.find('[data-testid="model-card-as_mdxnet_voc_ft"]').exists()).toBe(true);
 
     const defaultCard = wrapper.get('[data-testid="model-card-htdemucs"]');
     expect(defaultCard.attributes("aria-checked")).toBe("false");

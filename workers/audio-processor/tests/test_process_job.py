@@ -12,13 +12,14 @@ from unittest.mock import patch
 from src.audio import (
     StemOutput,
     convert_stem_to_pcm16,
+    run_audio_separator,
     run_demucs,
     run_separation,
     run_spleeter,
 )
 from src.config import Config
 from src.process_job import JobProcessingError, parse_payload, process, stem_output_key
-from src.separation_models import SEPARATION_MODEL_IDS, get_separation_model
+from src.separation_models import SEPARATION_MODEL_IDS, SeparationModel, get_separation_model
 
 
 PAYLOAD = {
@@ -444,12 +445,152 @@ class ProcessJobTests(unittest.TestCase):
                         timeout_seconds=1,
                     )
 
+    def test_audio_separator_writes_expected_stems_and_logs_completion(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            input_path = root / "source.wav"
+            output_dir = root / "output"
+            model_dir = root / "models"
+
+            def fake_run(cmd, **kwargs):
+                output_dir.mkdir(parents=True, exist_ok=True)
+                (output_dir / "vocals.wav").write_bytes(b"vocals")
+                (output_dir / "other.wav").write_bytes(b"other")
+                return subprocess.CompletedProcess(args=cmd, returncode=0)
+
+            output = StringIO()
+            with (
+                patch("src.audio.subprocess.run", side_effect=fake_run) as run,
+                patch("src.audio.AUDIO_SEPARATOR_MODEL_DIR", model_dir),
+                redirect_stdout(output),
+            ):
+                stems = run_audio_separator(
+                    job_id=PAYLOAD["jobId"],
+                    input_path=input_path,
+                    output_dir=output_dir,
+                    model=get_separation_model("as_mdxnet_voc_ft"),
+                    timeout_seconds=900,
+                )
+
+        cmd = run.call_args.args[0]
+        self.assertEqual(
+            cmd[1:3], ["-c", "from audio_separator.utils.cli import main; main()"]
+        )
+        self.assertEqual(cmd[cmd.index("-m") + 1], "UVR-MDX-NET-Voc_FT.onnx")
+        self.assertEqual(cmd[cmd.index("--output_dir") + 1], str(output_dir))
+        self.assertEqual(cmd[cmd.index("--model_file_dir") + 1], str(model_dir))
+        self.assertEqual(cmd[cmd.index("--output_format") + 1], "WAV")
+        self.assertEqual(cmd[cmd.index("--primary_output_name") + 1], "vocals")
+        self.assertEqual(cmd[cmd.index("--secondary_output_name") + 1], "other")
+        self.assertEqual(cmd[-1], str(input_path))
+        self.assertEqual([stem.stem_kind for stem in stems], ["vocals", "other"])
+        logs = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual(
+            [entry["event"] for entry in logs],
+            ["audio_separator_started", "audio_separator_completed"],
+        )
+        self.assertEqual(logs[-1]["model"], "as_mdxnet_voc_ft")
+
+    def test_audio_separator_instrumental_model_swaps_output_names(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            output_dir = root / "output"
+
+            def fake_run(cmd, **kwargs):
+                output_dir.mkdir(parents=True, exist_ok=True)
+                (output_dir / "vocals.wav").write_bytes(b"vocals")
+                (output_dir / "other.wav").write_bytes(b"other")
+                return subprocess.CompletedProcess(args=cmd, returncode=0)
+
+            with (
+                patch("src.audio.subprocess.run", side_effect=fake_run) as run,
+                patch("src.audio.AUDIO_SEPARATOR_MODEL_DIR", root / "models"),
+            ):
+                run_audio_separator(
+                    job_id=PAYLOAD["jobId"],
+                    input_path=root / "source.wav",
+                    output_dir=output_dir,
+                    model=get_separation_model("as_mdxnet_inst_hq_3"),
+                    timeout_seconds=900,
+                )
+
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[cmd.index("--primary_output_name") + 1], "other")
+        self.assertEqual(cmd[cmd.index("--secondary_output_name") + 1], "vocals")
+
+    def test_audio_separator_requires_explicit_primary_stem(self) -> None:
+        model = SeparationModel(
+            id="as_unmapped",
+            engine="audio-separator",
+            engine_model="unmapped.onnx",
+            stems=("vocals", "other"),
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            with self.assertRaisesRegex(ValueError, "primary_stem"):
+                run_audio_separator(
+                    job_id=PAYLOAD["jobId"],
+                    input_path=root / "source.wav",
+                    output_dir=root / "output",
+                    model=model,
+                    timeout_seconds=900,
+                )
+
+    def test_audio_separator_registry_declares_primary_stems(self) -> None:
+        for model_id in SEPARATION_MODEL_IDS:
+            model = get_separation_model(model_id)
+            if model.engine == "audio-separator":
+                self.assertIn(model.primary_stem, {"vocals", "other"}, model_id)
+
+    def test_audio_separator_rejects_unexpected_stem_set(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            output_dir = root / "output"
+
+            def fake_run(cmd, **kwargs):
+                output_dir.mkdir(parents=True, exist_ok=True)
+                (output_dir / "vocals.wav").write_bytes(b"vocals")
+                return subprocess.CompletedProcess(args=cmd, returncode=0)
+
+            with (
+                patch("src.audio.subprocess.run", side_effect=fake_run),
+                patch("src.audio.AUDIO_SEPARATOR_MODEL_DIR", root / "models"),
+                self.assertRaisesRegex(RuntimeError, "unexpected stems"),
+            ):
+                run_audio_separator(
+                    job_id=PAYLOAD["jobId"],
+                    input_path=root / "source.wav",
+                    output_dir=output_dir,
+                    model=get_separation_model("as_mdxnet_voc_ft"),
+                    timeout_seconds=900,
+                )
+
+    def test_audio_separator_timeout_is_reported_as_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            with (
+                patch(
+                    "src.audio.subprocess.run",
+                    side_effect=subprocess.TimeoutExpired(cmd="audio-separator", timeout=1),
+                ),
+                patch("src.audio.AUDIO_SEPARATOR_MODEL_DIR", root / "models"),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "processing limit"):
+                    run_audio_separator(
+                        job_id=PAYLOAD["jobId"],
+                        input_path=root / "source.wav",
+                        output_dir=root / "output",
+                        model=get_separation_model("as_mdxnet_voc_ft"),
+                        timeout_seconds=1,
+                    )
+
     def test_run_separation_dispatches_by_engine(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             with (
                 patch("src.audio.run_spleeter", return_value=[]) as spleeter,
                 patch("src.audio.run_demucs", return_value=[]) as demucs,
+                patch("src.audio.run_audio_separator", return_value=[]) as audio_separator,
             ):
                 run_separation(
                     job_id=PAYLOAD["jobId"],
@@ -471,6 +612,20 @@ class ProcessJobTests(unittest.TestCase):
                 demucs.assert_called_once()
                 self.assertEqual(
                     demucs.call_args.kwargs["model"], get_separation_model("htdemucs")
+                )
+                audio_separator.assert_not_called()
+
+                run_separation(
+                    job_id=PAYLOAD["jobId"],
+                    input_path=root / "source.wav",
+                    output_dir=root / "stems",
+                    model=get_separation_model("as_vr_vocal_4"),
+                    timeout_seconds=10,
+                )
+                audio_separator.assert_called_once()
+                self.assertEqual(
+                    audio_separator.call_args.kwargs["model"],
+                    get_separation_model("as_vr_vocal_4"),
                 )
 
 

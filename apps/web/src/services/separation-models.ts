@@ -4,7 +4,7 @@
  * and workers/audio-processor/src/separation_models.py when adding a model.
  */
 export type StemKind = "vocals" | "drums" | "bass" | "guitar" | "piano" | "other";
-export type SeparationEngine = "spleeter" | "demucs";
+export type SeparationEngine = "spleeter" | "demucs" | "audio-separator";
 
 export const STEM_LABELS: Record<StemKind, string> = {
   vocals: "Vocals",
@@ -18,6 +18,7 @@ export const STEM_LABELS: Record<StemKind, string> = {
 export const SEPARATION_ENGINES = [
   { id: "spleeter", label: "Spleeter", vendor: "Deezer" },
   { id: "demucs", label: "Demucs", vendor: "Meta (Facebook)" },
+  { id: "audio-separator", label: "Audio Separator", vendor: "UVR / Nomad Karaoke" },
 ] as const;
 
 export type SeparationEngineInfo = (typeof SEPARATION_ENGINES)[number];
@@ -34,6 +35,10 @@ export const SEPARATION_MODEL_IDS = [
   "mdx_extra",
   "mdx_q",
   "mdx_extra_q",
+  "as_mdxnet_voc_ft",
+  "as_mdxnet_inst_hq_3",
+  "as_kim_vocal_1",
+  "as_vr_vocal_4",
 ] as const;
 
 export type SeparationModel = (typeof SEPARATION_MODEL_IDS)[number];
@@ -58,6 +63,8 @@ export type SeparationModelOption = SeparationModelDefinition & {
 const SPLEETER_ESTIMATE = "Estimated: ~45s";
 const DEMUCS_ESTIMATE = "CPU processing time varies with track length";
 const DEMUCS_NOTE = "Runs on CPU; model weights download on first use.";
+const AUDIO_SEPARATOR_ESTIMATE = "CPU processing time varies with track length";
+const AUDIO_SEPARATOR_NOTE = "Runs on CPU; model weights (64-121 MB) download on first use.";
 
 const MODEL_DEFINITIONS = [
   {
@@ -192,6 +199,54 @@ const MODEL_DEFINITIONS = [
     stems: ["vocals", "drums", "bass", "other"],
     estimatedTime: DEMUCS_ESTIMATE,
     note: DEMUCS_NOTE,
+    experimental: true,
+  },
+  {
+    value: "as_mdxnet_voc_ft",
+    engine: "audio-separator",
+    label: "Audio Separator · MDX-Net Voc FT",
+    shortLabel: "MDX Voc FT",
+    icon: "fa-solid fa-microphone-lines",
+    description: "MDX-Net vocal-focused model: vocals and instrumental",
+    stems: ["vocals", "other"],
+    estimatedTime: AUDIO_SEPARATOR_ESTIMATE,
+    note: AUDIO_SEPARATOR_NOTE,
+    experimental: true,
+  },
+  {
+    value: "as_mdxnet_inst_hq_3",
+    engine: "audio-separator",
+    label: "Audio Separator · MDX-Net Inst HQ 3",
+    shortLabel: "MDX Inst HQ",
+    icon: "fa-solid fa-wave-square",
+    description: "MDX-Net instrumental-focused model: vocals and instrumental",
+    stems: ["vocals", "other"],
+    estimatedTime: AUDIO_SEPARATOR_ESTIMATE,
+    note: AUDIO_SEPARATOR_NOTE,
+    experimental: true,
+  },
+  {
+    value: "as_kim_vocal_1",
+    engine: "audio-separator",
+    label: "Audio Separator · Kim Vocal 1",
+    shortLabel: "Kim Vocal",
+    icon: "fa-solid fa-music",
+    description: "MDX-Net Kim vocal model: vocals and instrumental",
+    stems: ["vocals", "other"],
+    estimatedTime: AUDIO_SEPARATOR_ESTIMATE,
+    note: AUDIO_SEPARATOR_NOTE,
+    experimental: true,
+  },
+  {
+    value: "as_vr_vocal_4",
+    engine: "audio-separator",
+    label: "Audio Separator · VR Vocal 4",
+    shortLabel: "VR Vocal 4",
+    icon: "fa-solid fa-headphones",
+    description: "VR architecture vocal model: vocals and instrumental",
+    stems: ["vocals", "other"],
+    estimatedTime: AUDIO_SEPARATOR_ESTIMATE,
+    note: AUDIO_SEPARATOR_NOTE,
     experimental: true,
   },
 ] as const satisfies readonly SeparationModelOption[];
