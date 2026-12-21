@@ -71,12 +71,22 @@ function updateClick<K extends keyof ClickSettings>(key: K, value: ClickSettings
       <div class="flex min-w-0 items-center gap-2">
         <BaseButton :to="'/separate'" variant="primary">Separate Stems</BaseButton>
         <BaseButton
+          :aria-busy="tempoAnalysisLoading"
           :disabled="tempoAnalysisLoading || loadState === 'loading'"
-          :class="tempoAnalysisLoading ? 'bg-accent-strong text-accent-strong' : ''"
+          class="min-w-[10.5rem]"
           variant="secondary"
           type="button"
           @click="emit('createTempoAnalysis')"
         >
+          <i
+            aria-hidden="true"
+            :class="
+              tempoAnalysisLoading
+                ? 'fa-solid fa-circle-notch animate-spin'
+                : 'fa-solid fa-gauge-high'
+            "
+            class="text-base"
+          />
           {{ tempoAnalysisLoading ? "Analyzing…" : "Analyze Tempo" }}
         </BaseButton>
         <BaseButton

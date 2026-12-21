@@ -281,6 +281,11 @@ describe("project workspace", () => {
     expect(analyzeButton).toBeDefined();
     await analyzeButton!.trigger("click");
     await flushPromises();
+
+    expect(mocks.createTempoAnalysisJob).toHaveBeenCalledWith("project-1", expect.any(AbortSignal));
+    expect(analyzeButton!.attributes("aria-busy")).toBe("true");
+    expect(analyzeButton!.attributes("disabled")).toBeDefined();
+    expect(analyzeButton!.text()).toContain("Analyzing…");
     expect(wrapper.text()).toContain("Tempo analysis job created. Detecting tempo…");
 
     await vi.advanceTimersByTimeAsync(2000);
@@ -289,6 +294,92 @@ describe("project workspace", () => {
     expect(mocks.getTempoAnalysisJob).toHaveBeenCalledWith("tempo-job-1", expect.any(AbortSignal));
     expect(wrapper.text()).toContain("Tempo analysis complete. Metronome set to 136 BPM.");
     expect(wrapper.get('input[type="number"]').element).toHaveProperty("value", "136");
+    expect(analyzeButton!.attributes("disabled")).toBeUndefined();
+    expect(analyzeButton!.attributes("aria-busy")).toBe("false");
+    expect(analyzeButton!.text()).toContain("Analyze Tempo");
+    wrapper.unmount();
+  });
+
+  it("shows an error and re-enables the button when tempo analysis creation fails", async () => {
+    mocks.createTempoAnalysisJob.mockRejectedValueOnce(new Error("Tempo service unavailable"));
+    const wrapper = mount(ProjectWorkspaceView);
+    await flushPromises();
+
+    const analyzeButton = wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("Analyze Tempo"));
+    expect(analyzeButton).toBeDefined();
+    await analyzeButton!.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Tempo service unavailable");
+    expect(analyzeButton!.attributes("disabled")).toBeUndefined();
+    expect(analyzeButton!.text()).toContain("Analyze Tempo");
+    wrapper.unmount();
+  });
+
+  it("shows a job failure message and re-enables the button when polling returns failed", async () => {
+    vi.useFakeTimers();
+    mocks.getTempoAnalysisJob.mockResolvedValueOnce({
+      id: "tempo-job-1",
+      projectId: "project-1",
+      type: "analyze_tempo",
+      status: "failed",
+      errorMessage: "No clear tempo found.",
+    });
+    const wrapper = mount(ProjectWorkspaceView);
+    await flushPromises();
+
+    const analyzeButton = wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("Analyze Tempo"));
+    await analyzeButton!.trigger("click");
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("No clear tempo found.");
+    expect(analyzeButton!.attributes("disabled")).toBeUndefined();
+    expect(analyzeButton!.text()).toContain("Analyze Tempo");
+    wrapper.unmount();
+  });
+
+  it("surfaces timeline refresh errors after a successful tempo analysis", async () => {
+    vi.useFakeTimers();
+    mocks.getTimeline
+      .mockResolvedValueOnce({
+        id: "tv1",
+        projectId: "project-1",
+        versionNumber: 1,
+        source: "manual",
+        bpmMode: "fixed",
+        bpm: 120,
+        beatOffsetMs: 0,
+        timeSignatureNum: 4,
+        timeSignatureDen: 4,
+        tempoMap: [],
+        clickSettings: { timbre: "click", subdivision: "1", accent: true, countInBars: 1 },
+        createdAt: "2026-01-01T00:00:00.000Z",
+        markers: [],
+        guideCues: [],
+      })
+      .mockRejectedValueOnce(new Error("Timeline unavailable"));
+
+    const wrapper = mount(ProjectWorkspaceView);
+    await flushPromises();
+
+    const analyzeButton = wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("Analyze Tempo"));
+    await analyzeButton!.trigger("click");
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Tempo was detected, but the timeline could not be refreshed");
+    expect(wrapper.text()).toContain("Timeline unavailable");
+    expect(analyzeButton!.attributes("disabled")).toBeUndefined();
+    expect(analyzeButton!.text()).toContain("Analyze Tempo");
     wrapper.unmount();
   });
 

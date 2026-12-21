@@ -18,11 +18,7 @@ import {
   type ExportSummary,
   type ProjectDetails,
 } from "../services/projects";
-import {
-  createTempoAnalysisJob,
-  getTempoAnalysisJob,
-  type TempoAnalysisJob,
-} from "../services/projects";
+import { createTempoAnalysisJob, getTempoAnalysisJob } from "../services/projects";
 import {
   getSeparationJob,
   listProjectSeparationJobs,
@@ -111,7 +107,6 @@ const exportError = ref("");
 const exportNotice = ref("");
 let exportPollTimer: number | null = null;
 
-const tempoAnalysisJob = ref<TempoAnalysisJob | null>(null);
 const tempoAnalysisLoading = ref(false);
 const tempoAnalysisError = ref("");
 const tempoAnalysisNotice = ref("");
@@ -165,12 +160,10 @@ async function createTempoAnalysis() {
   tempoAnalysisNotice.value = "";
   try {
     let job = await createTempoAnalysisJob(projectId, controller.signal);
-    tempoAnalysisJob.value = job;
     tempoAnalysisNotice.value = "Tempo analysis job created. Detecting tempo…";
     while (job.status === "queued" || job.status === "running") {
       await waitForTempoAnalysis(controller.signal);
       job = await getTempoAnalysisJob(job.id, controller.signal);
-      tempoAnalysisJob.value = job;
     }
     if (job.status === "failed") {
       throw new Error(job.errorMessage || "Tempo analysis failed.");
