@@ -320,3 +320,64 @@ export async function getExportDownloadUrl(
     expiresAt: response.expiresAt as string | null,
   };
 }
+
+/** Tempo analysis job service functions. */
+export type TempoAnalysisJob = {
+  id: string;
+  projectId: string;
+  type: "analyze_tempo";
+  status: "queued" | "running" | "succeeded" | "failed";
+  errorMessage: string | null;
+};
+
+const tempoAnalysisStatuses: TempoAnalysisJob["status"][] = [
+  "queued",
+  "running",
+  "succeeded",
+  "failed",
+];
+
+function parseTempoAnalysisJob(value: unknown): TempoAnalysisJob {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    typeof value.projectId !== "string" ||
+    value.type !== "analyze_tempo" ||
+    !tempoAnalysisStatuses.includes(value.status as TempoAnalysisJob["status"]) ||
+    !(value.errorMessage === null || typeof value.errorMessage === "string")
+  ) {
+    throw new ApiError(
+      502,
+      "invalid_tempo_response",
+      "The API returned an invalid tempo analysis job."
+    );
+  }
+  return {
+    id: value.id,
+    projectId: value.projectId,
+    type: "analyze_tempo",
+    status: value.status as TempoAnalysisJob["status"],
+    errorMessage: value.errorMessage,
+  };
+}
+
+export async function createTempoAnalysisJob(
+  projectId: string,
+  signal?: AbortSignal
+): Promise<TempoAnalysisJob> {
+  const response = await authenticatedRequest<unknown>(
+    `/api/projects/${encodeURIComponent(projectId)}/tempo-analysis`,
+    { method: "POST", signal }
+  );
+  return parseTempoAnalysisJob(response);
+}
+
+export async function getTempoAnalysisJob(
+  jobId: string,
+  signal?: AbortSignal
+): Promise<TempoAnalysisJob> {
+  const response = await authenticatedRequest<unknown>(`/api/jobs/${encodeURIComponent(jobId)}`, {
+    signal,
+  });
+  return parseTempoAnalysisJob(response);
+}

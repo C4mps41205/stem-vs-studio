@@ -295,17 +295,21 @@ export async function detectKey(audioData: ArrayBuffer): Promise<DetectedKey> {
     const fftSize = Math.min(ANALYSIS_FFT_SIZE, 2 ** Math.floor(Math.log2(frameCount)));
     if (!isPowerOfTwo(fftSize)) return fallback;
 
-    const mono = new Float32Array(frameCount);
-    for (let channel = 0; channel < channelCount; channel += 1) {
-      const data = buffer.getChannelData(channel);
-      for (let index = 0; index < frameCount; index += 1) mono[index] += data[index] / channelCount;
-    }
+    // Analyze channels independently so out-of-phase notes do not cancel in a mono sum.
+    const channels = Array.from({ length: channelCount }, (_, channel) =>
+      buffer.getChannelData(channel)
+    );
 
     const chroma = new Array<number>(12).fill(0);
     let analysedFrames = 0;
     for (let start = 0; start + fftSize <= frameCount; start += fftSize) {
-      const magnitudes = computeMagnitudeSpectrum(mono.subarray(start, start + fftSize), fftSize);
-      accumulateChroma(magnitudes, buffer.sampleRate, fftSize, chroma);
+      for (const channel of channels) {
+        const magnitudes = computeMagnitudeSpectrum(
+          channel.subarray(start, start + fftSize),
+          fftSize
+        );
+        accumulateChroma(magnitudes, buffer.sampleRate, fftSize, chroma);
+      }
       analysedFrames += 1;
       if (analysedFrames % YIELD_EVERY_FRAMES === 0) await yieldToEventLoop();
     }

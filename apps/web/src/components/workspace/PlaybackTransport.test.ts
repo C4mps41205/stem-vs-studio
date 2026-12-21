@@ -36,6 +36,25 @@ describe("playback transport", () => {
     ).toBeDefined();
   });
 
+  it("only enables key re-detection when source audio is available", async () => {
+    const wrapper = mount(PlaybackTransport, {
+      props: {
+        isPlaying: false,
+        currentTime: 0,
+        duration: 120,
+        error: "",
+        canPlay: true,
+      },
+    });
+
+    expect(
+      wrapper.get('button[aria-label="Detect key again"]').attributes("disabled")
+    ).toBeDefined();
+    await wrapper.setProps({ canRedetectKey: true });
+    await wrapper.get('button[aria-label="Detect key again"]').trigger("click");
+    expect(wrapper.emitted("redetect-key")).toHaveLength(1);
+  });
+
   it("emits pitch changes and a reset from the key controls", async () => {
     const wrapper = mount(PlaybackTransport, {
       props: {

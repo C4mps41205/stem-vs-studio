@@ -7,6 +7,9 @@ import ProjectWorkspaceView from "./ProjectWorkspaceView.vue";
 const mocks = vi.hoisted(() => ({
   route: { params: { projectId: "project-1" }, query: { jobId: "job-1" } },
   getProjectDetails: vi.fn(),
+  createTempoAnalysisJob: vi.fn(),
+  getTempoAnalysisJob: vi.fn(),
+  getTimeline: vi.fn(),
   updatePlaybackPreferences: vi.fn(),
   getSeparationJob: vi.fn(),
   getFileMediaUrl: vi.fn(),
@@ -32,27 +35,14 @@ vi.mock("vue-router", () => ({
 }));
 
 vi.mock("../services/projects", () => ({
+  createTempoAnalysisJob: mocks.createTempoAnalysisJob,
+  getTempoAnalysisJob: mocks.getTempoAnalysisJob,
   getProjectDetails: mocks.getProjectDetails,
   updatePlaybackPreferences: mocks.updatePlaybackPreferences,
 }));
 
 vi.mock("../services/timeline", () => ({
-  getTimeline: vi.fn(async () => ({
-    id: "tv1",
-    projectId: "project-1",
-    versionNumber: 1,
-    source: "manual",
-    bpmMode: "fixed",
-    bpm: 120,
-    beatOffsetMs: 0,
-    timeSignatureNum: 4,
-    timeSignatureDen: 4,
-    tempoMap: [],
-    clickSettings: { timbre: "click", subdivision: "1", accent: true, countInBars: 1 },
-    createdAt: "2026-01-01T00:00:00.000Z",
-    markers: [],
-    guideCues: [],
-  })),
+  getTimeline: mocks.getTimeline,
   createTimelineVersion: vi.fn(),
   listTimelineVersions: vi.fn(),
   setCurrentTimelineVersion: vi.fn(),
@@ -126,6 +116,36 @@ describe("project workspace", () => {
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
       tracks: [],
+    });
+    mocks.getTimeline.mockResolvedValue({
+      id: "tv1",
+      projectId: "project-1",
+      versionNumber: 1,
+      source: "manual",
+      bpmMode: "fixed",
+      bpm: 120,
+      beatOffsetMs: 0,
+      timeSignatureNum: 4,
+      timeSignatureDen: 4,
+      tempoMap: [],
+      clickSettings: { timbre: "click", subdivision: "1", accent: true, countInBars: 1 },
+      createdAt: "2026-01-01T00:00:00.000Z",
+      markers: [],
+      guideCues: [],
+    });
+    mocks.createTempoAnalysisJob.mockResolvedValue({
+      id: "tempo-job-1",
+      projectId: "project-1",
+      type: "analyze_tempo",
+      status: "queued",
+      errorMessage: null,
+    });
+    mocks.getTempoAnalysisJob.mockResolvedValue({
+      id: "tempo-job-1",
+      projectId: "project-1",
+      type: "analyze_tempo",
+      status: "succeeded",
+      errorMessage: null,
     });
     mocks.getSeparationJob.mockResolvedValue({
       id: "job-1",
@@ -234,6 +254,135 @@ describe("project workspace", () => {
     expect(mocks.pitchShift.setSemitones).toHaveBeenLastCalledWith(0);
   });
 
+  it("polls tempo analysis and applies the detected BPM to the metronome", async () => {
+    const wrapper = mount(ProjectWorkspaceView);
+    await flushPromises();
+    vi.useFakeTimers();
+    mocks.getTimeline.mockResolvedValueOnce({
+      id: "tv2",
+      projectId: "project-1",
+      versionNumber: 2,
+      source: "auto",
+      bpmMode: "fixed",
+      bpm: 136,
+      beatOffsetMs: 0,
+      timeSignatureNum: 4,
+      timeSignatureDen: 4,
+      tempoMap: [{ positionMs: 0, bpm: 136 }],
+      clickSettings: { timbre: "click", subdivision: "1", accent: true, countInBars: 1 },
+      createdAt: "2026-01-01T00:00:00.000Z",
+      markers: [],
+      guideCues: [],
+    });
+
+    const analyzeButton = wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("Analyze Tempo"));
+    expect(analyzeButton).toBeDefined();
+    await analyzeButton!.trigger("click");
+    await flushPromises();
+
+    expect(mocks.createTempoAnalysisJob).toHaveBeenCalledWith("project-1", expect.any(AbortSignal));
+    expect(analyzeButton!.attributes("aria-busy")).toBe("true");
+    expect(analyzeButton!.attributes("disabled")).toBeDefined();
+    expect(analyzeButton!.text()).toContain("Analyzing…");
+    expect(wrapper.text()).toContain("Tempo analysis job created. Detecting tempo…");
+
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushPromises();
+
+    expect(mocks.getTempoAnalysisJob).toHaveBeenCalledWith("tempo-job-1", expect.any(AbortSignal));
+    expect(wrapper.text()).toContain("Tempo analysis complete. Metronome set to 136 BPM.");
+    expect(wrapper.get('input[type="number"]').element).toHaveProperty("value", "136");
+    expect(analyzeButton!.attributes("disabled")).toBeUndefined();
+    expect(analyzeButton!.attributes("aria-busy")).toBe("false");
+    expect(analyzeButton!.text()).toContain("Analyze Tempo");
+    wrapper.unmount();
+  });
+
+  it("shows an error and re-enables the button when tempo analysis creation fails", async () => {
+    mocks.createTempoAnalysisJob.mockRejectedValueOnce(new Error("Tempo service unavailable"));
+    const wrapper = mount(ProjectWorkspaceView);
+    await flushPromises();
+
+    const analyzeButton = wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("Analyze Tempo"));
+    expect(analyzeButton).toBeDefined();
+    await analyzeButton!.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Tempo service unavailable");
+    expect(analyzeButton!.attributes("disabled")).toBeUndefined();
+    expect(analyzeButton!.text()).toContain("Analyze Tempo");
+    wrapper.unmount();
+  });
+
+  it("shows a job failure message and re-enables the button when polling returns failed", async () => {
+    vi.useFakeTimers();
+    mocks.getTempoAnalysisJob.mockResolvedValueOnce({
+      id: "tempo-job-1",
+      projectId: "project-1",
+      type: "analyze_tempo",
+      status: "failed",
+      errorMessage: "No clear tempo found.",
+    });
+    const wrapper = mount(ProjectWorkspaceView);
+    await flushPromises();
+
+    const analyzeButton = wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("Analyze Tempo"));
+    await analyzeButton!.trigger("click");
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("No clear tempo found.");
+    expect(analyzeButton!.attributes("disabled")).toBeUndefined();
+    expect(analyzeButton!.text()).toContain("Analyze Tempo");
+    wrapper.unmount();
+  });
+
+  it("surfaces timeline refresh errors after a successful tempo analysis", async () => {
+    vi.useFakeTimers();
+    mocks.getTimeline
+      .mockResolvedValueOnce({
+        id: "tv1",
+        projectId: "project-1",
+        versionNumber: 1,
+        source: "manual",
+        bpmMode: "fixed",
+        bpm: 120,
+        beatOffsetMs: 0,
+        timeSignatureNum: 4,
+        timeSignatureDen: 4,
+        tempoMap: [],
+        clickSettings: { timbre: "click", subdivision: "1", accent: true, countInBars: 1 },
+        createdAt: "2026-01-01T00:00:00.000Z",
+        markers: [],
+        guideCues: [],
+      })
+      .mockRejectedValueOnce(new Error("Timeline unavailable"));
+
+    const wrapper = mount(ProjectWorkspaceView);
+    await flushPromises();
+
+    const analyzeButton = wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("Analyze Tempo"));
+    await analyzeButton!.trigger("click");
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Tempo was detected, but the timeline could not be refreshed");
+    expect(wrapper.text()).toContain("Timeline unavailable");
+    expect(analyzeButton!.attributes("disabled")).toBeUndefined();
+    expect(analyzeButton!.text()).toContain("Analyze Tempo");
+    wrapper.unmount();
+  });
+
   it("applies the detected key only when the project has no saved key", async () => {
     const blob = {
       size: 8,
@@ -291,6 +440,47 @@ describe("project workspace", () => {
       await vi.waitFor(() => expect(mocks.detectKey).toHaveBeenCalled());
       await flushPromises();
       expect(wrapper.get('button[aria-label^="Reset pitch"]').text()).toBe("Bb");
+      wrapper.unmount();
+    } finally {
+      restoreObjectUrls();
+    }
+  });
+
+  it("lets a user re-detect and replace a previously saved key", async () => {
+    const blob = {
+      size: 8,
+      arrayBuffer: vi.fn(async () => new ArrayBuffer(8)),
+      slice: vi.fn(),
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, blob: async () => blob }))
+    );
+    const restoreObjectUrls = stubObjectUrls();
+    mocks.getProjectDetails.mockResolvedValue({
+      id: "project-1",
+      name: "Test project",
+      status: "ready",
+      durationMs: 6000,
+      sourceFileId: "source-file",
+      originalKey: "A",
+      pitchOffset: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      tracks: [],
+    });
+    mocks.detectKey.mockResolvedValue({ key: "Am", confidence: 0.9 });
+
+    try {
+      const wrapper = mount(ProjectWorkspaceView);
+      await flushPromises();
+      expect(wrapper.get('button[aria-label^="Reset pitch"]').text()).toBe("A");
+
+      await wrapper.get('button[aria-label="Detect key again"]').trigger("click");
+      await vi.waitFor(() => {
+        expect(wrapper.get('button[aria-label^="Reset pitch"]').text()).toBe("Am");
+      });
+      expect(mocks.detectKey).toHaveBeenCalledTimes(2);
       wrapper.unmount();
     } finally {
       restoreObjectUrls();
