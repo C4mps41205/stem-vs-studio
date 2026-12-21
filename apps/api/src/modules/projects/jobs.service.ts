@@ -282,26 +282,53 @@ export async function createLyricsAnalysisJob(userId: string, projectId: string)
     fail(409, "source_not_ready", "An uploaded source audio file is required.");
   }
 
-  const vocalsResult = await pool.query<{ object_key: string }>(
-    `SELECT fo.object_key
+  const vocalsResult = await pool.query<{
+    file_object_id: string;
+    object_key: string;
+  }>(
+    `SELECT fo.id AS file_object_id, fo.object_key
      FROM tracks t
      JOIN file_objects fo ON fo.id=t.source_file_id AND fo.owner_user_id=$2
      WHERE t.project_id=$1 AND t.stem_kind='vocals'
        AND fo.upload_status='uploaded' AND fo.deleted_at IS NULL
-     ORDER BY t.created_at DESC
+     ORDER BY t.updated_at DESC
      LIMIT 1`,
     [projectId, userId]
   );
-  const vocalsObjectKey = vocalsResult.rows[0]?.object_key ?? null;
+  const vocals = vocalsResult.rows[0];
+  if (!vocals) {
+    fail(
+      409,
+      "vocals_stem_required",
+      "Separate the project with a model that produces vocals before transcribing lyrics."
+    );
+  }
+
+  // The vocals stem keeps the identity of the separation model that produced it.
+  const separationResult = await pool.query<{ model: string | null }>(
+    `SELECT j.input_json->>'model' AS model
+     FROM jobs j
+     WHERE j.project_id=$1 AND j.user_id=$2 AND j.type='separate' AND j.status='succeeded'
+       AND EXISTS (
+         SELECT 1 FROM jsonb_array_elements(j.output_json->'stems') AS stem
+         WHERE stem->>'fileObjectId'=$3
+       )
+     ORDER BY j.created_at DESC
+     LIMIT 1`,
+    [projectId, userId, vocals.file_object_id]
+  );
+  const separationModel = separationResult.rows[0]?.model ?? null;
 
   return createProjectJob({
     userId,
     projectId,
     type: "transcribe_lyrics",
-    idempotencyKey: `lyrics:${projectId}:${source.source_file_id}:faster-whisper-v1`,
+    idempotencyKey: `lyrics:${projectId}:${source.source_file_id}:${vocals.file_object_id}:${separationModel ?? "unknown"}:faster-whisper-v1`,
     inputJson: {
       sourceObjectKey: source.object_key,
-      vocalsObjectKey,
+      vocalsObjectKey: vocals.object_key,
+      vocalsFileId: vocals.file_object_id,
+      separationModel,
       sourceFileId: source.source_file_id,
     },
     payload: (jobId) => ({
@@ -309,7 +336,9 @@ export async function createLyricsAnalysisJob(userId: string, projectId: string)
       projectId,
       userId,
       sourceObjectKey: source.object_key,
-      vocalsObjectKey,
+      vocalsObjectKey: vocals.object_key,
+      vocalsFileId: vocals.file_object_id,
+      separationModel,
       sourceFileId: source.source_file_id,
     }),
   });

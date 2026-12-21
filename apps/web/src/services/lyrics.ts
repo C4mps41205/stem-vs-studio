@@ -25,6 +25,8 @@ export type LyricsDocument = {
   source: LyricsSource;
   segments: LyricsSegment[];
   sourceFileId: string | null;
+  vocalsFileId: string | null;
+  separationModel: string | null;
   analysisModel: string | null;
 };
 
@@ -138,6 +140,8 @@ function parseLyricsDocument(value: unknown): LyricsDocument {
     (value.source !== "manual" && value.source !== "ai") ||
     !Array.isArray(value.segments) ||
     !(value.sourceFileId === null || typeof value.sourceFileId === "string") ||
+    !(value.vocalsFileId === null || typeof value.vocalsFileId === "string") ||
+    !(value.separationModel === null || typeof value.separationModel === "string") ||
     !(value.analysisModel === null || typeof value.analysisModel === "string")
   ) {
     throw new ApiError(502, "invalid_lyrics_response", "The API returned invalid lyrics.");
@@ -149,6 +153,8 @@ function parseLyricsDocument(value: unknown): LyricsDocument {
     source: value.source,
     segments: value.segments.map(parseSegment),
     sourceFileId: value.sourceFileId,
+    vocalsFileId: value.vocalsFileId,
+    separationModel: value.separationModel,
     analysisModel: value.analysisModel,
   };
 }

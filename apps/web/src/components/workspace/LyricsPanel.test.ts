@@ -27,6 +27,8 @@ const fullLyrics: LyricsDocument = {
   language: "en",
   source: "ai",
   sourceFileId: "source-file",
+  vocalsFileId: "vocals-file",
+  separationModel: "htdemucs_6s",
   analysisModel: "faster-whisper-small",
   segments: [
     {
@@ -57,6 +59,8 @@ const emptyLyrics: LyricsDocument = {
   language: null,
   source: "manual",
   sourceFileId: null,
+  vocalsFileId: null,
+  separationModel: null,
   analysisModel: null,
   segments: [],
 };

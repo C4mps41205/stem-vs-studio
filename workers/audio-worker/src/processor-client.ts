@@ -262,7 +262,9 @@ export type LyricsAnalysisPayload = {
   projectId: string;
   userId: string;
   sourceObjectKey: string;
-  vocalsObjectKey: string | null;
+  vocalsObjectKey: string;
+  vocalsFileId: string;
+  separationModel: string | null;
   sourceFileId: string;
 };
 
@@ -272,7 +274,6 @@ export type LyricsAnalysisOutput = {
   segments: LyricsSegment[];
   text: string;
   durationMs: number;
-  vocalsIsolated: boolean;
 };
 
 export type RenderExportPayload = {
@@ -502,7 +503,6 @@ function validateLyricsOutput(
     typeof output.durationMs !== "number" ||
     !Number.isInteger(output.durationMs) ||
     output.durationMs < 0 ||
-    typeof output.vocalsIsolated !== "boolean" ||
     !Array.isArray(output.segments) ||
     output.segments.length > MAX_LYRICS_SEGMENTS
   ) {
@@ -574,7 +574,6 @@ function validateLyricsOutput(
     segments,
     text: output.text,
     durationMs: output.durationMs,
-    vocalsIsolated: output.vocalsIsolated,
   };
 }
 

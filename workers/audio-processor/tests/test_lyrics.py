@@ -7,11 +7,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from src.audio import StemOutput
 from src.config import Config
 from src.errors import JobProcessingError
 from src.lyrics import (
-    isolate_vocals,
+    download_vocals,
     parse_lyrics_payload,
     transcribe_vocals,
 )
@@ -32,22 +31,37 @@ def test_config() -> Config:
 
 
 class LyricsTests(unittest.TestCase):
-    def test_parses_optional_vocals_object_key(self) -> None:
+    def test_parses_vocals_and_optional_separation_model(self) -> None:
         payload = {
             "jobId": "00000000-0000-0000-0000-000000000001",
             "projectId": "00000000-0000-0000-0000-000000000002",
             "userId": "00000000-0000-0000-0000-000000000003",
             "sourceObjectKey": "users/u/source.wav",
+            "vocalsObjectKey": "users/u/vocals.wav",
         }
-        self.assertEqual(parse_lyrics_payload(json.dumps(payload)), {**payload, "vocalsObjectKey": None})
         self.assertEqual(
-            parse_lyrics_payload(json.dumps({**payload, "vocalsObjectKey": "users/u/vocals.wav"}))[
-                "vocalsObjectKey"
-            ],
-            "users/u/vocals.wav",
+            parse_lyrics_payload(json.dumps(payload)),
+            {**payload, "separationModel": None},
+        )
+        self.assertEqual(
+            parse_lyrics_payload(
+                json.dumps({**payload, "separationModel": "htdemucs_6s"})
+            )["separationModel"],
+            "htdemucs_6s",
         )
         with self.assertRaises(JobProcessingError):
             parse_lyrics_payload("{}")
+        with self.assertRaises(JobProcessingError):
+            parse_lyrics_payload(
+                json.dumps(
+                    {
+                        "jobId": payload["jobId"],
+                        "projectId": payload["projectId"],
+                        "userId": payload["userId"],
+                        "sourceObjectKey": payload["sourceObjectKey"],
+                    }
+                )
+            )
         with self.assertRaises(JobProcessingError):
             parse_lyrics_payload(json.dumps({**payload, "jobId": "nope"}))
 
@@ -95,42 +109,22 @@ class LyricsTests(unittest.TestCase):
         )
         self.assertEqual(result["text"], "Hello world")
 
-    def test_reuses_a_provided_vocals_stem(self) -> None:
+    def test_downloads_the_provided_vocals_stem(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             destination = Path(temporary) / "vocals" / "vocals.wav"
             with patch("src.lyrics.download_to_path", return_value=12) as download:
-                path, isolated = isolate_vocals(
-                    {"jobId": "job", "sourceObjectKey": "source.wav", "vocalsObjectKey": "vocals.wav"},
+                path = download_vocals(
+                    {"vocalsObjectKey": "vocals.wav"},
                     test_config(),
                     Path(temporary),
-                    timeout_seconds=10,
                 )
-            self.assertFalse(isolated)
             self.assertEqual(path, destination)
             download.assert_called_once()
 
-    def test_runs_spleeter_when_no_vocals_stem_is_available(self) -> None:
+    def test_requires_a_vocals_stem(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            vocals = root / "spleeter" / "source" / "vocals.wav"
-            vocals.parent.mkdir(parents=True)
-            vocals.write_bytes(b"vocals")
-            with (
-                patch("src.lyrics.download_to_path", return_value=12),
-                patch(
-                    "src.lyrics.run_spleeter",
-                    return_value=[StemOutput("vocals", "Vocals", vocals)],
-                ) as run,
-            ):
-                path, isolated = isolate_vocals(
-                    {"jobId": "job", "sourceObjectKey": "source.wav"},
-                    test_config(),
-                    root,
-                    timeout_seconds=10,
-                )
-            self.assertTrue(isolated)
-            self.assertEqual(path, vocals)
-            run.assert_called_once()
+            with self.assertRaisesRegex(JobProcessingError, "vocals stem"):
+                download_vocals({}, test_config(), Path(temporary))
 
 
 if __name__ == "__main__":

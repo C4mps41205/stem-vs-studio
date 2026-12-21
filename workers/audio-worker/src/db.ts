@@ -28,6 +28,8 @@ export type QueueRecoveryRow = {
   track_name: string | null;
   source_file_id: string | null;
   vocals_object_key: string | null;
+  vocals_file_id: string | null;
+  separation_model: string | null;
 };
 
 const stemOrder: Record<ProcessedStem["stemKind"], number> = {
@@ -53,12 +55,18 @@ export async function getQueueRecoveryRows(
             j.timeline_version_id,j.input_json->>'fileObjectId' AS file_object_id,
             j.input_json->>'stemKind' AS stem_kind,j.input_json->>'trackName' AS track_name,
             j.input_json->>'sourceFileId' AS source_file_id,
-            j.input_json->>'vocalsObjectKey' AS vocals_object_key
+            j.input_json->>'vocalsObjectKey' AS vocals_object_key,
+            j.input_json->>'vocalsFileId' AS vocals_file_id,
+            j.input_json->>'separationModel' AS separation_model
      FROM jobs j
      LEFT JOIN projects p ON p.id=j.project_id AND p.user_id=j.user_id AND p.deleted_at IS NULL
      LEFT JOIN file_objects f ON f.owner_user_id=j.user_id AND f.id =
-       CASE WHEN j.type='analyze_chords' THEN (j.input_json->>'fileObjectId')::uuid ELSE p.source_file_id END
-     WHERE j.type IN ('separate','analyze_tempo','render_export','analyze_chords') AND (
+       CASE
+         WHEN j.type='analyze_chords' THEN (j.input_json->>'fileObjectId')::uuid
+         WHEN j.type='transcribe_lyrics' THEN (j.input_json->>'vocalsFileId')::uuid
+         ELSE p.source_file_id
+       END
+     WHERE j.type IN ('separate','analyze_tempo','render_export','analyze_chords','transcribe_lyrics') AND (
        j.status='queued' OR
        (j.status='running' AND j.updated_at < NOW() - ($1 * INTERVAL '1 second'))
      )
@@ -583,21 +591,25 @@ export async function markLyricsJobRunning(
       upload_status: string | null;
       source_file_id: string | null;
       vocals_object_key: string | null;
+      vocals_file_id: string | null;
+      separation_model: string | null;
     }>(
       `SELECT j.status,j.project_id,j.user_id,j.type,
-              f.object_key AS source_object_key,f.upload_status,
+              j.input_json->>'sourceObjectKey' AS source_object_key,
+              f.object_key AS vocals_object_key,f.upload_status,
               j.input_json->>'sourceFileId' AS source_file_id,
-              j.input_json->>'vocalsObjectKey' AS vocals_object_key
+              j.input_json->>'vocalsFileId' AS vocals_file_id,
+              j.input_json->>'separationModel' AS separation_model
        FROM jobs j
        JOIN projects p ON p.id=j.project_id AND p.user_id=j.user_id AND p.deleted_at IS NULL
-       JOIN file_objects f ON f.id=(j.input_json->>'sourceFileId')::uuid AND f.owner_user_id=j.user_id
-       WHERE j.id=$1 AND p.source_file_id=f.id
+       JOIN file_objects f ON f.id=(j.input_json->>'vocalsFileId')::uuid AND f.owner_user_id=j.user_id
+       WHERE j.id=$1 AND p.source_file_id=(j.input_json->>'sourceFileId')::uuid
        FOR UPDATE OF j,p`,
       [payload.jobId]
     );
     const row = result.rows[0];
     if (!row) {
-      throw new UnrecoverableError("Job, project, or source audio file was not found");
+      throw new UnrecoverableError("Job, project, or vocals audio file was not found");
     }
     if (
       row.project_id !== payload.projectId ||
@@ -605,10 +617,12 @@ export async function markLyricsJobRunning(
       row.type !== "transcribe_lyrics" ||
       row.source_object_key !== payload.sourceObjectKey ||
       row.source_file_id !== payload.sourceFileId ||
-      (row.vocals_object_key ?? null) !== payload.vocalsObjectKey ||
+      row.vocals_object_key !== payload.vocalsObjectKey ||
+      row.vocals_file_id !== payload.vocalsFileId ||
+      (row.separation_model ?? null) !== payload.separationModel ||
       row.upload_status !== "uploaded"
     ) {
-      throw new UnrecoverableError("Job payload does not match its project and source file");
+      throw new UnrecoverableError("Job payload does not match its project and vocals file");
     }
     if (row.status === "succeeded") {
       await client.query("COMMIT");
@@ -658,11 +672,13 @@ export async function markLyricsJobSucceeded(
 
     await client.query(
       `INSERT INTO project_lyrics
-         (project_id,content,language,source,segments_json,source_file_id,analysis_model)
-       VALUES ($1,$2,$3,'ai',$4::jsonb,$5,$6)
+         (project_id,content,language,source,segments_json,source_file_id,vocals_file_id,
+          separation_model,analysis_model)
+       VALUES ($1,$2,$3,'ai',$4::jsonb,$5,$6,$7,$8)
        ON CONFLICT (project_id) DO UPDATE SET
          content=EXCLUDED.content,language=EXCLUDED.language,source='ai',
          segments_json=EXCLUDED.segments_json,source_file_id=EXCLUDED.source_file_id,
+         vocals_file_id=EXCLUDED.vocals_file_id,separation_model=EXCLUDED.separation_model,
          analysis_model=EXCLUDED.analysis_model,updated_at=NOW()`,
       [
         payload.projectId,
@@ -670,6 +686,8 @@ export async function markLyricsJobSucceeded(
         output.language,
         JSON.stringify(output.segments),
         payload.sourceFileId,
+        payload.vocalsFileId,
+        payload.separationModel,
         output.model,
       ]
     );

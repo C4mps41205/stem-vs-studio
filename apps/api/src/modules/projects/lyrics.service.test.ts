@@ -63,6 +63,8 @@ describe("project lyrics", () => {
       source: "manual",
       segments: [],
       sourceFileId: null,
+      vocalsFileId: null,
+      separationModel: null,
       analysisModel: null,
     });
     expect(mocks.query).toHaveBeenLastCalledWith(expect.stringContaining("FROM project_lyrics"), [
@@ -82,6 +84,8 @@ describe("project lyrics", () => {
       source: "ai",
       segments,
       sourceFileId: null,
+      vocalsFileId: null,
+      separationModel: null,
       analysisModel: null,
     });
   });
@@ -97,6 +101,8 @@ describe("project lyrics", () => {
       source: "manual",
       segments: [],
       sourceFileId: null,
+      vocalsFileId: null,
+      separationModel: null,
       analysisModel: null,
     });
 
@@ -120,6 +126,8 @@ describe("project lyrics", () => {
       source: "manual",
       segments,
       sourceFileId: null,
+      vocalsFileId: null,
+      separationModel: null,
       analysisModel: null,
     });
 

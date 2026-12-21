@@ -41,7 +41,9 @@ export type LyricsJobPayload = {
   projectId: string;
   userId: string;
   sourceObjectKey: string;
-  vocalsObjectKey: string | null;
+  vocalsObjectKey: string;
+  vocalsFileId: string;
+  separationModel: string | null;
   sourceFileId: string;
 };
 

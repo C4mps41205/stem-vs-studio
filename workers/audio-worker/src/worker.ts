@@ -136,7 +136,11 @@ function isLyricsPayload(value: unknown): value is LyricsAnalysisPayload {
     UUID_PATTERN.test(v.userId) &&
     typeof v.sourceObjectKey === "string" &&
     v.sourceObjectKey.trim().length > 0 &&
-    (v.vocalsObjectKey === null || typeof v.vocalsObjectKey === "string") &&
+    typeof v.vocalsObjectKey === "string" &&
+    v.vocalsObjectKey.trim().length > 0 &&
+    typeof v.vocalsFileId === "string" &&
+    UUID_PATTERN.test(v.vocalsFileId) &&
+    (v.separationModel === null || typeof v.separationModel === "string") &&
     typeof v.sourceFileId === "string" &&
     UUID_PATTERN.test(v.sourceFileId)
   );
@@ -567,6 +571,8 @@ async function recoverJobs(pool: Pool, queue: Queue, staleRunningSeconds: number
           ? {
               ...base,
               vocalsObjectKey: row.vocals_object_key,
+              vocalsFileId: row.vocals_file_id,
+              separationModel: row.separation_model,
               sourceFileId: row.source_file_id,
             }
           : isExport

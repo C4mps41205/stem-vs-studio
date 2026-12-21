@@ -92,6 +92,8 @@ describe("project lyrics routes", () => {
       source: "manual",
       segments: [],
       sourceFileId: null,
+      vocalsFileId: null,
+      separationModel: null,
       analysisModel: null,
     });
     expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("id=$1 AND user_id=$2"), [
@@ -150,6 +152,8 @@ describe("project lyrics routes", () => {
       source: "manual",
       segments,
       sourceFileId: null,
+      vocalsFileId: null,
+      separationModel: null,
       analysisModel: null,
     });
   });

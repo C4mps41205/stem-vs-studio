@@ -241,13 +241,14 @@ class ProcessorServerTests(unittest.TestCase):
             ],
             "text": "hello",
             "durationMs": 1000,
-            "vocalsIsolated": True,
+            "separationModel": "htdemucs_6s",
         }
         payload = {
             "jobId": "00000000-0000-0000-0000-000000000001",
             "projectId": "00000000-0000-0000-0000-000000000002",
             "userId": "00000000-0000-0000-0000-000000000003",
             "sourceObjectKey": "source.wav",
+            "vocalsObjectKey": "vocals.wav",
         }
         request = urllib.request.Request(
             f"{self.base_url}/v1/analyze/lyrics",

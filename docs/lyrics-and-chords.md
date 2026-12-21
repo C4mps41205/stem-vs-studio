@@ -7,19 +7,23 @@ stored in `project_lyrics`. No external lyrics search API is used.
 
 Pipeline for `transcribe_lyrics` jobs:
 
-1. The API resolves the project source file and looks for an existing uploaded
-   `vocals` stem. The source file id and optional vocals object key are stored in
-   the job payload.
-2. The processor downloads the source audio. If a vocals stem is available it is
-   reused; otherwise Spleeter (`2stems`) isolates the vocals inside the processor.
-3. `faster-whisper` (Whisper, CPU int8) transcribes the isolated vocals with
-   `word_timestamps=True`, VAD and without previous-text conditioning.
+1. The API resolves the project source file and the `vocals` stem produced by
+   the separation model already used for the project. It also records that
+   model's identity by matching the vocals file object in the separation job
+   output.
+2. If no vocals stem exists, the API refuses the lyrics job with
+   `vocals_stem_required`. The user must run the normal stem-separation flow
+   first; the lyrics recognizer never chooses or replaces the separation model.
+3. The processor downloads only the vocals stem and runs `faster-whisper`
+   (Whisper, CPU int8) with `word_timestamps=True`, VAD and without
+   previous-text conditioning.
 4. Segments and words keep millisecond timestamps relative to the original
    track. Very low-confidence, no-speech segments are dropped; the rest keep a
    confidence value.
 5. The worker persists text, language, segments (including words), the source
-   file id and the model name in `project_lyrics`. Reopening a project reuses the
-   row when `source_file_id` still matches the project source.
+   file id, vocals file id, separation model and ASR model name in
+   `project_lyrics`. Reopening a project reuses the row when `source_file_id`
+   still matches the project source.
 6. The web panel automatically loads stored lyrics. If there is no valid
    analysis it starts the job, shows a loading state and cancels polling when the
    panel closes or the project changes.
@@ -56,11 +60,13 @@ a small open-chord table, not a complete human-verified chord dictionary.
 
 ## Licenses
 
-- Spleeter: MIT (Deezer).
 - faster-whisper: MIT (SYSTRAN).
 - Whisper model weights: MIT (OpenAI).
 - CTranslate2: MIT.
 - lv-chordia (chord analysis): MIT (Music X Lab / OpenMIRLab).
+
+The vocal stem comes from the project's existing separation engine and keeps
+that engine's own license/attribution.
 
 Whisper weights are downloaded at runtime into the `whisper_models` volume and
 are not committed.
@@ -69,8 +75,8 @@ are not committed.
 
 On the local Docker CPU processor, with the Whisper `small` model already cached
 and an existing vocals stem: a 256.9-second track produced 18 lyric segments in
-about 9 seconds. If Spleeter has to isolate vocals first, or the model has to be
-downloaded, the job takes longer.
+about 9 seconds. If the project still needs stem separation, or the Whisper model
+has to be downloaded, the job takes longer.
 
 ## Known limitations
 

@@ -335,6 +335,8 @@ const lyricsPayload: LyricsAnalysisPayload = {
   userId: "00000000-0000-0000-0000-000000000023",
   sourceObjectKey: "users/user-id/uploads/source.wav",
   vocalsObjectKey: "users/user-id/stems/vocals.wav",
+  vocalsFileId: "00000000-0000-0000-0000-000000000025",
+  separationModel: "htdemucs_6s",
   sourceFileId: "00000000-0000-0000-0000-000000000024",
 };
 
@@ -352,7 +354,6 @@ const lyricsOutput: LyricsAnalysisOutput = {
   ],
   text: "hello",
   durationMs: 1000,
-  vocalsIsolated: false,
 };
 
 function createLyricsPool(options: { jobRunning?: boolean } = {}) {
@@ -372,6 +373,8 @@ function createLyricsPool(options: { jobRunning?: boolean } = {}) {
               upload_status: "uploaded",
               source_file_id: lyricsPayload.sourceFileId,
               vocals_object_key: lyricsPayload.vocalsObjectKey,
+              vocals_file_id: lyricsPayload.vocalsFileId,
+              separation_model: lyricsPayload.separationModel,
             },
           ],
           rowCount: 1,
@@ -408,6 +411,8 @@ test("persists lyrics and finalizes the job", async () => {
   assert.equal(insert.values?.[0], lyricsPayload.projectId);
   assert.equal(insert.values?.[1], "hello");
   assert.equal(insert.values?.[4], lyricsPayload.sourceFileId);
+  assert.equal(insert.values?.[5], lyricsPayload.vocalsFileId);
+  assert.equal(insert.values?.[6], lyricsPayload.separationModel);
   assert.ok(calls.some((call) => call.query === "COMMIT"));
 });
 

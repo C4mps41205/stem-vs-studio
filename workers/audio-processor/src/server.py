@@ -224,7 +224,7 @@ class ProcessorHandler(BaseHTTPRequestHandler):
             jobId=payload["jobId"],
             language=output.get("language"),
             segments=len(output.get("segments", [])),
-            isolated=output.get("vocalsIsolated"),
+            separationModel=output.get("separationModel"),
         )
         self._send_json(200, {"ok": True, "jobId": payload["jobId"], "output": output})
 

@@ -335,7 +335,10 @@ describe("createLyricsAnalysisJob", () => {
       .mockResolvedValueOnce({
         rows: [{ source_file_id: "file-source", object_key: "users/u/source.wav" }],
       })
-      .mockResolvedValueOnce({ rows: [{ object_key: "users/u/vocals.wav" }] })
+      .mockResolvedValueOnce({
+        rows: [{ file_object_id: "file-vocals", object_key: "users/u/vocals.wav" }],
+      })
+      .mockResolvedValueOnce({ rows: [{ model: "htdemucs_6s" }] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
@@ -358,6 +361,8 @@ describe("createLyricsAnalysisJob", () => {
       userId,
       sourceObjectKey: "users/u/source.wav",
       vocalsObjectKey: "users/u/vocals.wav",
+      vocalsFileId: "file-vocals",
+      separationModel: "htdemucs_6s",
       sourceFileId: "file-source",
     });
   });
@@ -368,6 +373,20 @@ describe("createLyricsAnalysisJob", () => {
     await expect(createLyricsAnalysisJob(userId, projectId)).rejects.toMatchObject({
       status: 409,
       code: "source_not_ready",
+    } satisfies Partial<HttpError>);
+    expect(mocks.enqueueAudioJob).not.toHaveBeenCalled();
+  });
+
+  it("requires a vocals stem instead of forcing a second separation", async () => {
+    mocks.query
+      .mockResolvedValueOnce({
+        rows: [{ source_file_id: "file-source", object_key: "users/u/source.wav" }],
+      })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await expect(createLyricsAnalysisJob(userId, projectId)).rejects.toMatchObject({
+      status: 409,
+      code: "vocals_stem_required",
     } satisfies Partial<HttpError>);
     expect(mocks.enqueueAudioJob).not.toHaveBeenCalled();
   });

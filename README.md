@@ -63,7 +63,7 @@ Separation models are defined by small registries per layer: `workers/audio-proc
 
 Per-track chord recognition runs in the Python processor with the MIT-licensed lv-chordia ONNX artifacts and is persisted per file object. See [docs/chord-recognition.md](docs/chord-recognition.md) for the pipeline, license and benchmark results.
 
-Lyrics are detected from the audio (Spleeter vocal isolation when a vocals stem is not already available, then local faster-whisper ASR) and stored with timed segments. The right-side workspace panel synchronizes them with chords and offers guitar/piano diagrams. See [docs/lyrics-and-chords.md](docs/lyrics-and-chords.md).
+Lyrics are detected from the vocals stem produced by the project's existing separation model, then transcribed with local faster-whisper ASR and stored with timed segments. The right-side workspace panel synchronizes them with chords and offers guitar/piano diagrams. See [docs/lyrics-and-chords.md](docs/lyrics-and-chords.md).
 
 ### 1) Start infrastructure
 ```bash

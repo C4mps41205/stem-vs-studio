@@ -9,10 +9,8 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from .audio import run_spleeter
 from .config import Config, load_config
 from .errors import JobProcessingError
-from .separation_models import get_separation_model
 from .storage import download_to_path
 
 _MODEL_CACHE: dict[tuple[str, str], Any] = {}
@@ -123,37 +121,16 @@ def _download_audio(config: Config, object_key: str, destination: Path) -> Path:
     return destination
 
 
-def isolate_vocals(
-    payload: dict[str, Any],
-    config: Config,
-    work_dir: Path,
-    *,
-    timeout_seconds: int,
-) -> tuple[Path, bool]:
-    """Return the vocals stem, reusing an existing stem when provided."""
+def download_vocals(payload: dict[str, Any], config: Config, work_dir: Path) -> Path:
+    """Download the vocals stem produced by the project's separation pipeline."""
     vocals_object_key = payload.get("vocalsObjectKey")
-    if isinstance(vocals_object_key, str) and vocals_object_key.strip():
-        name = Path(vocals_object_key).name or "vocals.wav"
-        return (
-            _download_audio(config, vocals_object_key, work_dir / "vocals" / name),
-            False,
+    if not isinstance(vocals_object_key, str) or not vocals_object_key.strip():
+        raise JobProcessingError(
+            "vocals_stem_required",
+            "A vocals stem from the selected separation model is required.",
         )
-
-    source_name = Path(payload["sourceObjectKey"]).name or "source-audio"
-    source_path = _download_audio(
-        config, payload["sourceObjectKey"], work_dir / "source" / source_name
-    )
-    stems = run_spleeter(
-        job_id=payload["jobId"],
-        input_path=source_path,
-        output_dir=work_dir / "spleeter",
-        model=get_separation_model("2stems"),
-        timeout_seconds=timeout_seconds,
-    )
-    vocals = next((stem for stem in stems if stem.stem_kind == "vocals"), None)
-    if vocals is None:
-        raise JobProcessingError("transcription_failed", "Spleeter did not produce a vocals stem")
-    return vocals.file_path, True
+    name = Path(vocals_object_key).name or "vocals.wav"
+    return _download_audio(config, vocals_object_key, work_dir / "vocals" / name)
 
 
 def analyze_lyrics(
@@ -190,9 +167,16 @@ def parse_lyrics_payload(raw: str) -> dict[str, Any]:
     if not isinstance(source, str) or not source.strip():
         raise JobProcessingError("invalid_payload", "Missing required payload field: sourceObjectKey")
     vocals = payload.get("vocalsObjectKey")
-    if vocals is not None and (not isinstance(vocals, str) or not vocals.strip()):
+    if not isinstance(vocals, str) or not vocals.strip():
         raise JobProcessingError(
-            "invalid_payload", "vocalsObjectKey must be a non-empty string when provided"
+            "invalid_payload", "Missing required payload field: vocalsObjectKey"
+        )
+    separation_model = payload.get("separationModel")
+    if separation_model is not None and (
+        not isinstance(separation_model, str) or not separation_model.strip()
+    ):
+        raise JobProcessingError(
+            "invalid_payload", "separationModel must be a non-empty string when provided"
         )
     return {
         "jobId": payload["jobId"],
@@ -200,6 +184,7 @@ def parse_lyrics_payload(raw: str) -> dict[str, Any]:
         "userId": payload["userId"],
         "sourceObjectKey": source,
         "vocalsObjectKey": vocals,
+        "separationModel": separation_model,
     }
 
 
@@ -207,13 +192,7 @@ def process_lyrics(payload: dict[str, Any]) -> dict[str, Any]:
     config = load_config()
     deadline = time.monotonic() + config.process_timeout_seconds
     with tempfile.TemporaryDirectory(prefix="svs-lyrics-") as temporary:
-        work_dir = Path(temporary)
-        vocals_path, isolated = isolate_vocals(
-            payload,
-            config,
-            work_dir,
-            timeout_seconds=max(1, int(deadline - time.monotonic())),
-        )
+        vocals_path = download_vocals(payload, config, Path(temporary))
         analysis = analyze_lyrics(
             vocals_path,
             model_size=config.whisper_model_size,
@@ -224,7 +203,7 @@ def process_lyrics(payload: dict[str, Any]) -> dict[str, Any]:
         "jobId": payload["jobId"],
         "projectId": payload["projectId"],
         "sourceObjectKey": payload["sourceObjectKey"],
-        "vocalsObjectKey": payload.get("vocalsObjectKey"),
-        "vocalsIsolated": isolated,
+        "vocalsObjectKey": payload["vocalsObjectKey"],
+        "separationModel": payload.get("separationModel"),
         **analysis,
     }
