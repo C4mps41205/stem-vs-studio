@@ -197,6 +197,76 @@ class ProcessorServerTests(unittest.TestCase):
             urllib.request.urlopen(request)
         self.assertEqual(error.exception.code, 400)
 
+    def test_lyrics_endpoint_requires_bearer_token(self) -> None:
+        request = urllib.request.Request(
+            f"{self.base_url}/v1/analyze/lyrics",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with patch("src.server.process_lyrics") as lyrics_mock:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(request)
+        self.assertEqual(error.exception.code, 401)
+        lyrics_mock.assert_not_called()
+
+    def test_lyrics_endpoint_rejects_invalid_payload(self) -> None:
+        request = urllib.request.Request(
+            f"{self.base_url}/v1/analyze/lyrics",
+            data=json.dumps({"jobId": "not-a-uuid"}).encode(),
+            headers={
+                "Authorization": "Bearer test-token",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request)
+        self.assertEqual(error.exception.code, 400)
+
+    def test_lyrics_endpoint_returns_output(self) -> None:
+        output = {
+            "model": "faster-whisper-small",
+            "language": "en",
+            "segments": [
+                {
+                    "startMs": 0,
+                    "endMs": 1000,
+                    "text": "hello",
+                    "confidence": 0.8,
+                    "words": [
+                        {"startMs": 0, "endMs": 500, "text": "hello", "probability": 0.9}
+                    ],
+                }
+            ],
+            "text": "hello",
+            "durationMs": 1000,
+            "separationModel": "htdemucs_6s",
+        }
+        payload = {
+            "jobId": "00000000-0000-0000-0000-000000000001",
+            "projectId": "00000000-0000-0000-0000-000000000002",
+            "userId": "00000000-0000-0000-0000-000000000003",
+            "sourceObjectKey": "source.wav",
+            "vocalsObjectKey": "vocals.wav",
+        }
+        request = urllib.request.Request(
+            f"{self.base_url}/v1/analyze/lyrics",
+            data=json.dumps(payload).encode(),
+            headers={
+                "Authorization": "Bearer test-token",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with patch("src.server.process_lyrics", return_value=output) as lyrics_mock:
+            with urllib.request.urlopen(request) as response:
+                body = json.loads(response.read())
+
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["output"], output)
+        lyrics_mock.assert_called_once()
+
     def test_chord_endpoint_returns_output(self) -> None:
         output = {
             "model": "lv-chordia-onnx",

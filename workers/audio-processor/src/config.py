@@ -13,6 +13,8 @@ class Config:
     s3_secret_access_key: str
     s3_force_path_style: bool
     process_timeout_seconds: int
+    whisper_model_size: str
+    whisper_model_dir: str
 
 
 def _positive_int(name: str, default: int) -> int:
@@ -31,4 +33,7 @@ def load_config() -> Config:
         s3_secret_access_key=os.getenv("S3_SECRET_ACCESS_KEY", "minioadmin"),
         s3_force_path_style=os.getenv("S3_FORCE_PATH_STYLE", "true").lower() in ("true", "1", "yes"),
         process_timeout_seconds=_positive_int("PROCESSOR_TIMEOUT_SECONDS", 900),
+        whisper_model_size=os.getenv("WHISPER_MODEL_SIZE", "small").strip() or "small",
+        whisper_model_dir=os.getenv("WHISPER_MODEL_DIR", "/models/whisper").strip()
+        or "/models/whisper",
     )

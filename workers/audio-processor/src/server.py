@@ -9,6 +9,7 @@ from typing import Any
 from .chords import parse_chords_payload, process_chords
 from .errors import JobProcessingError
 from .export_render import parse_export_payload, process_export
+from .lyrics import parse_lyrics_payload, process_lyrics
 from .process_job import parse_payload, process
 from .tempo import parse_tempo_payload, process_tempo
 
@@ -80,6 +81,7 @@ class ProcessorHandler(BaseHTTPRequestHandler):
             "/v1/jobs/separate",
             "/v1/analyze/tempo",
             "/v1/analyze/chords",
+            "/v1/analyze/lyrics",
             "/v1/render/export",
         ):
             self._send_json(404, {"errorCode": "not_found", "errorMessage": "Endpoint not found"})
@@ -91,6 +93,8 @@ class ProcessorHandler(BaseHTTPRequestHandler):
             self._handle_tempo(raw_payload)
         elif self.path == "/v1/analyze/chords":
             self._handle_chords(raw_payload)
+        elif self.path == "/v1/analyze/lyrics":
+            self._handle_lyrics(raw_payload)
         elif self.path == "/v1/render/export":
             self._handle_export(raw_payload)
         else:
@@ -186,6 +190,41 @@ class ProcessorHandler(BaseHTTPRequestHandler):
             jobId=payload["jobId"],
             frames=output.get("frames"),
             chords=len(output.get("chords", [])),
+        )
+        self._send_json(200, {"ok": True, "jobId": payload["jobId"], "output": output})
+
+    def _handle_lyrics(self, raw_payload: str) -> None:
+        try:
+            payload = parse_lyrics_payload(raw_payload)
+            _log(
+                "lyrics_analysis_received",
+                jobId=payload["jobId"],
+                projectId=payload["projectId"],
+            )
+            output = process_lyrics(payload)
+        except JobProcessingError as exc:
+            status = 400 if exc.code == "invalid_payload" else 422
+            _log("lyrics_analysis_rejected", errorCode=exc.code, errorMessage=exc.message[:1000])
+            self._send_json(
+                status, {"errorCode": exc.code, "errorMessage": exc.message[:2000]}
+            )
+            return
+        except Exception as exc:
+            _log(
+                "lyrics_analysis_failed",
+                jobId=locals().get("payload", {}).get("jobId"),
+                errorCode="processor_failed",
+                errorMessage=str(exc)[:1000],
+            )
+            self._send_json(500, {"errorCode": "processor_failed", "errorMessage": str(exc)[:2000]})
+            return
+
+        _log(
+            "lyrics_analysis_succeeded",
+            jobId=payload["jobId"],
+            language=output.get("language"),
+            segments=len(output.get("segments", [])),
+            separationModel=output.get("separationModel"),
         )
         self._send_json(200, {"ok": True, "jobId": payload["jobId"], "output": output})
 

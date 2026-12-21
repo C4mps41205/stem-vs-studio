@@ -40,3 +40,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## faster-whisper and Whisper
+
+Lyric transcription uses **faster-whisper** (MIT, SYSTRAN) with OpenAI
+**Whisper** model weights (MIT, OpenAI) and **CTranslate2** (MIT).
+
+- faster-whisper: https://github.com/SYSTRAN/faster-whisper
+- Whisper: https://github.com/openai/whisper
+- CTranslate2: https://github.com/OpenNMT/CTranslate2
+
+The Whisper weights are downloaded at runtime into the configured model
+directory and are not committed to this repository.

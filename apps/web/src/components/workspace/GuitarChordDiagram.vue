@@ -4,14 +4,14 @@ import type { GuitarChordShape } from "../../services/chord-shapes";
 
 const props = defineProps<{ shape: GuitarChordShape }>();
 
-const STRING_COUNT = 6;
 const FRET_ROWS = 5;
 const LEFT = 22;
 const TOP = 26;
 const STRING_SPACING = 14;
 const FRET_SPACING = 18;
 
-const width = LEFT * 2 + STRING_SPACING * (STRING_COUNT - 1);
+const stringCount = computed(() => props.shape.frets.length);
+const width = computed(() => LEFT * 2 + STRING_SPACING * (stringCount.value - 1));
 const height = TOP + FRET_ROWS * FRET_SPACING + 10;
 
 const notes = computed(() => props.shape.frets.map((fret, stringIndex) => ({ fret, stringIndex })));
@@ -62,7 +62,7 @@ function barreWidth(): number {
       <title>{{ shape.label }} guitar chord</title>
 
       <line
-        v-for="stringIndex in STRING_COUNT"
+        v-for="stringIndex in stringCount"
         :key="`string-${stringIndex}`"
         class="stroke-current text-muted/60"
         :x1="stringX(stringIndex - 1)"

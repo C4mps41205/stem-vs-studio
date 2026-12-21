@@ -11,6 +11,7 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 - Separate stems with Spleeter (`2stems`, `4stems`, `5stems`), Demucs (`htdemucs`, `htdemucs_ft`, `htdemucs_6s`, `hdemucs_mmi`, `mdx`, `mdx_extra`, `mdx_q`, `mdx_extra_q`), or Audio Separator (`as_mdxnet_voc_ft`, `as_mdxnet_inst_hq_3`, `as_kim_vocal_1`, `as_vr_vocal_4`).
 - Detect tempo/grid and support manual fixed-BPM workflow.
 - Detect chords per track with a trained ONNX model and show the sequence during playback.
+- Detect lyrics from the project audio with vocal isolation and local Whisper ASR, then show synchronized lyrics with chords and guitar/piano diagrams.
 - Build a simple VS timeline (click + guide cues) with drag/snap editing.
 - Export ZIP (stems + click + guide, WAV 48 kHz / 24-bit).
 
@@ -19,7 +20,7 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 - Backend: Node.js (TypeScript).
 - Database: PostgreSQL.
 - Queue: Redis + BullMQ.
-- Audio worker: Node.js/TypeScript + BullMQ; Python 3.10 processor in Docker (Spleeter, experimental Demucs, experimental Audio Separator/UVR, lv-chordia ONNX chord recognition, TensorFlow, PyTorch, and FFmpeg).
+- Audio worker: Node.js/TypeScript + BullMQ; Python 3.10 processor in Docker (Spleeter, experimental Demucs, experimental Audio Separator/UVR, lv-chordia ONNX chord recognition, faster-whisper lyric transcription, TensorFlow, PyTorch, and FFmpeg).
 - Storage: S3-compatible (MinIO local / S3 prod) with signed URLs.
 - Auth: multi-user (email/password, email verification, strong password, password reset, optional TOTP 2FA + recovery codes).
 - Limits (MVP): 100 MB upload, 1 active job per user (extra jobs queued).
@@ -61,6 +62,8 @@ Audio Separator is an experimental CPU-only engine backed by `python-audio-separ
 Separation models are defined by small registries per layer: `workers/audio-processor/src/separation_models.py`, `workers/audio-worker/src/separation-models.ts`, `apps/api/src/lib/separation-models.ts`, and `apps/web/src/services/separation-models.ts`. Adding a model there exposes it end to end; adding a new engine also requires a runner in `workers/audio-processor/src/audio.py`.
 
 Per-track chord recognition runs in the Python processor with the MIT-licensed lv-chordia ONNX artifacts and is persisted per file object. See [docs/chord-recognition.md](docs/chord-recognition.md) for the pipeline, license and benchmark results.
+
+Lyrics are detected from the vocals stem produced by the project's existing separation model, then transcribed with local faster-whisper ASR and stored with timed segments. The right-side workspace panel synchronizes them with chords and offers guitar/piano diagrams. See [docs/lyrics-and-chords.md](docs/lyrics-and-chords.md).
 
 ### 1) Start infrastructure
 ```bash
@@ -150,6 +153,7 @@ Timeline payloads (versions are immutable: edits create a new version):
 Lyrics:
 - `GET /api/projects/:projectId/lyrics`
 - `PUT /api/projects/:projectId/lyrics`
+- `POST /api/projects/:projectId/lyrics-analysis`
 
 Recorded tracks:
 - `POST /api/projects/:projectId/recorded-tracks/uploads`

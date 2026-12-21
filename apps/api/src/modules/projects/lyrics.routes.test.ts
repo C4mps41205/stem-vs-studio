@@ -86,7 +86,16 @@ describe("project lyrics routes", () => {
     const response = await request(app).get(lyricsPath).set("Authorization", "Bearer access-token");
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ content: "", language: null, source: "manual", segments: [] });
+    expect(response.body).toEqual({
+      content: "",
+      language: null,
+      source: "manual",
+      segments: [],
+      sourceFileId: null,
+      vocalsFileId: null,
+      separationModel: null,
+      analysisModel: null,
+    });
     expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("id=$1 AND user_id=$2"), [
       projectId,
       userId,
@@ -137,7 +146,16 @@ describe("project lyrics routes", () => {
       .send({ content: "hi", language: "en", segments });
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ content: "hi", language: "en", source: "manual", segments });
+    expect(response.body).toEqual({
+      content: "hi",
+      language: "en",
+      source: "manual",
+      segments,
+      sourceFileId: null,
+      vocalsFileId: null,
+      separationModel: null,
+      analysisModel: null,
+    });
   });
 
   it("does not upsert lyrics for a project owned by another user", async () => {

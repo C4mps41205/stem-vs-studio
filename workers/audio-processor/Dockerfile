@@ -8,13 +8,16 @@ WORKDIR /app
 
 # System deps for audio processing.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg libsndfile1 ca-certificates \
+    && apt-get install -y --no-install-recommends ffmpeg libsndfile1 libgomp1 ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 # Python dependencies (Spleeter + TensorFlow + Demucs + Audio Separator + CPU-only PyTorch + audio libs).
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
     && pip install --no-cache-dir -r requirements.txt
+
+# faster-whisper caches models here; Compose mounts a named volume over it.
+RUN mkdir -p /models/whisper
 
 # Copy the processor source.
 COPY src ./src

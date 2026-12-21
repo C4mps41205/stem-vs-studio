@@ -46,6 +46,8 @@ def test_config() -> Config:
         s3_secret_access_key="secret",
         s3_force_path_style=True,
         process_timeout_seconds=900,
+        whisper_model_size="small",
+        whisper_model_dir="/models/whisper",
     )
 
 

@@ -81,7 +81,7 @@ export async function getProjectJobs(userId: string, projectId: string) {
 async function createProjectJob(params: {
   userId: string;
   projectId: string;
-  type: "separate" | "analyze_tempo" | "render_export" | "analyze_chords";
+  type: "separate" | "analyze_tempo" | "render_export" | "analyze_chords" | "transcribe_lyrics";
   timelineVersionId?: string | null;
   idempotencyKey: string;
   inputJson: Record<string, unknown>;
@@ -260,6 +260,86 @@ export async function createChordAnalysisJob(
       fileObjectId,
       stemKind,
       trackName,
+    }),
+  });
+}
+
+export async function createLyricsAnalysisJob(userId: string, projectId: string) {
+  const sourceResult = await pool.query<{
+    source_file_id: string;
+    object_key: string;
+  }>(
+    `SELECT p.source_file_id, fo.object_key
+     FROM projects p
+     JOIN file_objects fo ON fo.id=p.source_file_id AND fo.owner_user_id=$1
+     WHERE p.id=$2 AND p.user_id=$1 AND p.deleted_at IS NULL
+       AND fo.upload_status='uploaded' AND fo.deleted_at IS NULL
+     LIMIT 1`,
+    [userId, projectId]
+  );
+  const source = sourceResult.rows[0];
+  if (!source) {
+    fail(409, "source_not_ready", "An uploaded source audio file is required.");
+  }
+
+  const vocalsResult = await pool.query<{
+    file_object_id: string;
+    object_key: string;
+  }>(
+    `SELECT fo.id AS file_object_id, fo.object_key
+     FROM tracks t
+     JOIN file_objects fo ON fo.id=t.source_file_id AND fo.owner_user_id=$2
+     WHERE t.project_id=$1 AND t.stem_kind='vocals'
+       AND fo.upload_status='uploaded' AND fo.deleted_at IS NULL
+     ORDER BY t.updated_at DESC
+     LIMIT 1`,
+    [projectId, userId]
+  );
+  const vocals = vocalsResult.rows[0];
+  if (!vocals) {
+    fail(
+      409,
+      "vocals_stem_required",
+      "Separate the project with a model that produces vocals before transcribing lyrics."
+    );
+  }
+
+  // The vocals stem keeps the identity of the separation model that produced it.
+  const separationResult = await pool.query<{ model: string | null }>(
+    `SELECT j.input_json->>'model' AS model
+     FROM jobs j
+     WHERE j.project_id=$1 AND j.user_id=$2 AND j.type='separate' AND j.status='succeeded'
+       AND EXISTS (
+         SELECT 1 FROM jsonb_array_elements(j.output_json->'stems') AS stem
+         WHERE stem->>'fileObjectId'=$3
+       )
+     ORDER BY j.created_at DESC
+     LIMIT 1`,
+    [projectId, userId, vocals.file_object_id]
+  );
+  const separationModel = separationResult.rows[0]?.model ?? null;
+
+  return createProjectJob({
+    userId,
+    projectId,
+    type: "transcribe_lyrics",
+    idempotencyKey: `lyrics:${projectId}:${source.source_file_id}:${vocals.file_object_id}:${separationModel ?? "unknown"}:faster-whisper-v1`,
+    inputJson: {
+      sourceObjectKey: source.object_key,
+      vocalsObjectKey: vocals.object_key,
+      vocalsFileId: vocals.file_object_id,
+      separationModel,
+      sourceFileId: source.source_file_id,
+    },
+    payload: (jobId) => ({
+      jobId,
+      projectId,
+      userId,
+      sourceObjectKey: source.object_key,
+      vocalsObjectKey: vocals.object_key,
+      vocalsFileId: vocals.file_object_id,
+      separationModel,
+      sourceFileId: source.source_file_id,
     }),
   });
 }

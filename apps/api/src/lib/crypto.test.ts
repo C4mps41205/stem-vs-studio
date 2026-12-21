@@ -12,7 +12,8 @@ describe("crypto helpers", () => {
   it("rejects tampered encrypted secrets", () => {
     const encrypted = encryptSecret("JBSWY3DPEHPK3PXP", "a-development-encryption-secret");
     const [iv, tag, value] = encrypted.split(".");
-    const tampered = [iv, tag, `${value.slice(0, -2)}AA`].join(".");
+    const flipped = value[0] === "A" ? "B" : "A";
+    const tampered = [iv, tag, `${flipped}${value.slice(1)}`].join(".");
     expect(() => decryptSecret(tampered, "a-development-encryption-secret")).toThrow();
   });
 
