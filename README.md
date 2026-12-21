@@ -3,13 +3,14 @@
 SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Moises Studio.
 
 ## Status
-- Phase: Auth, project upload, separation jobs, playback workspace, lyrics persistence, recorded tracks, timeline editor, click synthesis, and export ZIP implemented; M1 (Virtual Sound core) complete.
+- Phase: Auth, project upload, separation jobs, playback workspace, lyrics persistence, recorded tracks, timeline editor, per-track chord analysis, click synthesis, and export ZIP implemented; M1 (Virtual Sound core) complete.
 - Tracking: GitHub Issues (see repo issues).
 
 ## Product Goal (MVP)
 - Upload audio (max 100 MB).
 - Separate stems with Spleeter (`2stems`, `4stems`, `5stems`), Demucs (`htdemucs`, `htdemucs_ft`, `htdemucs_6s`, `hdemucs_mmi`, `mdx`, `mdx_extra`, `mdx_q`, `mdx_extra_q`), or Audio Separator (`as_mdxnet_voc_ft`, `as_mdxnet_inst_hq_3`, `as_kim_vocal_1`, `as_vr_vocal_4`).
 - Detect tempo/grid and support manual fixed-BPM workflow.
+- Detect chords per track with a trained ONNX model and show the sequence during playback.
 - Build a simple VS timeline (click + guide cues) with drag/snap editing.
 - Export ZIP (stems + click + guide, WAV 48 kHz / 24-bit).
 
@@ -18,7 +19,7 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 - Backend: Node.js (TypeScript).
 - Database: PostgreSQL.
 - Queue: Redis + BullMQ.
-- Audio worker: Node.js/TypeScript + BullMQ; Python 3.10 processor in Docker (Spleeter, experimental Demucs, experimental Audio Separator/UVR, TensorFlow, PyTorch, and FFmpeg).
+- Audio worker: Node.js/TypeScript + BullMQ; Python 3.10 processor in Docker (Spleeter, experimental Demucs, experimental Audio Separator/UVR, lv-chordia ONNX chord recognition, TensorFlow, PyTorch, and FFmpeg).
 - Storage: S3-compatible (MinIO local / S3 prod) with signed URLs.
 - Auth: multi-user (email/password, email verification, strong password, password reset, optional TOTP 2FA + recovery codes).
 - Limits (MVP): 100 MB upload, 1 active job per user (extra jobs queued).
@@ -28,7 +29,7 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 - `apps/web` (Vue/TS): library + editor UI (mixer, timeline, inspector).
 - `apps/api` (Node/TS): auth, projects, timeline, jobs, exports, signed URLs.
 - `workers/audio-worker` (Node/TypeScript): BullMQ queue consumer and PostgreSQL state transitions.
-- `workers/audio-processor` (Python): Spleeter/Demucs/Audio Separator processing and S3-compatible file transfer over a private HTTP API.
+- `workers/audio-processor` (Python): Spleeter/Demucs/Audio Separator processing, lv-chordia chord recognition, and S3-compatible file transfer over a private HTTP API.
 - `PostgreSQL`: source of truth. `Redis/BullMQ`: job orchestration. `S3`: artifacts.
 
 ## Repository Layout
@@ -58,6 +59,8 @@ Demucs is an experimental alternative and does not replace Spleeter. Its four-st
 Audio Separator is an experimental CPU-only engine backed by `python-audio-separator` and a curated set of public UVR models. It produces vocals and instrumental (`other`) stems. The processor pins `audio-separator[cpu]==0.24.0`, the newest release compatible with the existing PyTorch 2.0/TensorFlow 2.12 stack; newer releases require PyTorch 2.3+. Model weights download on first use. Heavier RoFormer and MDX23C models are intentionally not exposed yet because CPU inference can exceed the job timeout on full-length songs.
 
 Separation models are defined by small registries per layer: `workers/audio-processor/src/separation_models.py`, `workers/audio-worker/src/separation-models.ts`, `apps/api/src/lib/separation-models.ts`, and `apps/web/src/services/separation-models.ts`. Adding a model there exposes it end to end; adding a new engine also requires a runner in `workers/audio-processor/src/audio.py`.
+
+Per-track chord recognition runs in the Python processor with the MIT-licensed lv-chordia ONNX artifacts and is persisted per file object. See [docs/chord-recognition.md](docs/chord-recognition.md) for the pipeline, license and benchmark results.
 
 ### 1) Start infrastructure
 ```bash

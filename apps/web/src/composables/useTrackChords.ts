@@ -1,17 +1,23 @@
 import { ref } from "vue";
-import type { ChordSegment } from "../services/chord-detection";
-
-/** Detector boundary so the engine can be replaced without touching the UI. */
-export type ChordDetector = (
-  audioData: ArrayBuffer,
-  signal?: AbortSignal
-) => Promise<ChordSegment[]>;
+import type { ChordAnalysis, ChordAnalysisJob, ChordEvent } from "../services/chord-analysis";
+import type { WorkspaceTrack } from "../services/workspace";
 
 export type TrackChordState = {
   status: "idle" | "busy" | "ready" | "error";
-  segments: ChordSegment[];
+  segments: ChordEvent[];
   error: string;
   notice: string;
+  confidence: number;
+};
+
+export type ChordAnalysisApi = {
+  list: (projectId: string, signal?: AbortSignal) => Promise<ChordAnalysis[]>;
+  createJob: (
+    projectId: string,
+    fileObjectId: string,
+    signal?: AbortSignal
+  ) => Promise<ChordAnalysisJob>;
+  getJob: (jobId: string, signal?: AbortSignal) => Promise<ChordAnalysisJob>;
 };
 
 const IDLE_STATE: TrackChordState = {
@@ -19,24 +25,79 @@ const IDLE_STATE: TrackChordState = {
   segments: [],
   error: "",
   notice: "",
+  confidence: 0,
 };
 
-export function useTrackChords(options: { detector: ChordDetector; maxBytes?: number }) {
+function readyState(analysis: ChordAnalysis): TrackChordState {
+  return {
+    status: "ready",
+    segments: analysis.chords,
+    error: "",
+    notice: analysis.chords.length === 0 ? "No chords detected in this track." : "",
+    confidence: analysis.confidence,
+  };
+}
+
+function wait(milliseconds: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+      return;
+    }
+    const timeout = setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, milliseconds);
+    const abort = () => {
+      clearTimeout(timeout);
+      signal.removeEventListener("abort", abort);
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    };
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+export function useTrackChords(options: {
+  projectId: () => string | null;
+  api: ChordAnalysisApi;
+  pollIntervalMs?: number;
+}) {
   const states = ref<Record<string, TrackChordState>>({});
-  const versions = new Map<string, number>();
+  const analyses = ref<Record<string, ChordAnalysis>>({});
   const controllers = new Map<string, AbortController>();
+  const versions = new Map<string, number>();
+  const pollIntervalMs = options.pollIntervalMs ?? 2000;
   let queue: Promise<void> = Promise.resolve();
 
-  function stateFor(trackId: string): TrackChordState {
-    return states.value[trackId] ?? IDLE_STATE;
+  function enqueue(task: () => Promise<void>): Promise<void> {
+    queue = queue.then(task, task);
+    return queue;
   }
 
   function setState(trackId: string, state: TrackChordState): void {
     states.value = { ...states.value, [trackId]: state };
   }
 
+  function stateFor(track: WorkspaceTrack): TrackChordState {
+    const explicit = states.value[track.id];
+    if (explicit && explicit.status !== "idle") return explicit;
+    const cached = track.fileId ? analyses.value[track.fileId] : undefined;
+    if (cached) return readyState(cached);
+    return explicit ?? IDLE_STATE;
+  }
+
   function isCurrent(trackId: string, version: number, signal: AbortSignal): boolean {
     return !signal.aborted && versions.get(trackId) === version;
+  }
+
+  async function hydrate(signal?: AbortSignal): Promise<void> {
+    const projectId = options.projectId();
+    if (!projectId) return;
+    const list = await options.api.list(projectId, signal);
+    analyses.value = {
+      ...analyses.value,
+      ...Object.fromEntries(list.map((analysis) => [analysis.fileObjectId, analysis])),
+    };
   }
 
   function cancel(trackId: string): void {
@@ -53,6 +114,17 @@ export function useTrackChords(options: { detector: ChordDetector; maxBytes?: nu
     }
   }
 
+  function markUnavailable(trackId: string, message: string): void {
+    cancel(trackId);
+    setState(trackId, {
+      status: "error",
+      segments: [],
+      error: message,
+      notice: "",
+      confidence: 0,
+    });
+  }
+
   function remove(trackId: string): void {
     cancel(trackId);
     const next = { ...states.value };
@@ -61,76 +133,89 @@ export function useTrackChords(options: { detector: ChordDetector; maxBytes?: nu
     versions.delete(trackId);
   }
 
-  function markUnavailable(trackId: string, message: string): void {
-    cancel(trackId);
-    setState(trackId, {
-      status: "error",
-      segments: [],
-      error: message,
-      notice: "",
-    });
-  }
-
   function reset(): void {
     for (const trackId of controllers.keys()) cancel(trackId);
     states.value = {};
+    analyses.value = {};
     versions.clear();
     controllers.clear();
-    queue = Promise.resolve();
   }
 
-  function enqueue(task: () => Promise<void>): Promise<void> {
-    queue = queue.then(task, task);
-    return queue;
-  }
-
-  function analyze(trackId: string, blob: Blob, force = false): Promise<void> {
-    const current = stateFor(trackId);
-    if (!force && (current.status === "ready" || current.status === "busy")) {
-      return Promise.resolve();
+  async function analyze(track: WorkspaceTrack, force = false): Promise<void> {
+    const projectId = options.projectId();
+    const fileObjectId = track.fileId;
+    if (!projectId || !fileObjectId) {
+      markUnavailable(track.id, "Audio data is not available for chord analysis.");
+      return;
+    }
+    if (!force) {
+      const cached = analyses.value[fileObjectId];
+      if (cached) {
+        setState(track.id, readyState(cached));
+        return;
+      }
+    }
+    if (controllers.has(track.id)) {
+      if (!force) return;
+      cancel(track.id);
     }
 
-    cancel(trackId);
-    const version = versions.get(trackId) ?? 0;
+    const version = (versions.get(track.id) ?? 0) + 1;
+    versions.set(track.id, version);
     const controller = new AbortController();
-    controllers.set(trackId, controller);
-    setState(trackId, {
+    controllers.set(track.id, controller);
+    const previous = stateFor(track);
+    setState(track.id, {
       status: "busy",
-      segments: current.segments,
+      segments: previous.segments,
       error: "",
       notice: "",
+      confidence: previous.confidence,
     });
 
     return enqueue(async () => {
-      if (!isCurrent(trackId, version, controller.signal)) return;
+      if (!isCurrent(track.id, version, controller.signal)) return;
       try {
-        const input =
-          options.maxBytes !== undefined && blob.size > options.maxBytes
-            ? blob.slice(0, options.maxBytes)
-            : blob;
-        const audioData = await input.arrayBuffer();
-        if (!isCurrent(trackId, version, controller.signal)) return;
-        const segments = await options.detector(audioData, controller.signal);
-        if (!isCurrent(trackId, version, controller.signal)) return;
-        setState(trackId, {
-          status: "ready",
-          segments,
-          error: "",
-          notice: segments.length === 0 ? "No chords detected in this track." : "",
-        });
+        let job = await options.api.createJob(projectId, fileObjectId, controller.signal);
+        while (job.status === "queued" || job.status === "running") {
+          await wait(pollIntervalMs, controller.signal);
+          job = await options.api.getJob(job.id, controller.signal);
+        }
+        if (job.status === "failed" || job.status === "canceled") {
+          throw new Error(job.errorMessage || "Chord analysis failed.");
+        }
+        const list = await options.api.list(projectId, controller.signal);
+        if (!isCurrent(track.id, version, controller.signal)) return;
+        analyses.value = {
+          ...analyses.value,
+          ...Object.fromEntries(list.map((analysis) => [analysis.fileObjectId, analysis])),
+        };
+        const analysis = analyses.value[fileObjectId];
+        if (analysis) {
+          setState(track.id, readyState(analysis));
+        } else {
+          setState(track.id, {
+            status: "ready",
+            segments: [],
+            error: "",
+            notice: "No chords detected in this track.",
+            confidence: 0,
+          });
+        }
       } catch {
-        if (!isCurrent(trackId, version, controller.signal)) return;
-        setState(trackId, {
+        if (!isCurrent(track.id, version, controller.signal)) return;
+        setState(track.id, {
           status: "error",
           segments: [],
           error: "Chords could not be analyzed for this track.",
           notice: "",
+          confidence: 0,
         });
       } finally {
-        if (controllers.get(trackId) === controller) controllers.delete(trackId);
+        if (controllers.get(track.id) === controller) controllers.delete(track.id);
       }
     });
   }
 
-  return { states, stateFor, analyze, cancel, remove, markUnavailable, reset };
+  return { states, analyses, stateFor, hydrate, analyze, cancel, remove, markUnavailable, reset };
 }

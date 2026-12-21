@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Pool, PoolClient } from "pg";
-import { markJobSucceeded, markTempoJobRunning, markTempoJobSucceeded } from "./db.js";
+import {
+  markChordJobRunning,
+  markChordJobSucceeded,
+  markJobSucceeded,
+  markTempoJobRunning,
+  markTempoJobSucceeded,
+} from "./db.js";
 import type {
+  ChordAnalysisOutput,
+  ChordAnalysisPayload,
   ProcessorOutput,
   SeparationPayload,
   TempoAnalysisOutput,
@@ -227,4 +235,92 @@ test("rolls back when the tempo job is no longer running", async () => {
   await assert.rejects(markTempoJobSucceeded(pool, tempoPayload, tempoOutput));
   assert.ok(calls.some((call) => call.query === "ROLLBACK"));
   assert.ok(!calls.some((call) => call.query.includes("INSERT INTO timeline_versions")));
+});
+
+const chordPayload: ChordAnalysisPayload = {
+  jobId: "00000000-0000-0000-0000-000000000011",
+  projectId: "00000000-0000-0000-0000-000000000012",
+  userId: "00000000-0000-0000-0000-000000000013",
+  sourceObjectKey: "users/user-id/projects/project-id/stems/job-id/guitar.wav",
+  fileObjectId: "00000000-0000-0000-0000-000000000014",
+  stemKind: "guitar",
+  trackName: "Guitar",
+};
+
+const chordOutput: ChordAnalysisOutput = {
+  model: "lv-chordia-onnx",
+  tuning: 0,
+  chords: [
+    { startMs: 0, endMs: 1000, label: "C:maj", confidence: 0.8 },
+    { startMs: 1000, endMs: 2000, label: "G:maj", confidence: 0.7 },
+  ],
+  confidence: 0.75,
+  frames: 86,
+  durationMs: 2000,
+};
+
+function createChordPool(options: { jobRunning?: boolean } = {}) {
+  const calls: Array<{ query: string; values?: unknown[] }> = [];
+  const client = {
+    async query(query: string, values?: unknown[]) {
+      calls.push({ query, values });
+      if (query.includes("JOIN projects") && query.includes("FOR UPDATE OF j,p")) {
+        return {
+          rows: [
+            {
+              status: "queued",
+              project_id: chordPayload.projectId,
+              user_id: chordPayload.userId,
+              type: "analyze_chords",
+              source_object_key: chordPayload.sourceObjectKey,
+              upload_status: "uploaded",
+              file_object_id: chordPayload.fileObjectId,
+              stem_kind: chordPayload.stemKind,
+              track_name: chordPayload.trackName,
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (query.includes("SELECT id FROM jobs")) {
+        return {
+          rows: options.jobRunning === false ? [] : [{ id: chordPayload.jobId }],
+          rowCount: 1,
+        };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+    release() {},
+  } as unknown as PoolClient;
+  return { pool: { connect: async () => client } as unknown as Pool, calls };
+}
+
+test("marks a chord job running without touching project status", async () => {
+  const { pool, calls } = createChordPool();
+
+  assert.equal(await markChordJobRunning(pool, chordPayload), true);
+  assert.ok(calls.some((call) => call.query.includes("SET status='running'")));
+  assert.ok(!calls.some((call) => call.query.includes("UPDATE projects")));
+});
+
+test("persists chord analysis and finalizes the job", async () => {
+  const { pool, calls } = createChordPool();
+
+  await markChordJobSucceeded(pool, chordPayload, chordOutput);
+
+  const insert = calls.find((call) => call.query.includes("INSERT INTO chord_analyses"));
+  assert.ok(insert);
+  assert.equal(insert.values?.[2], chordPayload.fileObjectId);
+  assert.equal(insert.values?.[4], chordPayload.trackName);
+  const update = calls.find((call) => call.query.includes("SET status='succeeded'"));
+  assert.ok(update);
+  assert.ok(calls.some((call) => call.query === "COMMIT"));
+});
+
+test("rolls back when the chord job is no longer running", async () => {
+  const { pool, calls } = createChordPool({ jobRunning: false });
+
+  await assert.rejects(markChordJobSucceeded(pool, chordPayload, chordOutput));
+  assert.ok(calls.some((call) => call.query === "ROLLBACK"));
+  assert.ok(!calls.some((call) => call.query.includes("INSERT INTO chord_analyses")));
 });

@@ -3,6 +3,7 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 import { handleRouteError } from "../../lib/http.js";
 import {
+  chordAnalysisInputSchema,
   completeUploadSchema,
   createProjectSchema,
   createUploadSchema,
@@ -148,6 +149,39 @@ projectsRouter.post(
       res
         .status(201)
         .json(await jobService.createTempoAnalysisJob(req.user!.id, req.params.projectId));
+    } catch (err) {
+      handleRouteError(err, res);
+    }
+  }
+);
+
+projectsRouter.post(
+  "/projects/:projectId/chord-analyses",
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const body = chordAnalysisInputSchema.parse(req.body);
+      res
+        .status(201)
+        .json(
+          await jobService.createChordAnalysisJob(
+            req.user!.id,
+            req.params.projectId,
+            body.fileObjectId
+          )
+        );
+    } catch (err) {
+      handleRouteError(err, res);
+    }
+  }
+);
+
+projectsRouter.get(
+  "/projects/:projectId/chord-analyses",
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      res.json({
+        items: await projectService.getChordAnalyses(req.user!.id, req.params.projectId),
+      });
     } catch (err) {
       handleRouteError(err, res);
     }

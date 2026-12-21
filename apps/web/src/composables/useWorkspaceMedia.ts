@@ -40,13 +40,8 @@ export function useWorkspaceMedia(options: {
   const canRedetectKey = ref(false);
   const keyDetectionBusy = ref(false);
   const keyDetectionError = ref("");
-  const trackAudioBlobs = new Map<string, Blob>();
   let sourceAudioBlob: Blob | null = null;
   let sourceAudioBlobVersion = 0;
-
-  function getTrackAudioBlob(trackId: string): Blob | null {
-    return trackAudioBlobs.get(trackId) ?? null;
-  }
 
   function releaseObjectUrl(trackId: string) {
     const url = objectUrls.get(trackId);
@@ -54,13 +49,11 @@ export function useWorkspaceMedia(options: {
       URL.revokeObjectURL(url);
       objectUrls.delete(trackId);
     }
-    trackAudioBlobs.delete(trackId);
   }
 
   function releaseAllObjectUrls() {
     for (const url of objectUrls.values()) URL.revokeObjectURL(url);
     objectUrls.clear();
-    trackAudioBlobs.clear();
     sourceAudioBlob = null;
     canRedetectKey.value = false;
     keyDetectionBusy.value = false;
@@ -128,7 +121,6 @@ export function useWorkspaceMedia(options: {
           objectUrls.set(track.id, playableUrl);
         }
         track.mediaUrl = playableUrl;
-        if (preloaded.blob) trackAudioBlobs.set(track.id, preloaded.blob);
         if (track.kind === "source" && preloaded.blob) {
           sourceAudioBlob = preloaded.blob;
           sourceAudioBlobVersion = version;
@@ -204,7 +196,6 @@ export function useWorkspaceMedia(options: {
     canRedetectKey,
     keyDetectionBusy,
     keyDetectionError,
-    getTrackAudioBlob,
     releaseObjectUrl,
     releaseAllObjectUrls,
     loadTrackMedia,

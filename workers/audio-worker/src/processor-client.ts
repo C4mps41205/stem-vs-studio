@@ -216,6 +216,32 @@ export type TempoAnalysisOutput = {
   confidence: number;
 };
 
+export type ChordAnalysisPayload = {
+  jobId: string;
+  projectId: string;
+  userId: string;
+  sourceObjectKey: string;
+  fileObjectId: string;
+  stemKind: string | null;
+  trackName: string;
+};
+
+export type ChordEvent = {
+  startMs: number;
+  endMs: number;
+  label: string;
+  confidence: number;
+};
+
+export type ChordAnalysisOutput = {
+  model: string;
+  tuning: number;
+  chords: ChordEvent[];
+  confidence: number;
+  frames: number;
+  durationMs: number;
+};
+
 export type RenderExportPayload = {
   jobId: string;
   projectId: string;
@@ -343,6 +369,81 @@ function validateTempoOutput(value: unknown, payload: TempoAnalysisPayload): Tem
   };
 }
 
+const MAX_CHORD_EVENTS = 10000;
+
+function validateChordOutput(value: unknown, payload: ChordAnalysisPayload): ChordAnalysisOutput {
+  if (
+    !isRecord(value) ||
+    value.ok !== true ||
+    value.jobId !== payload.jobId ||
+    !isRecord(value.output)
+  ) {
+    throw new UnrecoverableError("Audio processor returned an invalid chord response");
+  }
+  const output = value.output;
+  if (
+    output.projectId !== payload.projectId ||
+    output.sourceObjectKey !== payload.sourceObjectKey ||
+    output.model !== "lv-chordia-onnx" ||
+    typeof output.tuning !== "number" ||
+    !Number.isFinite(output.tuning) ||
+    output.tuning < -0.5 ||
+    output.tuning > 0.5 ||
+    typeof output.confidence !== "number" ||
+    !Number.isFinite(output.confidence) ||
+    output.confidence < 0 ||
+    output.confidence > 1 ||
+    typeof output.frames !== "number" ||
+    !Number.isInteger(output.frames) ||
+    output.frames <= 0 ||
+    typeof output.durationMs !== "number" ||
+    !Number.isInteger(output.durationMs) ||
+    output.durationMs <= 0 ||
+    !Array.isArray(output.chords) ||
+    output.chords.length > MAX_CHORD_EVENTS
+  ) {
+    throw new UnrecoverableError("Audio processor returned invalid chord metadata");
+  }
+
+  let previousEnd = 0;
+  const chords: ChordEvent[] = output.chords.map((event: unknown) => {
+    if (
+      !isRecord(event) ||
+      typeof event.startMs !== "number" ||
+      !Number.isInteger(event.startMs) ||
+      event.startMs < previousEnd ||
+      typeof event.endMs !== "number" ||
+      !Number.isInteger(event.endMs) ||
+      event.endMs <= event.startMs ||
+      typeof event.label !== "string" ||
+      event.label.length === 0 ||
+      event.label.length > 64 ||
+      typeof event.confidence !== "number" ||
+      !Number.isFinite(event.confidence) ||
+      event.confidence < 0 ||
+      event.confidence > 1
+    ) {
+      throw new UnrecoverableError("Audio processor returned invalid chord event");
+    }
+    previousEnd = event.endMs;
+    return {
+      startMs: event.startMs,
+      endMs: event.endMs,
+      label: event.label,
+      confidence: event.confidence,
+    };
+  });
+
+  return {
+    model: "lv-chordia-onnx",
+    tuning: output.tuning,
+    chords,
+    confidence: output.confidence,
+    frames: output.frames,
+    durationMs: output.durationMs,
+  };
+}
+
 async function postToProcessor(
   path: string,
   payload: unknown,
@@ -408,6 +509,14 @@ export async function requestTempoAnalysis(
 ): Promise<TempoAnalysisOutput> {
   const body = await postToProcessor("/v1/analyze/tempo", payload, options);
   return validateTempoOutput(body, payload);
+}
+
+export async function requestChordAnalysis(
+  payload: ChordAnalysisPayload,
+  options: { url: string; token: string; timeoutMs: number }
+): Promise<ChordAnalysisOutput> {
+  const body = await postToProcessor("/v1/analyze/chords", payload, options);
+  return validateChordOutput(body, payload);
 }
 
 export async function requestRenderExport(

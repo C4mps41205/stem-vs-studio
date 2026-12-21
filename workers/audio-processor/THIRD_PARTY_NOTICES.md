@@ -1,0 +1,42 @@
+# Third-party notices
+
+## lv-chordia
+
+Chord recognition is based on **lv-chordia**, the inference packaging of
+"Large-Vocabulary Chord Transcription via Chord Structure Decomposition"
+(ISMIR 2019) by Junyan Jiang, Ke Chen, Wei Li and Gus Xia.
+
+- Source: https://github.com/openmirlab/lv-chordia
+- ONNX artifacts: https://huggingface.co/openmirlab/lv-chordia-onnx
+- Artifact revision: `30ca3b290eeed981539a6c8a757da18613972b21`
+- License: MIT
+
+The ONNX model, DSP plans and chord dictionary are downloaded at runtime with
+SHA-256 verification. They are not committed to this repository. The processor
+code in `src/chords.py` is a Python port of the inference/preprocessing path
+published by the lv-chordia project (MIT), using the pinned artifact hashes from
+its JavaScript/Python exporters.
+
+```text
+MIT License
+
+Copyright (c) 2023 Music X Lab
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

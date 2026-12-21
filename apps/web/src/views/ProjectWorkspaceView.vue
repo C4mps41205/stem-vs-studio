@@ -8,7 +8,11 @@ import WorkspaceToolbar from "../components/workspace/WorkspaceToolbar.vue";
 import BaseButton from "../components/ui/BaseButton.vue";
 import SkeletonBlock from "../components/ui/SkeletonBlock.vue";
 import { errorMessage } from "../services/api";
-import { detectChords, MAX_CHORD_DETECTION_BYTES } from "../services/chord-detection";
+import {
+  createChordAnalysisJob,
+  getChordAnalysisJob,
+  listChordAnalyses,
+} from "../services/chord-analysis";
 import { formatKeyLabel } from "../services/key-detection";
 import {
   createExportJob,
@@ -244,7 +248,6 @@ const {
   keyDetectionBusy,
   keyDetectionError,
   redetectOriginalKey,
-  getTrackAudioBlob,
 } = useWorkspaceMedia({
   playback,
   originalKey,
@@ -252,8 +255,12 @@ const {
 });
 
 const trackChords = useTrackChords({
-  detector: detectChords,
-  maxBytes: MAX_CHORD_DETECTION_BYTES,
+  projectId: () => (typeof route.params.projectId === "string" ? route.params.projectId : null),
+  api: {
+    list: listChordAnalyses,
+    createJob: createChordAnalysisJob,
+    getJob: getChordAnalysisJob,
+  },
 });
 const chordPanelTrackId = ref<string | null>(null);
 
@@ -265,12 +272,7 @@ function openTrackChords(track: WorkspaceTrack) {
   }
   if (previousId) trackChords.cancel(previousId);
   chordPanelTrackId.value = track.id;
-  const blob = getTrackAudioBlob(track.id);
-  if (blob) {
-    void trackChords.analyze(track.id, blob);
-  } else {
-    trackChords.markUnavailable(track.id, "Audio data is not available for chord analysis.");
-  }
+  void trackChords.analyze(track);
 }
 
 function closeTrackChords() {
@@ -279,12 +281,7 @@ function closeTrackChords() {
 }
 
 function reanalyzeTrackChords(track: WorkspaceTrack) {
-  const blob = getTrackAudioBlob(track.id);
-  if (blob) {
-    void trackChords.analyze(track.id, blob, true);
-  } else {
-    trackChords.markUnavailable(track.id, "Audio data is not available for chord analysis.");
-  }
+  void trackChords.analyze(track, true);
 }
 
 function deleteTrack(track: WorkspaceTrack) {
@@ -485,6 +482,7 @@ async function loadProject() {
 
     if (signal.aborted || version !== requestVersion) return;
     project.value = details;
+    void trackChords.hydrate(signal).catch(() => undefined);
     currentJob.value = selectedJob;
     originalKey.value = details.originalKey;
     pitchOffset.value = details.pitchOffset;

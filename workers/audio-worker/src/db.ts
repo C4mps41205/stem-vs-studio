@@ -1,6 +1,8 @@
 import { Pool, type PoolClient } from "pg";
 import { UnrecoverableError } from "bullmq";
 import type {
+  ChordAnalysisOutput,
+  ChordAnalysisPayload,
   ProcessedStem,
   ProcessedWaveform,
   ProcessorOutput,
@@ -19,6 +21,9 @@ export type QueueRecoveryRow = {
   upload_status: string | null;
   model: string | null;
   timeline_version_id: string | null;
+  file_object_id: string | null;
+  stem_kind: string | null;
+  track_name: string | null;
 };
 
 const stemOrder: Record<ProcessedStem["stemKind"], number> = {
@@ -40,11 +45,14 @@ export async function getQueueRecoveryRows(
 ): Promise<QueueRecoveryRow[]> {
   const result = await pool.query<QueueRecoveryRow>(
     `SELECT j.id,j.project_id,j.user_id,j.status,j.type,
-            f.object_key AS source_object_key,f.upload_status,j.input_json->>'model' AS model,j.timeline_version_id
+            f.object_key AS source_object_key,f.upload_status,j.input_json->>'model' AS model,
+            j.timeline_version_id,j.input_json->>'fileObjectId' AS file_object_id,
+            j.input_json->>'stemKind' AS stem_kind,j.input_json->>'trackName' AS track_name
      FROM jobs j
      LEFT JOIN projects p ON p.id=j.project_id AND p.user_id=j.user_id AND p.deleted_at IS NULL
-     LEFT JOIN file_objects f ON f.id=p.source_file_id AND f.owner_user_id=j.user_id
-     WHERE j.type IN ('separate','analyze_tempo','render_export') AND (
+     LEFT JOIN file_objects f ON f.owner_user_id=j.user_id AND f.id =
+       CASE WHEN j.type='analyze_chords' THEN (j.input_json->>'fileObjectId')::uuid ELSE p.source_file_id END
+     WHERE j.type IN ('separate','analyze_tempo','render_export','analyze_chords') AND (
        j.status='queued' OR
        (j.status='running' AND j.updated_at < NOW() - ($1 * INTERVAL '1 second'))
      )
@@ -170,6 +178,77 @@ export async function markTempoJobRunning(
       row.upload_status !== "uploaded"
     ) {
       throw new UnrecoverableError("Job payload does not match its project and uploaded source");
+    }
+    if (row.status === "succeeded") {
+      await client.query("COMMIT");
+      return false;
+    }
+    if (!["queued", "running"].includes(row.status)) {
+      throw new UnrecoverableError(`Job cannot be processed from status '${row.status}'`);
+    }
+
+    await client.query(
+      `UPDATE jobs
+       SET status='running', attempts=attempts+1, started_at=COALESCE(started_at,NOW()),
+           finished_at=NULL, error_code=NULL, error_message=NULL, updated_at=NOW()
+       WHERE id=$1`,
+      [payload.jobId]
+    );
+    await client.query("COMMIT");
+    return true;
+  } catch (error) {
+    await rollback(client);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function markChordJobRunning(
+  pool: Pool,
+  payload: ChordAnalysisPayload
+): Promise<boolean> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query<{
+      status: string;
+      project_id: string;
+      user_id: string;
+      type: string;
+      source_object_key: string | null;
+      upload_status: string | null;
+      file_object_id: string | null;
+      stem_kind: string | null;
+      track_name: string | null;
+    }>(
+      `SELECT j.status,j.project_id,j.user_id,j.type,
+              f.object_key AS source_object_key,f.upload_status,
+              j.input_json->>'fileObjectId' AS file_object_id,
+              j.input_json->>'stemKind' AS stem_kind,
+              j.input_json->>'trackName' AS track_name
+       FROM jobs j
+       JOIN projects p ON p.id=j.project_id AND p.user_id=j.user_id AND p.deleted_at IS NULL
+       JOIN file_objects f ON f.id=(j.input_json->>'fileObjectId')::uuid AND f.owner_user_id=j.user_id
+       WHERE j.id=$1
+       FOR UPDATE OF j,p`,
+      [payload.jobId]
+    );
+    const row = result.rows[0];
+    if (!row) {
+      throw new UnrecoverableError("Job, project, or audio file was not found");
+    }
+    if (
+      row.project_id !== payload.projectId ||
+      row.user_id !== payload.userId ||
+      row.type !== "analyze_chords" ||
+      row.source_object_key !== payload.sourceObjectKey ||
+      row.file_object_id !== payload.fileObjectId ||
+      (row.stem_kind ?? null) !== payload.stemKind ||
+      row.track_name !== payload.trackName ||
+      row.upload_status !== "uploaded"
+    ) {
+      throw new UnrecoverableError("Job payload does not match its project and audio file");
     }
     if (row.status === "succeeded") {
       await client.query("COMMIT");
@@ -408,6 +487,64 @@ export async function markTempoJobSucceeded(
     );
     if (updatedJob.rowCount !== 1 || updatedProject.rowCount !== 1) {
       throw new Error("Could not finalize the tempo analysis job and timeline version");
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await rollback(client);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function markChordJobSucceeded(
+  pool: Pool,
+  payload: ChordAnalysisPayload,
+  output: ChordAnalysisOutput
+): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const jobResult = await client.query<{ id: string }>(
+      `SELECT id FROM jobs
+       WHERE id=$1 AND project_id=$2 AND user_id=$3 AND type='analyze_chords' AND status='running'
+       FOR UPDATE`,
+      [payload.jobId, payload.projectId, payload.userId]
+    );
+    if (!jobResult.rows[0]) {
+      throw new Error("Job is no longer running; refusing to persist chord analysis");
+    }
+
+    await client.query(
+      `INSERT INTO chord_analyses
+         (project_id,user_id,file_object_id,stem_kind,track_name,model,chords_json,confidence,duration_ms,updated_at)
+       VALUES ($1,$2,$3,$4::stem_kind,$5,$6,$7::jsonb,$8,$9,NOW())
+       ON CONFLICT (file_object_id,model) DO UPDATE SET
+         project_id=EXCLUDED.project_id,user_id=EXCLUDED.user_id,stem_kind=EXCLUDED.stem_kind,
+         track_name=EXCLUDED.track_name,chords_json=EXCLUDED.chords_json,
+         confidence=EXCLUDED.confidence,duration_ms=EXCLUDED.duration_ms,updated_at=NOW()`,
+      [
+        payload.projectId,
+        payload.userId,
+        payload.fileObjectId,
+        payload.stemKind,
+        payload.trackName,
+        output.model,
+        JSON.stringify(output.chords),
+        output.confidence,
+        output.durationMs,
+      ]
+    );
+
+    const updatedJob = await client.query(
+      `UPDATE jobs
+       SET status='succeeded',output_json=$2::jsonb,error_code=NULL,error_message=NULL,
+           finished_at=NOW(),updated_at=NOW()
+       WHERE id=$1 AND status='running'`,
+      [payload.jobId, JSON.stringify(output)]
+    );
+    if (updatedJob.rowCount !== 1) {
+      throw new Error("Could not finalize the chord analysis job");
     }
     await client.query("COMMIT");
   } catch (error) {

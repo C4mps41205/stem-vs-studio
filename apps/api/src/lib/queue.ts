@@ -26,8 +26,19 @@ export type RenderExportPayload = {
   timelineVersionId: string;
 };
 
-export type AudioJobPayload = SeparateJobPayload | TempoJobPayload | RenderExportPayload;
-export type AudioJobName = "separate" | "analyze_tempo" | "render_export";
+export type ChordJobPayload = {
+  jobId: string;
+  projectId: string;
+  userId: string;
+  sourceObjectKey: string;
+  fileObjectId: string;
+  stemKind: string | null;
+  trackName: string;
+};
+
+export type AudioJobPayload =
+  SeparateJobPayload | TempoJobPayload | RenderExportPayload | ChordJobPayload;
+export type AudioJobName = "separate" | "analyze_tempo" | "render_export" | "analyze_chords";
 
 export const audioQueue = new Queue<AudioJobPayload>(env.AUDIO_QUEUE_NAME, {
   connection: { url: env.REDIS_URL },
@@ -68,4 +79,8 @@ export async function enqueueTempoAnalysis(payload: TempoJobPayload): Promise<st
 
 export async function enqueueRenderExport(payload: RenderExportPayload): Promise<string> {
   return enqueueAudioJob("render_export", payload);
+}
+
+export async function enqueueChordAnalysis(payload: ChordJobPayload): Promise<string> {
+  return enqueueAudioJob("analyze_chords", payload);
 }

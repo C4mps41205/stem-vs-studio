@@ -23,7 +23,7 @@ const props = defineProps<{
   durationMs: number;
   timelineLoading: boolean;
   chordPanelTrackId: string | null;
-  chordStateFor: (trackId: string) => TrackChordState;
+  chordStateFor: (track: WorkspaceTrack) => TrackChordState;
   currentTime: number;
 }>();
 
@@ -341,7 +341,7 @@ function displayMs(markerOrCue: { positionMs?: number; startMs?: number; id: str
           <template v-if="chordPanelTrackId === track.id" #chords>
             <TrackChordPanel
               :current-time="currentTime"
-              :state="chordStateFor(track.id)"
+              :state="chordStateFor(track)"
               :track="track"
               @close="emit('closeChords', track)"
               @reanalyze="emit('reanalyzeChords', track)"
