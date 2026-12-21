@@ -5,12 +5,14 @@ import {
   createPitchShift,
   framesToLatencySeconds,
   MAX_COMPENSATION_SECONDS,
+  type PitchPannerNode,
   type PitchShiftContext,
   type PitchSourceConnection,
   type PitchWorkletNode,
 } from "./pitch-shift";
 
 type FakeSource = PitchSourceConnection & { destination: unknown };
+type FakePanner = PitchPannerNode & { destination: unknown };
 
 function createFakeSource(): FakeSource {
   const source: FakeSource = {
@@ -26,9 +28,25 @@ function createFakeSource(): FakeSource {
   return source;
 }
 
+function createFakePanner(): FakePanner {
+  const panner: FakePanner = {
+    destination: null,
+    pan: { value: 0 },
+    connect(destination: AudioNode) {
+      panner.destination = destination;
+      return destination;
+    },
+    disconnect() {
+      panner.destination = null;
+    },
+  };
+  return panner;
+}
+
 function createFakeContext() {
   const destination = {} as AudioNode;
   const sources: FakeSource[] = [];
+  const panners: FakePanner[] = [];
   const state = { value: "suspended" as AudioContextState };
   const context: PitchShiftContext = {
     destination,
@@ -41,6 +59,11 @@ function createFakeContext() {
       sources.push(source);
       return source;
     }),
+    createStereoPanner: vi.fn(() => {
+      const panner = createFakePanner();
+      panners.push(panner);
+      return panner;
+    }),
     resume: vi.fn(async () => {
       state.value = "running";
     }),
@@ -48,7 +71,7 @@ function createFakeContext() {
       state.value = "suspended";
     }),
   };
-  return { context, destination, sources };
+  return { context, destination, panners, sources };
 }
 
 function createFakeWorklet() {
@@ -126,6 +149,71 @@ describe("pitch shift controller", () => {
 
     await shifter.setSemitones(0);
     expect(sources[0].destination).toBe(destination);
+  });
+
+  it("inserts and removes a stereo panner while preserving the worklet route", async () => {
+    const { context, destination, panners, sources } = createFakeContext();
+    const worklet = createFakeWorklet();
+    const shifter = createPitchShift({
+      createContext: () => context,
+      createWorklet: async () => worklet,
+    });
+    shifter.attach("vocals", audioElement());
+
+    shifter.setPan("vocals", -0.5);
+    expect(panners).toHaveLength(1);
+    expect(panners[0].pan.value).toBe(-0.5);
+    expect(sources[0].destination).toBe(panners[0]);
+    expect(panners[0].destination).toBe(destination);
+
+    await shifter.setSemitones(2);
+    expect(panners[0].destination).toBe(worklet);
+
+    shifter.setPan("vocals", 1.5);
+    expect(panners[0].pan.value).toBe(1);
+
+    shifter.setPan("vocals", 0);
+    expect(panners[0].destination).toBeNull();
+    expect(sources[0].destination).toBe(worklet);
+  });
+
+  it("adds pan after the worklet is already active", async () => {
+    const { context, panners, sources } = createFakeContext();
+    const worklet = createFakeWorklet();
+    const shifter = createPitchShift({
+      createContext: () => context,
+      createWorklet: async () => worklet,
+    });
+    shifter.attach("vocals", audioElement());
+
+    await shifter.setSemitones(2);
+    expect(sources[0].destination).toBe(worklet);
+
+    shifter.setPan("vocals", -0.5);
+    expect(sources[0].destination).toBe(panners[0]);
+    expect(panners[0].destination).toBe(worklet);
+  });
+
+  it("keeps audio routed when StereoPanner is unavailable", () => {
+    const { context, sources } = createFakeContext();
+    delete context.createStereoPanner;
+    const shifter = createPitchShift({ createContext: () => context });
+    shifter.attach("vocals", audioElement());
+
+    expect(() => shifter.setPan("vocals", 0.5)).not.toThrow();
+    expect(sources[0].destination).toBe(context.destination);
+  });
+
+  it("applies a stored pan when the track attaches later", () => {
+    const { context, panners, sources } = createFakeContext();
+    const shifter = createPitchShift({ createContext: () => context });
+
+    shifter.setPan("vocals", 0.75);
+    shifter.attach("vocals", audioElement());
+
+    expect(panners).toHaveLength(1);
+    expect(panners[0].pan.value).toBe(0.75);
+    expect(sources[0].destination).toBe(panners[0]);
   });
 
   it("applies the same offset to every track through one shared worklet", async () => {
