@@ -2,6 +2,11 @@ import { markRaw, nextTick, ref, type Ref } from "vue";
 import { ApiError, errorMessage } from "../services/api";
 import { downloadAudioFile, getFileMediaUrl, getFileWaveform } from "../services/audio-media";
 import { createSynchronizedPlayback } from "../services/audio-playback";
+import {
+  detectChords,
+  MAX_CHORD_DETECTION_BYTES,
+  type ChordSegment,
+} from "../services/chord-detection";
 import { detectKey, MAX_KEY_DETECTION_BYTES, type DetectedKey } from "../services/key-detection";
 import type { WorkspaceTrack } from "../services/workspace";
 
@@ -40,8 +45,14 @@ export function useWorkspaceMedia(options: {
   const canRedetectKey = ref(false);
   const keyDetectionBusy = ref(false);
   const keyDetectionError = ref("");
+  const canDetectChords = ref(false);
+  const chordDetectionBusy = ref(false);
+  const chordDetectionError = ref("");
+  const chordDetectionNotice = ref("");
+  const chordSegments = ref<ChordSegment[]>([]);
   let sourceAudioBlob: Blob | null = null;
   let sourceAudioBlobVersion = 0;
+  let chordDetectionVersion = 0;
 
   function releaseObjectUrl(trackId: string) {
     const url = objectUrls.get(trackId);
@@ -58,6 +69,12 @@ export function useWorkspaceMedia(options: {
     canRedetectKey.value = false;
     keyDetectionBusy.value = false;
     keyDetectionError.value = "";
+    canDetectChords.value = false;
+    chordDetectionBusy.value = false;
+    chordDetectionError.value = "";
+    chordDetectionNotice.value = "";
+    chordSegments.value = [];
+    chordDetectionVersion += 1;
   }
 
   async function detectOriginalKey(
@@ -95,6 +112,42 @@ export function useWorkspaceMedia(options: {
     }
   }
 
+  async function detectSourceChords(blob: Blob, version: number): Promise<void> {
+    const analysisVersion = ++chordDetectionVersion;
+    chordDetectionBusy.value = true;
+    chordDetectionError.value = "";
+    chordDetectionNotice.value = "";
+    chordSegments.value = [];
+    try {
+      const input =
+        blob.size > MAX_CHORD_DETECTION_BYTES ? blob.slice(0, MAX_CHORD_DETECTION_BYTES) : blob;
+      const audioData = await input.arrayBuffer().catch(() => null);
+      if (version !== request().version || analysisVersion !== chordDetectionVersion) return;
+      if (!audioData) {
+        chordDetectionError.value = "Chords could not be analyzed from this audio.";
+        return;
+      }
+      const chords = await detectChords(audioData);
+      if (version !== request().version || analysisVersion !== chordDetectionVersion) return;
+      chordSegments.value = chords;
+      if (chords.length === 0) {
+        chordDetectionNotice.value = "No chords could be detected from this audio.";
+      }
+    } catch {
+      if (version === request().version && analysisVersion === chordDetectionVersion) {
+        chordDetectionError.value = "Chords could not be analyzed from this audio.";
+      }
+    } finally {
+      if (analysisVersion === chordDetectionVersion) chordDetectionBusy.value = false;
+    }
+  }
+
+  function redetectChords() {
+    const blob = sourceAudioBlob;
+    if (!blob) return;
+    void detectSourceChords(blob, sourceAudioBlobVersion);
+  }
+
   async function loadTrackMedia(track: WorkspaceTrack, signal: AbortSignal, version: number) {
     if (!track.fileId) return;
     const fileId = track.fileId;
@@ -125,7 +178,14 @@ export function useWorkspaceMedia(options: {
           sourceAudioBlob = preloaded.blob;
           sourceAudioBlobVersion = version;
           canRedetectKey.value = true;
-          void detectOriginalKey(preloaded.blob, version);
+          canDetectChords.value = true;
+          const sourceBlob = preloaded.blob;
+          // Run one analysis at a time: both decode the same source and would
+          // otherwise double peak memory/CPU on long files.
+          void (async () => {
+            await detectOriginalKey(sourceBlob, version);
+            await detectSourceChords(sourceBlob, version);
+          })();
         }
       } catch (caught) {
         if (!stillCurrent() || isAbortError(caught)) return;
@@ -195,6 +255,12 @@ export function useWorkspaceMedia(options: {
     canRedetectKey,
     keyDetectionBusy,
     keyDetectionError,
+    canDetectChords,
+    chordDetectionBusy,
+    chordDetectionError,
+    chordDetectionNotice,
+    chordSegments,
+    redetectChords,
     releaseObjectUrl,
     releaseAllObjectUrls,
     loadTrackMedia,
