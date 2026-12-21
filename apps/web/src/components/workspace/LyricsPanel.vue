@@ -31,7 +31,6 @@ const MAX_WIDTH = 640;
 const DEFAULT_WIDTH = 420;
 
 const panelRef = ref<HTMLElement | null>(null);
-const scrollRef = ref<HTMLElement | null>(null);
 const width = ref(DEFAULT_WIDTH);
 const dragState = ref<{ pointerId: number | undefined; startX: number; startWidth: number } | null>(
   null
@@ -508,7 +507,6 @@ onBeforeUnmount(() => {
       </header>
 
       <div
-        ref="scrollRef"
         class="min-h-0 flex-1 space-y-3 overflow-y-auto p-3"
         @touchmove.passive="followPlayback = false"
         @wheel.passive="followPlayback = false"
