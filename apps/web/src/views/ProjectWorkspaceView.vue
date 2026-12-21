@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
+import ChordStrip from "../components/workspace/ChordStrip.vue";
 import PlaybackTransport from "../components/workspace/PlaybackTransport.vue";
 import RecordControls from "../components/workspace/RecordControls.vue";
 import WorkspaceTimelinePanel from "../components/workspace/WorkspaceTimelinePanel.vue";
@@ -242,6 +243,12 @@ const {
   keyDetectionBusy,
   keyDetectionError,
   redetectOriginalKey,
+  canDetectChords,
+  chordDetectionBusy,
+  chordDetectionError,
+  chordDetectionNotice,
+  chordSegments,
+  redetectChords,
 } = useWorkspaceMedia({
   playback,
   originalKey,
@@ -673,6 +680,16 @@ onBeforeUnmount(() => {
         @solo="(track) => playback.toggleSolo(track.id)"
         @time-update="(track, time) => playback.updateFromTrack(track.id, time)"
         @volume="(track, value) => playback.setVolume(track.id, value)"
+      />
+
+      <ChordStrip
+        :busy="chordDetectionBusy"
+        :can-analyze="canDetectChords"
+        :chords="chordSegments"
+        :current-time="playback.currentTime.value"
+        :error="chordDetectionError"
+        :notice="chordDetectionNotice"
+        @analyze="redetectChords"
       />
     </template>
 
