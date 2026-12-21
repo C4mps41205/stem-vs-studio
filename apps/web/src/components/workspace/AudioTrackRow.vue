@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { nextTick, ref, type ComponentPublicInstance } from "vue";
+import { computed, nextTick, ref, type ComponentPublicInstance } from "vue";
 import WaveformDisplay from "./WaveformDisplay.vue";
+import { isChordEligibleTrack } from "../../services/chord-eligibility";
 import type { WorkspaceTrack } from "../../services/workspace";
 
 const props = withDefaults(
@@ -38,10 +39,13 @@ const emit = defineEmits<{
   "select-commit": [start: number, end: number];
   retry: [];
   download: [];
+  "view-chords": [];
   rename: [name: string];
   delete: [];
 }>();
 
+const chordEligible = computed(() => isChordEligibleTrack(props.track));
+const chordReady = computed(() => props.track.mediaState === "ready");
 const renaming = ref(false);
 const draftName = ref("");
 const renameInput = ref<HTMLInputElement | null>(null);
@@ -165,6 +169,18 @@ function showStatusLine(): boolean {
               Focus track
             </button>
             <button
+              v-if="chordEligible"
+              :aria-label="`View chords for ${track.name}`"
+              :disabled="!chordReady"
+              :title="chordReady ? undefined : 'Audio must finish loading first.'"
+              class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs font-medium text-muted hover:bg-panel-raised hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              @click="emit('view-chords')"
+            >
+              <i aria-hidden="true" class="fa-solid fa-guitar" />
+              View chords
+            </button>
+            <button
               v-if="track.kind === 'recorded'"
               class="flex w-full items-center rounded-md px-3 py-2 text-left text-xs font-medium text-muted hover:bg-panel-raised hover:text-primary"
               type="button"
@@ -286,6 +302,10 @@ function showStatusLine(): boolean {
           {{ track.downloadError }}
         </p>
       </div>
+    </div>
+
+    <div v-if="$slots.chords" class="col-span-2 border-t border-line/70">
+      <slot name="chords" />
     </div>
 
     <audio

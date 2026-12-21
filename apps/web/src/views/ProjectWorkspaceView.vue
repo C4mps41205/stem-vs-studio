@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import ChordStrip from "../components/workspace/ChordStrip.vue";
 import PlaybackTransport from "../components/workspace/PlaybackTransport.vue";
 import RecordControls from "../components/workspace/RecordControls.vue";
 import WorkspaceTimelinePanel from "../components/workspace/WorkspaceTimelinePanel.vue";
@@ -9,6 +8,7 @@ import WorkspaceToolbar from "../components/workspace/WorkspaceToolbar.vue";
 import BaseButton from "../components/ui/BaseButton.vue";
 import SkeletonBlock from "../components/ui/SkeletonBlock.vue";
 import { errorMessage } from "../services/api";
+import { detectChords, MAX_CHORD_DETECTION_BYTES } from "../services/chord-detection";
 import { formatKeyLabel } from "../services/key-detection";
 import {
   createExportJob,
@@ -30,6 +30,7 @@ import { createWorkspaceTracks, type WorkspaceTrack } from "../services/workspac
 import { usePlaybackPreferences } from "../composables/usePlaybackPreferences";
 import { useTimelineGrid } from "../composables/useTimelineGrid";
 import { useTimelineSelection } from "../composables/useTimelineSelection";
+import { useTrackChords } from "../composables/useTrackChords";
 import { useWorkspaceMedia } from "../composables/useWorkspaceMedia";
 import { useWorkspacePlayback } from "../composables/useWorkspacePlayback";
 import { useWorkspaceRecording } from "../composables/useWorkspaceRecording";
@@ -243,17 +244,60 @@ const {
   keyDetectionBusy,
   keyDetectionError,
   redetectOriginalKey,
-  canDetectChords,
-  chordDetectionBusy,
-  chordDetectionError,
-  chordDetectionNotice,
-  chordSegments,
-  redetectChords,
+  getTrackAudioBlob,
 } = useWorkspaceMedia({
   playback,
   originalKey,
   request: () => ({ controller: requestController, version: requestVersion }),
 });
+
+const trackChords = useTrackChords({
+  detector: detectChords,
+  maxBytes: MAX_CHORD_DETECTION_BYTES,
+});
+const chordPanelTrackId = ref<string | null>(null);
+
+function openTrackChords(track: WorkspaceTrack) {
+  const previousId = chordPanelTrackId.value;
+  if (previousId === track.id) {
+    closeTrackChords();
+    return;
+  }
+  if (previousId) trackChords.cancel(previousId);
+  chordPanelTrackId.value = track.id;
+  const blob = getTrackAudioBlob(track.id);
+  if (blob) {
+    void trackChords.analyze(track.id, blob);
+  } else {
+    trackChords.markUnavailable(track.id, "Audio data is not available for chord analysis.");
+  }
+}
+
+function closeTrackChords() {
+  if (chordPanelTrackId.value) trackChords.cancel(chordPanelTrackId.value);
+  chordPanelTrackId.value = null;
+}
+
+function reanalyzeTrackChords(track: WorkspaceTrack) {
+  const blob = getTrackAudioBlob(track.id);
+  if (blob) {
+    void trackChords.analyze(track.id, blob, true);
+  } else {
+    trackChords.markUnavailable(track.id, "Audio data is not available for chord analysis.");
+  }
+}
+
+function deleteTrack(track: WorkspaceTrack) {
+  trackChords.remove(track.id);
+  if (chordPanelTrackId.value === track.id) chordPanelTrackId.value = null;
+  removeRecordedTrack(track);
+}
+
+function retryTrackAudio(track: WorkspaceTrack) {
+  trackChords.remove(track.id);
+  if (chordPanelTrackId.value === track.id) chordPanelTrackId.value = null;
+  void retryTrack(track);
+}
 
 const {
   playbackSaveNotice,
@@ -392,6 +436,8 @@ async function loadProject() {
   selectedTrackId.value = null;
   originalKey.value = null;
   pitchOffset.value = 0;
+  trackChords.reset();
+  chordPanelTrackId.value = null;
   releaseAllObjectUrls();
   playback.configure([]);
 
@@ -517,6 +563,8 @@ function handleTrackFailure(track: WorkspaceTrack) {
   track.mediaState = "error";
   track.mediaError = "Audio playback failed. Reload the signed media URL and try again.";
   playback.setTrackAvailable(track.id, false);
+  trackChords.remove(track.id);
+  if (chordPanelTrackId.value === track.id) chordPanelTrackId.value = null;
 }
 
 function onTrackEnded(trackId: string) {
@@ -568,6 +616,7 @@ onBeforeUnmount(() => {
   requestController?.abort();
   disposeTimeline();
   clearPendingPersistence();
+  trackChords.reset();
   releaseAllObjectUrls();
   disposePlayback();
 });
@@ -640,7 +689,10 @@ onBeforeUnmount(() => {
 
     <template v-else-if="project">
       <WorkspaceTimelinePanel
+        :chord-panel-track-id="chordPanelTrackId"
+        :chord-state-for="trackChords.stateFor"
         :controls-for="controlsFor"
+        :current-time="playback.currentTime.value"
         :downloading-track-id="downloadingTrackId"
         :duration-ms="Math.round(playback.duration.value * 1000)"
         :global-selection="globalSelection"
@@ -656,7 +708,8 @@ onBeforeUnmount(() => {
         @add-marker="(ms) => void timeline.addMarkerAt(ms)"
         @audio-element="(track, element) => setAudioElement(track.id, element)"
         @cue-move="(id, ms) => void timeline.moveGuideCue(id, ms)"
-        @delete="removeRecordedTrack"
+        @close-chords="closeTrackChords"
+        @delete="deleteTrack"
         @download="downloadTrack"
         @ended="(track) => onTrackEnded(track.id)"
         @marker-move="(id, ms) => void timeline.moveMarker(id, ms)"
@@ -665,8 +718,9 @@ onBeforeUnmount(() => {
         @metadata="(track, duration) => playback.setDuration(track.id, duration)"
         @mute="(track) => playback.toggleMute(track.id)"
         @pan="(track, value) => setTrackPan(track.id, value)"
+        @reanalyze-chords="reanalyzeTrackChords"
         @rename="renameRecordedTrack"
-        @retry="retryTrack"
+        @retry="retryTrackAudio"
         @ruler-down="onRulerDown"
         @ruler-move="onRulerMove"
         @ruler-up="onRulerUp"
@@ -679,17 +733,8 @@ onBeforeUnmount(() => {
         @select-start="beginSelection"
         @solo="(track) => playback.toggleSolo(track.id)"
         @time-update="(track, time) => playback.updateFromTrack(track.id, time)"
+        @view-chords="openTrackChords"
         @volume="(track, value) => playback.setVolume(track.id, value)"
-      />
-
-      <ChordStrip
-        :busy="chordDetectionBusy"
-        :can-analyze="canDetectChords"
-        :chords="chordSegments"
-        :current-time="playback.currentTime.value"
-        :error="chordDetectionError"
-        :notice="chordDetectionNotice"
-        @analyze="redetectChords"
       />
     </template>
 

@@ -84,4 +84,51 @@ describe("audio track row", () => {
     const wrapper = mountTrack();
     expect(wrapper.get("audio").attributes("preload")).toBe("auto");
   });
+
+  it("offers View chords for eligible tracks once media is ready", async () => {
+    const wrapper = mountTrack({
+      ...vocalsTrack,
+      id: "stem-guitar",
+      name: "Guitar",
+      stemKind: "guitar",
+    });
+    const button = wrapper.get('button[aria-label="View chords for Guitar"]');
+    expect(button.attributes("disabled")).toBeUndefined();
+    await button.trigger("click");
+    expect(wrapper.emitted("view-chords")).toHaveLength(1);
+  });
+
+  it("disables View chords until track media is ready", () => {
+    const wrapper = mountTrack({
+      ...vocalsTrack,
+      id: "stem-piano",
+      name: "Piano",
+      stemKind: "piano",
+      mediaState: "loading",
+    });
+    expect(
+      wrapper.get('button[aria-label="View chords for Piano"]').attributes("disabled")
+    ).toBeDefined();
+  });
+
+  it("does not offer View chords for vocals, drums, bass or metronome", () => {
+    for (const [stemKind, name] of [
+      ["vocals", "Vocals"],
+      ["drums", "Drums"],
+      ["bass", "Bass"],
+    ] as const) {
+      const wrapper = mountTrack({ ...vocalsTrack, stemKind, name });
+      expect(wrapper.find(`button[aria-label="View chords for ${name}"]`).exists()).toBe(false);
+    }
+
+    const metronome = mountTrack({
+      ...vocalsTrack,
+      id: "metronome",
+      name: "Metronome",
+      kind: "metronome",
+      stemKind: null,
+      mediaUrl: null,
+    });
+    expect(metronome.find('button[aria-label="View chords for Metronome"]').exists()).toBe(false);
+  });
 });
