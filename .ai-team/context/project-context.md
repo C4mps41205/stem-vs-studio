@@ -14,6 +14,7 @@
 ## Product Decisions (confirmed)
 - Split: Spleeter (`2stems`, `4stems`, `5stems`), Demucs (`htdemucs`, `htdemucs_ft`, `htdemucs_6s`, `hdemucs_mmi`, `mdx`, `mdx_extra`, `mdx_q`, `mdx_extra_q`), and Audio Separator (`as_mdxnet_voc_ft`, `as_mdxnet_inst_hq_3`, `as_kim_vocal_1`, `as_vr_vocal_4`); Demucs and Audio Separator are CPU-only/experimental, and Audio Separator produces vocals plus instrumental (`other`).
 - Tempo: fixed BPM+offset+manual markers AND auto downbeat/tempo-map (both editable), versioned timeline JSON as canonical source.
+- Chords: per-track lv-chordia ONNX recognition in the Python processor (MIT artifacts, SHA-256 verified), persisted in `chord_analyses` per file object; web shows the sequence synchronized to playback.
 - VS: click track (timbre/subdivision/accent/count-in) + guide cues (EN/PT/ES/FR; sections + dynamic cues); synthesized click and `cue_assets` ready for user-provided samples; drag/snap timeline.
 - Export: ZIP, WAV 48 kHz/24-bit (stems + click + guide), signed URL with 7-day expiration. Preview via streaming.
 - Auth: multi-user email/password, email verification, strong password, reset, optional TOTP 2FA + recovery codes.

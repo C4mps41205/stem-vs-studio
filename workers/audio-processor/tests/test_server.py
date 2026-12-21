@@ -170,6 +170,65 @@ class ProcessorServerTests(unittest.TestCase):
         self.assertEqual(body["output"], output)
         tempo_mock.assert_called_once()
 
+    def test_chord_endpoint_requires_bearer_token(self) -> None:
+        request = urllib.request.Request(
+            f"{self.base_url}/v1/analyze/chords",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with patch("src.server.process_chords") as chords_mock:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(request)
+        self.assertEqual(error.exception.code, 401)
+        chords_mock.assert_not_called()
+
+    def test_chord_endpoint_rejects_invalid_payload(self) -> None:
+        request = urllib.request.Request(
+            f"{self.base_url}/v1/analyze/chords",
+            data=json.dumps({"jobId": "not-a-uuid"}).encode(),
+            headers={
+                "Authorization": "Bearer test-token",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request)
+        self.assertEqual(error.exception.code, 400)
+
+    def test_chord_endpoint_returns_output(self) -> None:
+        output = {
+            "model": "lv-chordia-onnx",
+            "tuning": 0.0,
+            "chords": [{"startMs": 0, "endMs": 1000, "label": "C:maj", "confidence": 0.8}],
+            "confidence": 0.8,
+            "frames": 43,
+            "durationMs": 1000,
+        }
+        payload = {
+            "jobId": "00000000-0000-0000-0000-000000000001",
+            "projectId": "00000000-0000-0000-0000-000000000002",
+            "userId": "00000000-0000-0000-0000-000000000003",
+            "sourceObjectKey": "source.wav",
+        }
+        request = urllib.request.Request(
+            f"{self.base_url}/v1/analyze/chords",
+            data=json.dumps(payload).encode(),
+            headers={
+                "Authorization": "Bearer test-token",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with patch("src.server.process_chords", return_value=output) as chords_mock:
+            with urllib.request.urlopen(request) as response:
+                body = json.loads(response.read())
+
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["output"], output)
+        chords_mock.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

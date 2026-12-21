@@ -6,6 +6,8 @@ import {
   getQueueRecoveryRows,
   getStemsForExport,
   getTimelineVersionForExport,
+  markChordJobRunning,
+  markChordJobSucceeded,
   markExportJobSucceeded,
   markJobFailed,
   markJobRunning,
@@ -15,8 +17,10 @@ import {
 } from "./db.js";
 import {
   requestAudioProcessor,
+  requestChordAnalysis,
   requestRenderExport,
   requestTempoAnalysis,
+  type ChordAnalysisPayload,
   type RenderExportPayload,
   type SeparationPayload,
   type TempoAnalysisPayload,
@@ -26,6 +30,7 @@ import { isSeparationModel } from "./separation-models.js";
 const QUEUE_NAME = "audio";
 const JOB_NAME = "separate";
 const TEMPO_JOB_NAME = "analyze_tempo";
+const CHORD_JOB_NAME = "analyze_chords";
 const RENDER_EXPORT_JOB_NAME = "render_export";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -91,6 +96,26 @@ function isTempoPayload(value: unknown): value is TempoAnalysisPayload {
     UUID_PATTERN.test(v.userId) &&
     typeof v.sourceObjectKey === "string" &&
     v.sourceObjectKey.trim().length > 0
+  );
+}
+
+function isChordPayload(value: unknown): value is ChordAnalysisPayload {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.jobId === "string" &&
+    UUID_PATTERN.test(v.jobId) &&
+    typeof v.projectId === "string" &&
+    UUID_PATTERN.test(v.projectId) &&
+    typeof v.userId === "string" &&
+    UUID_PATTERN.test(v.userId) &&
+    typeof v.sourceObjectKey === "string" &&
+    v.sourceObjectKey.trim().length > 0 &&
+    typeof v.fileObjectId === "string" &&
+    UUID_PATTERN.test(v.fileObjectId) &&
+    (v.stemKind === null || typeof v.stemKind === "string") &&
+    typeof v.trackName === "string" &&
+    v.trackName.trim().length > 0
   );
 }
 
@@ -234,6 +259,70 @@ async function processTempoJob(pool: Pool, job: Job): Promise<void> {
   }
 }
 
+async function processChordJob(pool: Pool, job: Job): Promise<void> {
+  const payload = isChordPayload(job.data) ? job.data : undefined;
+  try {
+    if (!payload) {
+      throw new UnrecoverableError("Invalid chord analysis job payload");
+    }
+
+    log("chord_job_received", {
+      queue: QUEUE_NAME,
+      jobName: job.name,
+      bullmqJobId: job.id,
+      jobId: payload.jobId,
+    });
+    const started = await markChordJobRunning(pool, payload);
+    if (!started) {
+      log("chord_job_already_succeeded", { jobId: payload.jobId });
+      return;
+    }
+    const output = await requestChordAnalysis(payload, {
+      url: requireEnv("PROCESSOR_URL"),
+      token: requireEnv("PROCESSOR_API_TOKEN"),
+      timeoutMs: parsePositiveInteger(process.env.PROCESSOR_TIMEOUT_SECONDS, 900) * 1000 + 300_000,
+    });
+    await markChordJobSucceeded(pool, payload, output);
+    log("chord_job_succeeded", {
+      jobId: payload.jobId,
+      projectId: payload.projectId,
+      fileObjectId: payload.fileObjectId,
+      chords: output.chords.length,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const terminal =
+      error instanceof UnrecoverableError || job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+    const failedJobId = payload?.jobId ?? getJobId(job.data);
+    if (terminal) {
+      if (failedJobId) {
+        await markJobFailed(
+          pool,
+          { jobId: failedJobId, projectId: payload?.projectId },
+          "chord_analysis_failed",
+          message,
+          { touchProject: false }
+        );
+      }
+      log("chord_job_failed", {
+        bullmqJobId: job.id,
+        jobId: failedJobId,
+        projectId: payload?.projectId,
+        error: message.slice(0, 1000),
+      });
+    } else {
+      log("chord_job_retrying", {
+        jobId: failedJobId,
+        projectId: payload?.projectId,
+        failedAttempt: job.attemptsMade + 1,
+        maxAttempts: job.opts.attempts ?? 1,
+        error: message.slice(0, 1000),
+      });
+    }
+    throw error;
+  }
+}
+
 async function processExportJob(pool: Pool, job: Job): Promise<void> {
   const payload = isRenderExportPayload(job.data) ? job.data : undefined;
   try {
@@ -357,6 +446,7 @@ async function recoverJobs(pool: Pool, queue: Queue, staleRunningSeconds: number
   const rows = await getQueueRecoveryRows(pool, staleRunningSeconds);
   for (const row of rows) {
     const isTempo = row.type === TEMPO_JOB_NAME;
+    const isChord = row.type === CHORD_JOB_NAME;
     const isExport = row.type === RENDER_EXPORT_JOB_NAME;
     if (row.status === "running") {
       await markJobFailed(
@@ -364,7 +454,7 @@ async function recoverJobs(pool: Pool, queue: Queue, staleRunningSeconds: number
         { jobId: row.id, projectId: row.project_id },
         "worker_lost",
         "The worker did not complete this job before its recovery deadline.",
-        { touchProject: !isTempo && !isExport }
+        { touchProject: !isTempo && !isChord && !isExport }
       );
       log("stale_job_failed", { jobId: row.id, projectId: row.project_id });
       continue;
@@ -378,21 +468,30 @@ async function recoverJobs(pool: Pool, queue: Queue, staleRunningSeconds: number
     };
     const payload: unknown = isTempo
       ? base
-      : isExport
-        ? { ...base, timelineVersionId: row.timeline_version_id }
-        : { ...base, model: row.model };
+      : isChord
+        ? {
+            ...base,
+            fileObjectId: row.file_object_id,
+            stemKind: row.stem_kind,
+            trackName: row.track_name,
+          }
+        : isExport
+          ? { ...base, timelineVersionId: row.timeline_version_id }
+          : { ...base, model: row.model };
     const valid = isTempo
       ? isTempoPayload(payload)
-      : isExport
-        ? isRenderExportPayload(payload)
-        : isPayload(payload);
+      : isChord
+        ? isChordPayload(payload)
+        : isExport
+          ? isRenderExportPayload(payload)
+          : isPayload(payload);
     if (!valid || row.upload_status !== "uploaded") {
       await markJobFailed(
         pool,
         { jobId: row.id, projectId: row.project_id },
         "invalid_job_record",
         "The queued job has no valid project, uploaded source, or job payload.",
-        { touchProject: !isTempo }
+        { touchProject: !isTempo && !isChord }
       );
       log("invalid_queued_job_failed", { jobId: row.id, projectId: row.project_id });
       continue;
@@ -434,6 +533,7 @@ async function main(): Promise<void> {
     QUEUE_NAME,
     async (job) => {
       if (job.name === TEMPO_JOB_NAME) return processTempoJob(pool, job);
+      if (job.name === CHORD_JOB_NAME) return processChordJob(pool, job);
       if (job.name === RENDER_EXPORT_JOB_NAME) return processExportJob(pool, job);
       return processSeparationJob(pool, job);
     },
@@ -467,6 +567,19 @@ async function main(): Promise<void> {
       void markJobFailed(pool, job.data, "tempo_analysis_failed", err.message, {
         touchProject: false,
       }).catch((failure) => {
+        log("job_failure_persist_failed", {
+          jobId: job.data.jobId,
+          error: failure instanceof Error ? failure.message : String(failure),
+        });
+      });
+    } else if (isChordPayload(job.data)) {
+      void markJobFailed(
+        pool,
+        { jobId: job.data.jobId, projectId: job.data.projectId },
+        "chord_analysis_failed",
+        err.message,
+        { touchProject: false }
+      ).catch((failure) => {
         log("job_failure_persist_failed", {
           jobId: job.data.jobId,
           error: failure instanceof Error ? failure.message : String(failure),

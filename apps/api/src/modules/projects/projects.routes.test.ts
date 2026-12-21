@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   setCurrentTimelineVersion: vi.fn(),
   createRenderExportJob: vi.fn(),
   createTempoAnalysisJob: vi.fn(),
+  createChordAnalysisJob: vi.fn(),
+  getChordAnalyses: vi.fn(),
 }));
 
 vi.mock("../../config.js", () => ({
@@ -35,6 +37,7 @@ vi.mock("./projects.service.js", () => ({
   getLatestExport: vi.fn(),
   getFileDownloadUrl: vi.fn(),
   getFileWaveform: vi.fn(),
+  getChordAnalyses: mocks.getChordAnalyses,
   updatePlaybackPreferences: mocks.updatePlaybackPreferences,
 }));
 
@@ -42,6 +45,7 @@ vi.mock("./jobs.service.js", () => ({
   getProjectJobs: vi.fn(),
   createSeparationJob: vi.fn(),
   createTempoAnalysisJob: mocks.createTempoAnalysisJob,
+  createChordAnalysisJob: mocks.createChordAnalysisJob,
   createRenderExportJob: mocks.createRenderExportJob,
   getJob: vi.fn(),
 }));
@@ -289,6 +293,36 @@ describe("timeline routes", () => {
 
     expect(res.status).toBe(409);
     expect(res.body.error).toBe("active_job_exists");
+  });
+
+  it("POST /api/projects/:projectId/chord-analyses creates an analyze_chords job", async () => {
+    const fileObjectId = "00000000-0000-4000-8000-000000000099";
+    mocks.createChordAnalysisJob.mockResolvedValue({
+      id: "job-chords",
+      type: "analyze_chords",
+      status: "queued",
+    });
+
+    const res = await request(app)
+      .post(`/api/projects/${projectId}/chord-analyses`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ fileObjectId });
+
+    expect(res.status).toBe(201);
+    expect(mocks.createChordAnalysisJob).toHaveBeenCalledWith(userId, projectId, fileObjectId);
+  });
+
+  it("GET /api/projects/:projectId/chord-analyses lists persisted analyses", async () => {
+    const items = [{ fileObjectId: "file-1", chords: [] }];
+    mocks.getChordAnalyses.mockResolvedValue(items);
+
+    const res = await request(app)
+      .get(`/api/projects/${projectId}/chord-analyses`)
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ items });
+    expect(mocks.getChordAnalyses).toHaveBeenCalledWith(userId, projectId);
   });
 
   it("returns 202 for POST /api/projects/:projectId/export with a render_export job", async () => {

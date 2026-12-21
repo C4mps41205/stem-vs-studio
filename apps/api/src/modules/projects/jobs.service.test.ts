@@ -16,6 +16,7 @@ vi.mock("./projects.service.js", () => ({
 }));
 
 import {
+  createChordAnalysisJob,
   createSeparationJob,
   createTempoAnalysisJob,
   getJob,
@@ -266,5 +267,63 @@ describe("createTempoAnalysisJob", () => {
       status: 503,
       code: "queue_unavailable",
     } satisfies Partial<HttpError>);
+  });
+});
+
+describe("createChordAnalysisJob", () => {
+  const fileObjectId = "00000000-0000-4000-8000-000000000099";
+
+  it("requires the file to belong to the project and be uploaded", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [] });
+
+    await expect(createChordAnalysisJob(userId, projectId, fileObjectId)).rejects.toMatchObject({
+      status: 404,
+      code: "file_not_found",
+    } satisfies Partial<HttpError>);
+
+    const fileQuery = mocks.query.mock.calls[0];
+    expect(fileQuery?.[0]).toContain("p.source_file_id=fo.id");
+    expect(fileQuery?.[0]).toContain("upload_status='uploaded'");
+    expect(mocks.enqueueAudioJob).not.toHaveBeenCalled();
+  });
+
+  it("creates and enqueues an analyze_chords job for a project track", async () => {
+    mocks.query
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            object_key: "users/u/projects/p/stems/j/guitar.wav",
+            is_source: false,
+            track_type: "stem",
+            stem_kind: "guitar",
+            track_name: "Guitar",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [
+          jobRow({
+            type: "analyze_chords",
+            input_json: { fileObjectId },
+          }),
+        ],
+      });
+
+    await expect(createChordAnalysisJob(userId, projectId, fileObjectId)).resolves.toMatchObject({
+      id: jobId,
+      type: "analyze_chords",
+    });
+    expect(mocks.enqueueAudioJob).toHaveBeenCalledWith("analyze_chords", {
+      jobId: expect.any(String),
+      projectId,
+      userId,
+      sourceObjectKey: "users/u/projects/p/stems/j/guitar.wav",
+      fileObjectId,
+      stemKind: "guitar",
+      trackName: "Guitar",
+    });
   });
 });

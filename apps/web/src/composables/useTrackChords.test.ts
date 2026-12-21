@@ -1,150 +1,167 @@
 import { describe, expect, it, vi } from "vitest";
-import { useTrackChords, type ChordDetector } from "./useTrackChords";
-import type { ChordSegment } from "../services/chord-detection";
+import { useTrackChords, type ChordAnalysisApi } from "./useTrackChords";
+import type { ChordAnalysis, ChordAnalysisJob } from "../services/chord-analysis";
+import type { WorkspaceTrack } from "../services/workspace";
 
-const blob = new Blob([new Uint8Array([1, 2, 3])]);
+const track: WorkspaceTrack = {
+  id: "stem-guitar",
+  trackId: null,
+  startOffsetMs: 0,
+  fileId: "file-guitar",
+  name: "Guitar",
+  kind: "stem",
+  stemKind: "guitar",
+  mediaUrl: null,
+  mediaState: "ready",
+  mediaError: null,
+  waveform: null,
+  waveformState: "unavailable",
+  waveformError: null,
+  downloadError: null,
+};
 
-function segment(label: string): ChordSegment {
-  return { startMs: 0, endMs: 1000, label, confidence: 0.8 };
+const analysis: ChordAnalysis = {
+  fileObjectId: "file-guitar",
+  stemKind: "guitar",
+  trackName: "Guitar",
+  model: "lv-chordia-onnx",
+  chords: [{ startMs: 0, endMs: 1000, label: "C:maj", confidence: 0.8 }],
+  confidence: 0.8,
+  durationMs: 1000,
+  analyzedAt: "2026-12-21T00:00:00.000Z",
+};
+
+function job(status: ChordAnalysisJob["status"]): ChordAnalysisJob {
+  return {
+    id: "job-1",
+    projectId: "project-1",
+    type: "analyze_chords",
+    status,
+    errorMessage: status === "failed" ? "model failed" : null,
+  };
 }
 
-function tick(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
+function api(overrides: Partial<ChordAnalysisApi> = {}): ChordAnalysisApi {
+  return {
+    list: vi.fn(async () => [analysis]),
+    createJob: vi.fn(async () => job("queued")),
+    getJob: vi.fn(async () => job("succeeded")),
+    ...overrides,
+  };
 }
 
 describe("useTrackChords", () => {
-  it("analyzes a track once and reuses the ready result", async () => {
-    const detector = vi.fn(async () => [segment("C")]);
-    const chords = useTrackChords({ detector });
+  it("hydrates cached analyses and does not create a job for a cached track", async () => {
+    const fake = api();
+    const chords = useTrackChords({ projectId: () => "project-1", api: fake });
 
-    await chords.analyze("track-1", blob);
-    expect(chords.stateFor("track-1")).toMatchObject({
-      status: "ready",
-      segments: [segment("C")],
-    });
+    await chords.hydrate();
+    await chords.analyze(track);
 
-    await chords.analyze("track-1", blob);
-    expect(detector).toHaveBeenCalledTimes(1);
+    expect(fake.createJob).not.toHaveBeenCalled();
+    expect(chords.stateFor(track)).toMatchObject({ status: "ready", segments: analysis.chords });
   });
 
-  it("serializes analyses across tracks", async () => {
-    const events: string[] = [];
-    let releaseFirst: () => void = () => undefined;
-    const firstGate = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
+  it("creates and polls a chord job, then stores the persisted analysis", async () => {
+    const fake = api();
+    const chords = useTrackChords({
+      projectId: () => "project-1",
+      api: fake,
+      pollIntervalMs: 1,
     });
-    let call = 0;
-    const detector: ChordDetector = async () => {
-      call += 1;
-      const id = call;
-      events.push(`start-${id}`);
-      if (id === 1) await firstGate;
-      events.push(`end-${id}`);
-      return [];
-    };
-    const chords = useTrackChords({ detector });
 
-    const first = chords.analyze("a", blob);
-    const second = chords.analyze("b", blob);
-    await tick();
-    expect(events).toEqual(["start-1"]);
+    await chords.analyze(track);
 
-    releaseFirst();
-    await Promise.all([first, second]);
-    expect(events).toEqual(["start-1", "end-1", "start-2", "end-2"]);
-  });
-
-  it("cancels an in-flight analysis and discards its result", async () => {
-    let release: (segments: ChordSegment[]) => void = () => undefined;
-    const detector = vi.fn(
-      () =>
-        new Promise<ChordSegment[]>((resolve) => {
-          release = resolve;
-        })
+    expect(fake.createJob).toHaveBeenCalledWith(
+      "project-1",
+      "file-guitar",
+      expect.any(AbortSignal)
     );
-    const chords = useTrackChords({ detector });
+    expect(fake.getJob).toHaveBeenCalledWith("job-1", expect.any(AbortSignal));
+    expect(chords.stateFor(track)).toMatchObject({ status: "ready", segments: analysis.chords });
+  });
 
-    const pending = chords.analyze("track-1", blob);
-    await tick();
-    chords.cancel("track-1");
-    release([segment("C")]);
+  it("serializes analyses so only one job is created at a time", async () => {
+    let active = 0;
+    let maxActive = 0;
+    const fake = api({
+      createJob: vi.fn(async () => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        active -= 1;
+        return job("succeeded");
+      }),
+      list: vi.fn(async () => [analysis]),
+    });
+    const chords = useTrackChords({
+      projectId: () => "project-1",
+      api: fake,
+      pollIntervalMs: 1,
+    });
+    const secondTrack = { ...track, id: "stem-piano", fileId: "file-piano", name: "Piano" };
+
+    await Promise.all([chords.analyze(track), chords.analyze(secondTrack)]);
+
+    expect(maxActive).toBe(1);
+    expect(fake.createJob).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancels a running analysis without turning it into an error", async () => {
+    const fake = api({
+      getJob: vi.fn(async () => job("running")),
+    });
+    const chords = useTrackChords({
+      projectId: () => "project-1",
+      api: fake,
+      pollIntervalMs: 5,
+    });
+
+    const pending = chords.analyze(track);
+    await vi.waitFor(() => expect(fake.createJob).toHaveBeenCalled());
+    chords.cancel(track.id);
     await pending;
 
-    expect(chords.stateFor("track-1")).toMatchObject({ status: "idle", segments: [] });
+    expect(chords.stateFor(track).status).toBe("idle");
   });
 
-  it("discards a stale result after a forced re-analysis", async () => {
-    const resolvers: Array<(segments: ChordSegment[]) => void> = [];
-    const detector = vi.fn(
-      () =>
-        new Promise<ChordSegment[]>((resolve) => {
-          resolvers.push(resolve);
-        })
-    );
-    const chords = useTrackChords({ detector });
+  it("surfaces a failed job as an error state", async () => {
+    const fake = api({
+      getJob: vi.fn(async () => job("failed")),
+    });
+    const chords = useTrackChords({
+      projectId: () => "project-1",
+      api: fake,
+      pollIntervalMs: 1,
+    });
 
-    const first = chords.analyze("track-1", blob);
-    await tick();
-    const second = chords.analyze("track-1", blob, true);
-    await tick();
+    await chords.analyze(track);
 
-    resolvers[0]([segment("C")]);
-    await first;
-    await tick();
-    resolvers[1]([segment("G")]);
-    await second;
-
-    expect(chords.stateFor("track-1").segments).toEqual([segment("G")]);
-  });
-
-  it("caps input bytes and passes an abort signal to the detector", async () => {
-    let receivedBytes = 0;
-    let receivedSignal: AbortSignal | undefined;
-    const detector = vi.fn(
-      (_audioData: ArrayBuffer, signal?: AbortSignal) =>
-        new Promise<ChordSegment[]>((_resolve, reject) => {
-          receivedBytes = _audioData.byteLength;
-          receivedSignal = signal;
-          signal?.addEventListener("abort", () =>
-            reject(new DOMException("Aborted", "AbortError"))
-          );
-        })
-    );
-    const chords = useTrackChords({ detector, maxBytes: 2 });
-
-    const pending = chords.analyze("track-1", blob);
-    await tick();
-    expect(receivedBytes).toBe(2);
-
-    chords.cancel("track-1");
-    await pending;
-    expect(receivedSignal?.aborted).toBe(true);
-    expect(chords.stateFor("track-1")).toMatchObject({
-      status: "idle",
-      segments: [],
-      error: "",
+    expect(chords.stateFor(track)).toMatchObject({
+      status: "error",
+      error: "Chords could not be analyzed for this track.",
     });
   });
 
-  it("resets all per-track state", async () => {
-    const detector = vi.fn(async () => [segment("C")]);
-    const chords = useTrackChords({ detector });
-    await chords.analyze("track-1", blob);
+  it("surfaces a missing persisted result as an error", async () => {
+    const fake = api({ list: vi.fn(async () => []) });
+    const chords = useTrackChords({
+      projectId: () => "project-1",
+      api: fake,
+      pollIntervalMs: 1,
+    });
+
+    await chords.analyze(track);
+
+    expect(chords.stateFor(track).status).toBe("error");
+  });
+
+  it("resets cached analyses on project change", async () => {
+    const chords = useTrackChords({ projectId: () => "project-1", api: api() });
+    await chords.hydrate();
+    expect(chords.stateFor(track).status).toBe("ready");
 
     chords.reset();
-    expect(chords.stateFor("track-1").status).toBe("idle");
-  });
-
-  it("reports detector failures and clears state when a track is removed", async () => {
-    const detector = vi.fn(async () => {
-      throw new Error("decode failed");
-    });
-    const chords = useTrackChords({ detector });
-
-    await chords.analyze("track-1", blob);
-    expect(chords.stateFor("track-1").status).toBe("error");
-
-    chords.remove("track-1");
-    expect(chords.stateFor("track-1")).toMatchObject({ status: "idle", segments: [] });
+    expect(chords.stateFor(track).status).toBe("idle");
   });
 });

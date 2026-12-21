@@ -30,6 +30,7 @@ const readyState: TrackChordState = {
   ],
   error: "",
   notice: "",
+  confidence: 0.85,
 };
 
 function mountPanel(state: TrackChordState = readyState, currentTime = 0.2, trackOverride = track) {
@@ -48,7 +49,13 @@ describe("track chord panel", () => {
   });
 
   it("renders loading, error and empty states accessibly", () => {
-    const loading = mountPanel({ status: "busy", segments: [], error: "", notice: "" });
+    const loading = mountPanel({
+      status: "busy",
+      segments: [],
+      error: "",
+      notice: "",
+      confidence: 0,
+    });
     expect(loading.find('[aria-busy="true"]').exists()).toBe(true);
     expect(loading.text()).toContain("Detecting chords");
 
@@ -57,6 +64,7 @@ describe("track chord panel", () => {
       segments: [],
       error: "Could not analyze.",
       notice: "",
+      confidence: 0,
     });
     expect(error.get('[role="alert"]').text()).toContain("Could not analyze.");
 
@@ -65,6 +73,7 @@ describe("track chord panel", () => {
       segments: [],
       error: "",
       notice: "No chords detected in this track.",
+      confidence: 0,
     });
     expect(empty.get('[role="status"]').text()).toContain("No chords detected");
   });

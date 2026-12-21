@@ -3,7 +3,9 @@ import { afterEach, test } from "node:test";
 import { UnrecoverableError } from "bullmq";
 import {
   requestAudioProcessor,
+  requestChordAnalysis,
   requestTempoAnalysis,
+  type ChordAnalysisPayload,
   type SeparationPayload,
   type TempoAnalysisPayload,
 } from "./processor-client.js";
@@ -401,4 +403,78 @@ test("retries transient tempo analysis errors", async () => {
     }),
     /temporary failure/
   );
+});
+
+const chordPayload: ChordAnalysisPayload = {
+  jobId: "job-id",
+  projectId: "project-id",
+  userId: "user-id",
+  sourceObjectKey: "users/user-id/projects/project-id/stems/job-id/guitar.wav",
+  fileObjectId: "file-guitar",
+  stemKind: "guitar",
+  trackName: "Guitar",
+};
+
+const validChordResponse = {
+  ok: true,
+  jobId: chordPayload.jobId,
+  output: {
+    projectId: chordPayload.projectId,
+    sourceObjectKey: chordPayload.sourceObjectKey,
+    model: "lv-chordia-onnx",
+    tuning: 0,
+    confidence: 0.75,
+    frames: 86,
+    durationMs: 2000,
+    chords: [
+      { startMs: 0, endMs: 1000, label: "C:maj", confidence: 0.8 },
+      { startMs: 1000, endMs: 2000, label: "G:maj", confidence: 0.7 },
+    ],
+  },
+};
+
+test("requests chord analysis and accepts valid metadata", async () => {
+  let request: Request | undefined;
+  globalThis.fetch = (async (input, init) => {
+    request = new Request(input, init);
+    return Response.json(validChordResponse);
+  }) as typeof fetch;
+
+  const result = await requestChordAnalysis(chordPayload, {
+    url: "http://audio-processor:8000",
+    token: "test-token",
+    timeoutMs: 1000,
+  });
+
+  assert.equal(request?.url, "http://audio-processor:8000/v1/analyze/chords");
+  assert.equal(result.chords.length, 2);
+  assert.equal(result.chords[1].label, "G:maj");
+  assert.equal(result.confidence, 0.75);
+});
+
+test("rejects invalid chord metadata without retrying", async () => {
+  const invalidOutputs = [
+    { ...validChordResponse.output, model: "other" },
+    { ...validChordResponse.output, frames: 0 },
+    {
+      ...validChordResponse.output,
+      chords: [{ startMs: 1000, endMs: 500, label: "C:maj", confidence: 0.8 }],
+    },
+    {
+      ...validChordResponse.output,
+      chords: [{ startMs: 0, endMs: 1000, label: "", confidence: 0.8 }],
+    },
+  ];
+  for (const output of invalidOutputs) {
+    globalThis.fetch = (async () =>
+      Response.json({ ...validChordResponse, output })) as typeof fetch;
+    await assert.rejects(
+      requestChordAnalysis(chordPayload, {
+        url: "http://audio-processor:8000",
+        token: "test-token",
+        timeoutMs: 1000,
+      }),
+      UnrecoverableError
+    );
+  }
 });

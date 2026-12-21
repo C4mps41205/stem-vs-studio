@@ -81,7 +81,7 @@ export async function getProjectJobs(userId: string, projectId: string) {
 async function createProjectJob(params: {
   userId: string;
   projectId: string;
-  type: "separate" | "analyze_tempo" | "render_export";
+  type: "separate" | "analyze_tempo" | "render_export" | "analyze_chords";
   timelineVersionId?: string | null;
   idempotencyKey: string;
   inputJson: Record<string, unknown>;
@@ -194,6 +194,73 @@ export async function createTempoAnalysisJob(userId: string, projectId: string) 
     idempotencyKey: `analyze:${projectId}:${sourceObjectKey}`,
     inputJson: { sourceObjectKey },
     payload: (jobId) => ({ jobId, projectId, userId, sourceObjectKey }),
+  });
+}
+
+export async function createChordAnalysisJob(
+  userId: string,
+  projectId: string,
+  fileObjectId: string
+) {
+  const result = await pool.query<{
+    object_key: string;
+    is_source: boolean;
+    track_type: string | null;
+    stem_kind: string | null;
+    track_name: string | null;
+  }>(
+    `SELECT fo.object_key,
+            (p.source_file_id = fo.id) AS is_source,
+            t.type AS track_type,
+            t.stem_kind,
+            t.name AS track_name
+     FROM file_objects fo
+     JOIN projects p ON p.id=$2 AND p.user_id=$1 AND p.deleted_at IS NULL
+     LEFT JOIN tracks t ON t.project_id=p.id AND t.source_file_id=fo.id
+     WHERE fo.id=$3 AND fo.owner_user_id=$1 AND fo.deleted_at IS NULL
+       AND fo.upload_status='uploaded'
+       AND (p.source_file_id=fo.id OR t.id IS NOT NULL)
+     ORDER BY (p.source_file_id=fo.id) DESC, t.id
+     LIMIT 1`,
+    [userId, projectId, fileObjectId]
+  );
+  const row = result.rows[0];
+  if (!row) fail(404, "file_not_found", "Audio file not found in this project.");
+
+  let stemKind: string | null = null;
+  let trackName = "Original mix";
+  if (!row.is_source) {
+    if (row.track_type === "recorded") {
+      trackName = row.track_name ?? "Recorded take";
+    } else {
+      stemKind = row.stem_kind;
+      if (!stemKind || !["guitar", "piano", "other"].includes(stemKind)) {
+        fail(400, "chord_analysis_not_supported", "Chords are not available for this track.");
+      }
+      trackName = row.track_name ?? stemKind;
+    }
+  }
+
+  return createProjectJob({
+    userId,
+    projectId,
+    type: "analyze_chords",
+    idempotencyKey: `chords:${projectId}:${fileObjectId}:lv-chordia-onnx-v1`,
+    inputJson: {
+      fileObjectId,
+      sourceObjectKey: row.object_key,
+      stemKind,
+      trackName,
+    },
+    payload: (jobId) => ({
+      jobId,
+      projectId,
+      userId,
+      sourceObjectKey: row.object_key,
+      fileObjectId,
+      stemKind,
+      trackName,
+    }),
   });
 }
 

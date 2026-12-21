@@ -6,6 +6,7 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+from .chords import parse_chords_payload, process_chords
 from .errors import JobProcessingError
 from .export_render import parse_export_payload, process_export
 from .process_job import parse_payload, process
@@ -75,7 +76,12 @@ class ProcessorHandler(BaseHTTPRequestHandler):
             return None
 
     def do_POST(self) -> None:
-        if self.path not in ("/v1/jobs/separate", "/v1/analyze/tempo", "/v1/render/export"):
+        if self.path not in (
+            "/v1/jobs/separate",
+            "/v1/analyze/tempo",
+            "/v1/analyze/chords",
+            "/v1/render/export",
+        ):
             self._send_json(404, {"errorCode": "not_found", "errorMessage": "Endpoint not found"})
             return
         raw_payload = self._read_authorized_body()
@@ -83,6 +89,8 @@ class ProcessorHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/v1/analyze/tempo":
             self._handle_tempo(raw_payload)
+        elif self.path == "/v1/analyze/chords":
+            self._handle_chords(raw_payload)
         elif self.path == "/v1/render/export":
             self._handle_export(raw_payload)
         else:
@@ -145,6 +153,40 @@ class ProcessorHandler(BaseHTTPRequestHandler):
             return
 
         _log("tempo_analysis_succeeded", jobId=payload["jobId"], bpm=output.get("bpm"))
+        self._send_json(200, {"ok": True, "jobId": payload["jobId"], "output": output})
+
+    def _handle_chords(self, raw_payload: str) -> None:
+        try:
+            payload = parse_chords_payload(raw_payload)
+            _log(
+                "chord_analysis_received",
+                jobId=payload["jobId"],
+                projectId=payload["projectId"],
+            )
+            output = process_chords(payload)
+        except JobProcessingError as exc:
+            status = 400 if exc.code == "invalid_payload" else 422
+            _log("chord_analysis_rejected", errorCode=exc.code, errorMessage=exc.message[:1000])
+            self._send_json(
+                status, {"errorCode": exc.code, "errorMessage": exc.message[:2000]}
+            )
+            return
+        except Exception as exc:
+            _log(
+                "chord_analysis_failed",
+                jobId=locals().get("payload", {}).get("jobId"),
+                errorCode="processor_failed",
+                errorMessage=str(exc)[:1000],
+            )
+            self._send_json(500, {"errorCode": "processor_failed", "errorMessage": str(exc)[:2000]})
+            return
+
+        _log(
+            "chord_analysis_succeeded",
+            jobId=payload["jobId"],
+            frames=output.get("frames"),
+            chords=len(output.get("chords", [])),
+        )
         self._send_json(200, {"ok": True, "jobId": payload["jobId"], "output": output})
 
     def _handle_export(self, raw_payload: str) -> None:

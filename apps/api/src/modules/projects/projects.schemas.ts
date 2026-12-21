@@ -23,6 +23,10 @@ export const createProjectSchema = z.object({
 });
 
 export const separationModelSchema = z.enum(SEPARATION_MODEL_IDS);
+
+export const chordAnalysisInputSchema = z.object({
+  fileObjectId: z.string().uuid(),
+});
 export type SeparationModel = z.infer<typeof separationModelSchema>;
 
 export const playbackPreferencesSchema = z.object({

@@ -768,6 +768,36 @@ export async function getLatestExport(userId: string, projectId: string) {
   };
 }
 
+export async function getChordAnalyses(userId: string, projectId: string) {
+  await getProject(userId, projectId);
+  const result = await pool.query<{
+    file_object_id: string;
+    stem_kind: string | null;
+    track_name: string;
+    model: string;
+    chords_json: unknown;
+    confidence: string | number;
+    duration_ms: number;
+    updated_at: Date;
+  }>(
+    `SELECT file_object_id,stem_kind,track_name,model,chords_json,confidence,duration_ms,updated_at
+     FROM chord_analyses
+     WHERE project_id=$1 AND user_id=$2
+     ORDER BY updated_at DESC`,
+    [projectId, userId]
+  );
+  return result.rows.map((row) => ({
+    fileObjectId: row.file_object_id,
+    stemKind: row.stem_kind,
+    trackName: row.track_name,
+    model: row.model,
+    chords: row.chords_json,
+    confidence: Number(row.confidence),
+    durationMs: row.duration_ms,
+    analyzedAt: row.updated_at,
+  }));
+}
+
 export function isMissingProjectError(err: unknown): boolean {
   return err instanceof HttpError && err.status === 404;
 }
