@@ -9,8 +9,8 @@ CREATE TABLE IF NOT EXISTS chord_analyses (
   track_name TEXT NOT NULL,
   model TEXT NOT NULL,
   chords_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-  confidence DOUBLE PRECISION NOT NULL DEFAULT 0,
-  duration_ms INTEGER NOT NULL DEFAULT 0,
+  confidence DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (confidence >= 0 AND confidence <= 1),
+  duration_ms INTEGER NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (file_object_id, model)

@@ -6,6 +6,7 @@ import math
 import os
 import shutil
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -58,26 +59,50 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _download_verified(url: str, destination: Path, expected_sha256: str) -> Path:
+def _download_verified(
+    url: str,
+    destination: Path,
+    expected_sha256: str,
+    *,
+    max_bytes: int | None = None,
+) -> Path:
     if destination.exists() and _sha256(destination) == expected_sha256:
         return destination
     destination.parent.mkdir(parents=True, exist_ok=True)
     request = urllib.request.Request(url, headers={"User-Agent": "stem-vs-studio-audio-processor"})
-    with urllib.request.urlopen(request, timeout=120) as response:
-        with tempfile.NamedTemporaryFile(
-            dir=destination.parent, delete=False, suffix=".part"
-        ) as temporary:
-            shutil.copyfileobj(response, temporary)
-            temporary_path = Path(temporary.name)
+    temporary_path: Path | None = None
     try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            with tempfile.NamedTemporaryFile(
+                dir=destination.parent, delete=False, suffix=".part"
+            ) as temporary:
+                temporary_path = Path(temporary.name)
+                total = 0
+                while True:
+                    block = response.read(1024 * 1024)
+                    if not block:
+                        break
+                    total += len(block)
+                    if max_bytes is not None and total > max_bytes:
+                        raise JobProcessingError(
+                            "chord_model_unavailable",
+                            f"Chord artifact is larger than expected: {destination.name}",
+                        )
+                    temporary.write(block)
         if _sha256(temporary_path) != expected_sha256:
             raise JobProcessingError(
                 "chord_model_unavailable",
                 f"Downloaded chord artifact failed its SHA256 check: {destination.name}",
             )
         os.replace(temporary_path, destination)
+        temporary_path = None
+    except urllib.error.URLError as exc:
+        raise JobProcessingError(
+            "chord_model_unavailable", f"Chord artifact download failed: {exc}"
+        ) from exc
     finally:
-        temporary_path.unlink(missing_ok=True)
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
     return destination
 
 
@@ -92,15 +117,28 @@ class ChordArtifacts:
         self._template: list[dict[str, Any]] | None = None
         self._plans: dict[int, dict[str, Any]] = {}
 
+    @staticmethod
+    def _safe_filename(value: str) -> str:
+        name = Path(value).name
+        if not value or value != name or name in (".", ".."):
+            raise JobProcessingError(
+                "chord_model_unavailable", f"Unsafe chord artifact filename: {value!r}"
+            )
+        return name
+
     def _core_path(self, name: str) -> Path:
         filename, _ = CORE_ARTIFACTS[name]
         return self.directory / filename.replace("/", "-")
 
     def ensure_core(self) -> dict[str, Path]:
+        limits = {"model": 20 * 1024 * 1024, "manifest": 1024 * 1024, "chords": 1024 * 1024}
         paths: dict[str, Path] = {}
         for name, (filename, sha256) in CORE_ARTIFACTS.items():
             paths[name] = _download_verified(
-                f"{ARTIFACT_BASE_URL}/{filename}", self._core_path(name), sha256
+                f"{ARTIFACT_BASE_URL}/{filename}",
+                self._core_path(name),
+                sha256,
+                max_bytes=limits[name],
             )
         return paths
 
@@ -124,11 +162,13 @@ class ChordArtifacts:
         if not (0 <= bin_index < len(entries)):
             raise JobProcessingError("chord_detection_failed", f"Invalid tuning bin: {bin_index}")
         entry = entries[bin_index]
-        metadata_path = self.directory / f"dsp-{entry['file']}"
+        metadata_name = self._safe_filename(entry["file"])
+        metadata_path = self.directory / f"dsp-{metadata_name}"
         _download_verified(
-            f"{ARTIFACT_BASE_URL}/dsp/{entry['file']}",
+            f"{ARTIFACT_BASE_URL}/dsp/{metadata_name}",
             metadata_path,
             entry["metadataSha256"],
+            max_bytes=256 * 1024,
         )
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         if (
@@ -136,11 +176,13 @@ class ChordArtifacts:
             or metadata.get("dataSha256") != entry["sha256"]
         ):
             raise JobProcessingError("chord_detection_failed", "Chord DSP metadata mismatch")
-        data_path = self.directory / str(metadata["dataFile"])
+        data_name = self._safe_filename(str(metadata["dataFile"]))
+        data_path = self.directory / data_name
         _download_verified(
-            f"{ARTIFACT_BASE_URL}/dsp/{metadata['dataFile']}",
+            f"{ARTIFACT_BASE_URL}/dsp/{data_name}",
             data_path,
             entry["sha256"],
+            max_bytes=int(metadata.get("dataBytes") or 16 * 1024 * 1024),
         )
         if data_path.stat().st_size != metadata.get("dataBytes"):
             raise JobProcessingError("chord_detection_failed", "Chord DSP kernel size mismatch")

@@ -143,6 +143,19 @@ describe("useTrackChords", () => {
     });
   });
 
+  it("surfaces a missing persisted result as an error", async () => {
+    const fake = api({ list: vi.fn(async () => []) });
+    const chords = useTrackChords({
+      projectId: () => "project-1",
+      api: fake,
+      pollIntervalMs: 1,
+    });
+
+    await chords.analyze(track);
+
+    expect(chords.stateFor(track).status).toBe("error");
+  });
+
   it("resets cached analyses on project change", async () => {
     const chords = useTrackChords({ projectId: () => "project-1", api: api() });
     await chords.hydrate();

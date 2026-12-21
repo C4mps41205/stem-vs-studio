@@ -230,7 +230,8 @@ export async function markChordJobRunning(
        FROM jobs j
        JOIN projects p ON p.id=j.project_id AND p.user_id=j.user_id AND p.deleted_at IS NULL
        JOIN file_objects f ON f.id=(j.input_json->>'fileObjectId')::uuid AND f.owner_user_id=j.user_id
-       WHERE j.id=$1
+       LEFT JOIN tracks t ON t.project_id=p.id AND t.source_file_id=f.id
+       WHERE j.id=$1 AND (p.source_file_id=f.id OR t.id IS NOT NULL)
        FOR UPDATE OF j,p`,
       [payload.jobId]
     );
@@ -506,9 +507,14 @@ export async function markChordJobSucceeded(
   try {
     await client.query("BEGIN");
     const jobResult = await client.query<{ id: string }>(
-      `SELECT id FROM jobs
-       WHERE id=$1 AND project_id=$2 AND user_id=$3 AND type='analyze_chords' AND status='running'
-       FOR UPDATE`,
+      `SELECT j.id FROM jobs j
+       JOIN projects p ON p.id=j.project_id AND p.user_id=j.user_id AND p.deleted_at IS NULL
+       JOIN file_objects f ON f.id=(j.input_json->>'fileObjectId')::uuid AND f.owner_user_id=j.user_id
+       LEFT JOIN tracks t ON t.project_id=p.id AND t.source_file_id=f.id
+       WHERE j.id=$1 AND j.project_id=$2 AND j.user_id=$3
+         AND j.type='analyze_chords' AND j.status='running'
+         AND (p.source_file_id=f.id OR t.id IS NOT NULL)
+       FOR UPDATE OF j`,
       [payload.jobId, payload.projectId, payload.userId]
     );
     if (!jobResult.rows[0]) {

@@ -195,10 +195,10 @@ export function useTrackChords(options: {
           setState(track.id, readyState(analysis));
         } else {
           setState(track.id, {
-            status: "ready",
+            status: "error",
             segments: [],
-            error: "",
-            notice: "No chords detected in this track.",
+            error: "Chord analysis finished but no result was found. Try again.",
+            notice: "",
             confidence: 0,
           });
         }

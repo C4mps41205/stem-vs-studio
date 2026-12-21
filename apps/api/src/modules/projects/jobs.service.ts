@@ -218,6 +218,9 @@ export async function createChordAnalysisJob(
      JOIN projects p ON p.id=$2 AND p.user_id=$1 AND p.deleted_at IS NULL
      LEFT JOIN tracks t ON t.project_id=p.id AND t.source_file_id=fo.id
      WHERE fo.id=$3 AND fo.owner_user_id=$1 AND fo.deleted_at IS NULL
+       AND fo.upload_status='uploaded'
+       AND (p.source_file_id=fo.id OR t.id IS NOT NULL)
+     ORDER BY (p.source_file_id=fo.id) DESC, t.id
      LIMIT 1`,
     [userId, projectId, fileObjectId]
   );

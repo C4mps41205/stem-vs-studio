@@ -282,7 +282,7 @@ function createChordPool(options: { jobRunning?: boolean } = {}) {
           rowCount: 1,
         };
       }
-      if (query.includes("SELECT id FROM jobs")) {
+      if (query.includes("FROM jobs j")) {
         return {
           rows: options.jobRunning === false ? [] : [{ id: chordPayload.jobId }],
           rowCount: 1,
