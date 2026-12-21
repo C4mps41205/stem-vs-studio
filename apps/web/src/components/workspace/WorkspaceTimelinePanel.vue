@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, type ComponentPublicInstance } from "vue";
 import AudioTrackRow from "./AudioTrackRow.vue";
+import TrackChordPanel from "./TrackChordPanel.vue";
 import type { GridMark } from "../../composables/useTimelineGrid";
+import type { TrackChordState } from "../../composables/useTrackChords";
 import type { TrackPlaybackControls } from "../../services/audio-playback";
 import type { WorkspaceTrack } from "../../services/workspace";
 import type { TimelineMarker, GuideCue } from "../../services/timeline";
@@ -20,6 +22,9 @@ const props = defineProps<{
   guideCues: GuideCue[];
   durationMs: number;
   timelineLoading: boolean;
+  chordPanelTrackId: string | null;
+  chordStateFor: (trackId: string) => TrackChordState;
+  currentTime: number;
 }>();
 
 const emit = defineEmits<{
@@ -50,6 +55,9 @@ const emit = defineEmits<{
   (event: "markerMove", markerId: string, positionMs: number): void;
   (event: "cueMove", cueId: string, startMs: number): void;
   (event: "addMarker", positionMs: number): void;
+  (event: "viewChords", track: WorkspaceTrack): void;
+  (event: "closeChords", track: WorkspaceTrack): void;
+  (event: "reanalyzeChords", track: WorkspaceTrack): void;
 }>();
 
 const drag = ref<{
@@ -327,8 +335,19 @@ function displayMs(markerOrCue: { positionMs?: number; startMs?: number; id: str
           @select-start="emit('selectStart', $event)"
           @solo="emit('solo', track)"
           @time-update="emit('timeUpdate', track, $event)"
+          @view-chords="emit('viewChords', track)"
           @volume="emit('volume', track, $event)"
-        />
+        >
+          <template v-if="chordPanelTrackId === track.id" #chords>
+            <TrackChordPanel
+              :current-time="currentTime"
+              :state="chordStateFor(track.id)"
+              :track="track"
+              @close="emit('closeChords', track)"
+              @reanalyze="emit('reanalyzeChords', track)"
+            />
+          </template>
+        </AudioTrackRow>
         <div
           aria-hidden="true"
           class="pointer-events-none absolute inset-y-0 left-[15rem] right-0 z-[5]"

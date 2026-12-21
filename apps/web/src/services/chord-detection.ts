@@ -261,6 +261,10 @@ function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+}
+
 export function capChordDetectionInput(audioData: ArrayBuffer): ArrayBuffer {
   return audioData.byteLength > MAX_CHORD_DETECTION_BYTES
     ? audioData.slice(0, MAX_CHORD_DETECTION_BYTES)
@@ -272,10 +276,15 @@ export function capChordDetectionInput(audioData: ArrayBuffer): ArrayBuffer {
  * Audio is unavailable or no harmonic content is found. Decoding/analysis
  * failures are thrown so the caller can surface a real error.
  */
-export async function detectChords(audioData: ArrayBuffer): Promise<ChordSegment[]> {
+export async function detectChords(
+  audioData: ArrayBuffer,
+  signal?: AbortSignal
+): Promise<ChordSegment[]> {
+  throwIfAborted(signal);
   if (typeof OfflineAudioContext === "undefined") return [];
   const context = new OfflineAudioContext(1, 1, DEFAULT_SAMPLE_RATE);
   const buffer = await context.decodeAudioData(capChordDetectionInput(audioData));
+  throwIfAborted(signal);
   const frameCount = Math.min(buffer.length, Math.floor(buffer.sampleRate * MAX_ANALYSIS_SECONDS));
   const fftSize = Math.min(ANALYSIS_FFT_SIZE, 2 ** Math.floor(Math.log2(frameCount)));
   if (!isPowerOfTwo(fftSize)) return [];
@@ -289,6 +298,7 @@ export async function detectChords(audioData: ArrayBuffer): Promise<ChordSegment
   const confidences: number[] = [];
   let analysedFrames = 0;
   for (let start = 0; start + fftSize <= frameCount; start += hopSize) {
+    throwIfAborted(signal);
     const chroma = new Array<number>(12).fill(0);
     for (const channel of channels) {
       const magnitudes = computeMagnitudeSpectrum(
@@ -306,9 +316,13 @@ export async function detectChords(audioData: ArrayBuffer): Promise<ChordSegment
       confidences.push(Math.max(0, Math.min(1, Math.max(...frameScores))));
     }
     analysedFrames += 1;
-    if (analysedFrames % YIELD_EVERY_FRAMES === 0) await yieldToEventLoop();
+    if (analysedFrames % YIELD_EVERY_FRAMES === 0) {
+      await yieldToEventLoop();
+      throwIfAborted(signal);
+    }
   }
 
+  throwIfAborted(signal);
   if (confidences.every((value) => value <= 0)) return [];
   const labels = smoothChordLabels(scores);
   return mergeChordFrames(labels, hopSize / buffer.sampleRate, confidences);

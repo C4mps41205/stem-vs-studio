@@ -80,6 +80,14 @@ describe("chord detection math", () => {
     await expect(detectChords(new ArrayBuffer(8))).resolves.toEqual([]);
   });
 
+  it("stops when the analysis signal is aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(detectChords(new ArrayBuffer(8), controller.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
+
   it("detects a C major chord from decoded audio", async () => {
     class FakeOfflineAudioContext {
       constructor(_channels: number, _length: number, _sampleRate: number) {}
