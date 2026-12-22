@@ -21,8 +21,8 @@ flow is a **device authorization grant**:
    - While pending: `authorization_pending`.
    - After approval: returns `accessToken` and a rotating `refreshToken` in the
      body, plus the user.
-4. App stores the refresh token in iOS Keychain / Android Keystore / Windows
-   Credential Manager / macOS Keychain through the platform adapter.
+4. App stores the refresh token in Android Keystore or Windows Credential
+   Manager through the platform adapter.
 5. App refreshes through `POST /api/auth/app/refresh` with the refresh token in
    the body. The response rotates both tokens. Reuse detection revokes the token
    family, matching the existing web refresh behavior.

@@ -1,15 +1,15 @@
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(target_os = "windows")]
 use keyring::{Entry, Error as KeyringError};
 
 const KEYRING_SERVICE: &str = "com.stemvsstudio.desktop";
 const REFRESH_TOKEN_KEY: &str = "refresh-token";
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(target_os = "windows")]
 fn entry() -> Result<Entry, String> {
     Entry::new(KEYRING_SERVICE, REFRESH_TOKEN_KEY).map_err(|error| error.to_string())
 }
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(target_os = "windows")]
 #[tauri::command]
 fn store_refresh_token(token: String) -> Result<(), String> {
     if token.is_empty() {
@@ -20,13 +20,13 @@ fn store_refresh_token(token: String) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg(not(target_os = "windows"))]
 #[tauri::command]
 fn store_refresh_token(_token: String) -> Result<(), String> {
     Err("Secure token storage is not supported on this platform".into())
 }
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(target_os = "windows")]
 #[tauri::command]
 fn get_refresh_token() -> Result<Option<String>, String> {
     match entry()?.get_password() {
@@ -36,13 +36,13 @@ fn get_refresh_token() -> Result<Option<String>, String> {
     }
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg(not(target_os = "windows"))]
 #[tauri::command]
 fn get_refresh_token() -> Result<Option<String>, String> {
     Err("Secure token storage is not supported on this platform".into())
 }
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(target_os = "windows")]
 #[tauri::command]
 fn delete_refresh_token() -> Result<(), String> {
     match entry()?.delete_credential() {
@@ -51,7 +51,7 @@ fn delete_refresh_token() -> Result<(), String> {
     }
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg(not(target_os = "windows"))]
 #[tauri::command]
 fn delete_refresh_token() -> Result<(), String> {
     Err("Secure token storage is not supported on this platform".into())

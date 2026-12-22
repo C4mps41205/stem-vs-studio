@@ -9,7 +9,7 @@
   --color-muted: #a5b2c2;
   --color-accent: #5fe0cf;
   --color-accent-strong: #91f1e4;
-  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
 }
 
 @layer base {
