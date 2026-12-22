@@ -53,6 +53,13 @@ installer under `apps/desktop/release/`.
 - Navigation and new windows are restricted; external HTTP(S) links go to the
   system browser.
 
+## Maintenance
+
+Electron ships a new major every 8 weeks and supports the latest three stable
+majors. Upgrade at least every second major, and immediately for security
+advisories. Rebuild and re-run the Windows acceptance checklist after each
+upgrade.
+
 ## Verification status
 
 - Windows NSIS installer build: **verified in this environment** with

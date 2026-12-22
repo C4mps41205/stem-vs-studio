@@ -56,14 +56,25 @@ function createWindow() {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (isHttpUrl(url)) void shell.openExternal(url);
+    if (isHttpUrl(url)) void shell.openExternal(url).catch(() => undefined);
     return { action: "deny" };
   });
   mainWindow.webContents.on("will-navigate", (event, url) => {
-    const allowed = devUrl ? url.startsWith(devUrl) : url.startsWith("app://bundle/");
+    let allowed = url.startsWith("app://bundle/");
+    if (devUrl) {
+      try {
+        allowed = new URL(url).origin === new URL(devUrl).origin;
+      } catch {
+        allowed = false;
+      }
+    }
     if (allowed) return;
     event.preventDefault();
-    if (isHttpUrl(url)) void shell.openExternal(url);
+    if (isHttpUrl(url)) void shell.openExternal(url).catch(() => undefined);
+  });
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+    void cleanupStreams();
   });
 
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => {
@@ -94,9 +105,17 @@ const MIME_TYPES = {
 
 function registerAppProtocol() {
   protocol.handle("app", async (request) => {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new Response("Method not allowed", { status: 405 });
+    }
     const url = new URL(request.url);
     if (url.host !== "bundle") return new Response("Not found", { status: 404 });
-    const pathname = decodeURIComponent(url.pathname) || "/index.html";
+    let pathname;
+    try {
+      pathname = decodeURIComponent(url.pathname) || "/index.html";
+    } catch {
+      return new Response("Bad request", { status: 400 });
+    }
     const resolved = path.resolve(webDist, `.${pathname === "/" ? "/index.html" : pathname}`);
     if (resolved !== webDist && !resolved.startsWith(webDist + path.sep)) {
       return new Response("Forbidden", { status: 403 });
@@ -176,6 +195,14 @@ async function writeRefreshToken(token) {
 
 async function deleteRefreshToken() {
   await fs.rm(tokenFile(), { force: true });
+}
+
+async function cleanupStreams() {
+  for (const [id, stream] of openStreams) {
+    openStreams.delete(id);
+    await stream.handle.close().catch(() => undefined);
+    await fs.rm(stream.filePath, { force: true }).catch(() => undefined);
+  }
 }
 
 function registerIpc() {
