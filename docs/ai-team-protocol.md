@@ -35,13 +35,19 @@ Each task tracks: id, description, owner, objective, files/modules, dependencies
 Tech Lead mediates/shared-log when direct agent messaging is unavailable.
 
 ### 5. Mandatory Git Standard
-Never develop directly on main (except explicitly authorized exceptional cases).
-Branches (adapt to project): `main`, `develop` (if used), `feature/`, `fix/`, `refactor/`, `hotfix/`, `docs/`, `test/`. One independent task per branch; no unrelated work mixed.
+Never develop directly on `main` or `dev` (except explicitly authorized exceptional cases).
+Branch model (this repository):
+- `main`: production/release branch, code-only. It contains no README, `docs/`, `.ai-team/`, `opencode.json` or security reports - only code, tests, configs and CI.
+- `dev`: integration branch and the working line. It holds the full repository (code, docs, agent files, security reports). All task branches start from `dev` and open PRs into `dev`.
+- Work branches from `dev`: `feature/`, `fix/`, `refactor/`, `hotfix/`, `docs/`, `test/`, `ci/`. One independent task per branch; no unrelated work mixed.
+- Releases: `dev` -> `main` only through a release PR approved by the maintainer, keeping `main` code-only.
+- Never merge `main` back into `dev`: the code-only clean-up commit would delete docs and agent files from `dev`.
+- Dependabot targets `dev`.
 Conventional Commits: `type(scope): description` (feat/fix/refactor/perf/test/docs/style/build/ci/chore/revert). Atomic commits; no generic messages; no secrets/unrelated files/empty commits; no shared-history rewrite without approval.
 
 ### 6. Pull Requests
-PRs required per task/feature. Include: title, problem, solution, changes, technical decisions, tests/results, impacts/risks, screenshots when applicable.
-Ready only when: acceptance met, tests run, Code Reviewer approved, conflicts resolved, docs updated as needed, security gate passed when a security review was triggered, CI green when available.
+PRs required per task/feature; target `dev` unless it is a release PR to `main`. Include: title, problem, solution, changes, technical decisions, tests/results, impacts/risks, screenshots when applicable.
+Ready only when: acceptance met, tests run, Code Reviewer approved, conflicts resolved, docs updated as needed, security gate passed when a security review was triggered, and the required CI checks green (`ci-ok`, `security-ok`, `audio-worker`, `audio-processor`). Report-only jobs (audio-processor image scan, `pip-audit`) do not block. The `images` workflow publishes `dev`/`latest` tags to GHCR on push.
 PR lifecycle: the QA Gate validates the real PR (pushed head + CI), comments its verdict on the PR, approves and merges on PASS, then confirms the linked issue is closed. The Security Lead comments its gate decision on the PR when a security review was triggered. Auto-merge is pre-approved for the QA Gate after a PASS; any other auto-merge requires explicit approval.
 
 ### 7. Code Quality Standards
