@@ -16,6 +16,10 @@ const mocks = vi.hoisted(() => ({
   setupTotp: vi.fn(),
   confirmTotp: vi.fn(),
   disableTotp: vi.fn(),
+  startDeviceAuthorization: vi.fn(),
+  decideDeviceAuthorization: vi.fn(),
+  pollDeviceToken: vi.fn(),
+  deleteAccount: vi.fn(),
 }));
 
 vi.mock("../../config.js", () => ({
@@ -53,6 +57,10 @@ vi.mock("./auth.service.js", () => ({
   setupTotp: mocks.setupTotp,
   confirmTotp: mocks.confirmTotp,
   disableTotp: mocks.disableTotp,
+  startDeviceAuthorization: mocks.startDeviceAuthorization,
+  decideDeviceAuthorization: mocks.decideDeviceAuthorization,
+  pollDeviceToken: mocks.pollDeviceToken,
+  deleteAccount: mocks.deleteAccount,
 }));
 
 import { authRouter } from "./auth.routes.js";
@@ -80,6 +88,10 @@ beforeEach(() => {
   mocks.setupTotp.mockReset();
   mocks.confirmTotp.mockReset();
   mocks.disableTotp.mockReset();
+  mocks.startDeviceAuthorization.mockReset();
+  mocks.decideDeviceAuthorization.mockReset();
+  mocks.pollDeviceToken.mockReset();
+  mocks.deleteAccount.mockReset();
 });
 
 describe("POST /api/auth/register", () => {
@@ -326,5 +338,78 @@ describe("two-factor routes", () => {
     expect(disable.status).toBe(200);
     expect(mocks.confirmTotp).toHaveBeenCalledWith(userId, "123456", expect.any(Object));
     expect(mocks.disableTotp).toHaveBeenCalledWith(userId, "123456", expect.any(Object));
+  });
+});
+
+describe("app authentication routes", () => {
+  it("starts a device authorization", async () => {
+    mocks.startDeviceAuthorization.mockResolvedValue({
+      deviceCode: "device",
+      userCode: "ABCD-EFGH",
+      verificationUri: "https://app.test/activate",
+      expiresIn: 600,
+      interval: 5,
+    });
+
+    const res = await request(app).post("/api/auth/device/start").send({ clientName: "Desktop" });
+
+    expect(res.status).toBe(201);
+    expect(res.body.userCode).toBe("ABCD-EFGH");
+  });
+
+  it("requires authentication to approve a device", async () => {
+    const res = await request(app).post("/api/auth/device/approve").send({ userCode: "ABCD-EFGH" });
+
+    expect(res.status).toBe(401);
+    expect(mocks.decideDeviceAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("returns a pending device code without tokens", async () => {
+    const { AuthError } = await import("./auth.service.js");
+    mocks.pollDeviceToken.mockRejectedValue(
+      new AuthError(400, "authorization_pending", "Authorization is still pending.")
+    );
+
+    const res = await request(app)
+      .post("/api/auth/device/token")
+      .send({ deviceCode: "a".repeat(32) });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("authorization_pending");
+    expect(res.body.refreshToken).toBeUndefined();
+  });
+
+  it("returns app tokens in the body without setting the web cookie", async () => {
+    mocks.refresh.mockResolvedValue({
+      accessToken: "access",
+      refreshToken: "refresh",
+      user: { id: userId, email: "user@example.com" },
+    });
+
+    const res = await request(app)
+      .post("/api/auth/app/refresh")
+      .send({ refreshToken: "r".repeat(30) });
+
+    expect(res.status).toBe(200);
+    expect(res.body.refreshToken).toBe("refresh");
+    expect(res.headers["set-cookie"]).toBeUndefined();
+  });
+
+  it("deletes the account after authentication and clears the cookie", async () => {
+    mocks.deleteAccount.mockResolvedValue({ ok: true, storageCleanupPending: false });
+
+    const res = await request(app)
+      .delete("/api/auth/account")
+      .set("Authorization", `Bearer ${accessToken}`)
+      .send({ email: "user@example.com", password: "Password123!" });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, storageCleanupPending: false });
+    expect(mocks.deleteAccount).toHaveBeenCalledWith(
+      userId,
+      expect.objectContaining({ email: "user@example.com" }),
+      expect.any(Object)
+    );
+    expect(res.headers["set-cookie"]?.[0]).toContain("refresh_token=;");
   });
 });

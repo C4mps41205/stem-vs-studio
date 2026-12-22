@@ -198,6 +198,13 @@ async function signOut() {
               class="menu-panel menu-panel-up absolute bottom-full right-0 z-20 mb-2 w-56 origin-bottom rounded-xl border border-line bg-panel p-1 shadow-xl shadow-black/30"
             >
               <p class="truncate px-3 py-2 text-xs text-muted">{{ userEmail }}</p>
+              <RouterLink
+                class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-muted no-underline transition-colors hover:bg-panel-raised hover:text-primary"
+                :to="{ name: 'account' }"
+              >
+                <i aria-hidden="true" class="fa-solid fa-user-gear" />
+                Account
+              </RouterLink>
               <button
                 class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-muted transition-colors hover:bg-panel-raised hover:text-primary disabled:opacity-50"
                 :disabled="signingOut"

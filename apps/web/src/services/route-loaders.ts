@@ -13,6 +13,8 @@ export const routeLoaders = {
   separation: () => import("../views/SeparationView.vue"),
   logs: () => import("../views/LogsView.vue"),
   project: () => import("../views/ProjectWorkspaceView.vue"),
+  activate: () => import("../views/ActivateDeviceView.vue"),
+  account: () => import("../views/AccountView.vue"),
   layout: () => import("../layouts/AppLayout.vue"),
 } as const;
 

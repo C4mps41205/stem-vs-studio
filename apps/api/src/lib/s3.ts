@@ -1,6 +1,8 @@
 import {
+  DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -23,6 +25,13 @@ export class ObjectSizeLimitError extends Error {
   constructor(maxBytes: number) {
     super(`S3 object exceeds the ${maxBytes} byte read limit`);
     this.name = "ObjectSizeLimitError";
+  }
+}
+
+export class S3DeleteError extends Error {
+  constructor(readonly failedCount: number) {
+    super(`S3 failed to delete ${failedCount} object(s)`);
+    this.name = "S3DeleteError";
   }
 }
 
@@ -118,6 +127,38 @@ export async function objectExists(objectKey: string): Promise<boolean> {
     if (isMissingObjectError(error)) return false;
     throw error;
   }
+}
+
+/** Deletes every object under a prefix in batches of 1000. */
+export async function deleteObjectsByPrefix(prefix: string): Promise<number> {
+  let continuationToken: string | undefined;
+  let deleted = 0;
+  do {
+    const listed = await client.send(
+      new ListObjectsV2Command({
+        Bucket: env.S3_BUCKET,
+        Prefix: prefix,
+        ContinuationToken: continuationToken,
+      })
+    );
+    const keys = (listed.Contents ?? [])
+      .map((object) => object.Key)
+      .filter((key): key is string => Boolean(key));
+    for (let index = 0; index < keys.length; index += 1000) {
+      const batch = keys.slice(index, index + 1000);
+      const response = await client.send(
+        new DeleteObjectsCommand({
+          Bucket: env.S3_BUCKET,
+          Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
+        })
+      );
+      const failed = response.Errors?.length ?? 0;
+      if (failed > 0) throw new S3DeleteError(failed);
+      deleted += batch.length;
+    }
+    continuationToken = listed.IsTruncated ? listed.NextContinuationToken : undefined;
+  } while (continuationToken);
+  return deleted;
 }
 
 /** Returns the stored object size, or null when the object does not exist. */

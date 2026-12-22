@@ -53,3 +53,27 @@ export const totpDisableSchema = z.object({
     .trim()
     .regex(/^\d{6}$/, "TOTP code must be 6 digits"),
 });
+
+export const deviceStartSchema = z.object({
+  clientName: z.string().trim().min(1).max(80).optional(),
+});
+
+export const deviceApproveSchema = z.object({
+  userCode: z.string().trim().min(4).max(16),
+  decision: z.enum(["approve", "deny"]).default("approve"),
+});
+
+export const deviceTokenSchema = z.object({
+  deviceCode: z.string().min(20),
+});
+
+export const appRefreshSchema = z.object({
+  refreshToken: z.string().min(20),
+});
+
+export const deleteAccountSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1).max(128),
+  totpCode: z.string().trim().optional(),
+  recoveryCode: z.string().trim().optional(),
+});

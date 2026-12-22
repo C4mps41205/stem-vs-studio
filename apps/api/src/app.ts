@@ -3,7 +3,7 @@ import express from "express";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import { pinoHttp } from "pino-http";
-import { loadEnv } from "./config.js";
+import { loadEnv, parseAppOrigins } from "./config.js";
 import { getLogger, serializeError, serializeRequest, shouldIgnoreRequest } from "./lib/logger.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { projectsRouter } from "./modules/projects/projects.routes.js";
@@ -27,9 +27,13 @@ export function createApp() {
     })
   );
   app.use(helmet());
+  const allowedOrigins = new Set(
+    [env.WEB_ORIGIN, ...parseAppOrigins(env)].map((origin) => origin.replace(/\/+$/, ""))
+  );
   app.use(
     cors({
-      origin: env.WEB_ORIGIN,
+      origin: (origin, callback) =>
+        callback(null, !origin || allowedOrigins.has(origin.replace(/\/+$/, ""))),
       credentials: true,
     })
   );

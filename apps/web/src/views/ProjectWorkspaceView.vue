@@ -8,6 +8,7 @@ import WorkspaceTimelinePanel from "../components/workspace/WorkspaceTimelinePan
 import WorkspaceToolbar from "../components/workspace/WorkspaceToolbar.vue";
 import BaseButton from "../components/ui/BaseButton.vue";
 import SkeletonBlock from "../components/ui/SkeletonBlock.vue";
+import { platform } from "../platform";
 import { errorMessage } from "../services/api";
 import {
   createChordAnalysisJob,
@@ -233,7 +234,7 @@ function stopExportPoll() {
 
 function downloadExport() {
   if (exportUrl.value?.url) {
-    window.location.href = exportUrl.value.url;
+    void platform.fileSaver.saveUrl(exportUrl.value.url, "stem-vs-studio-export.zip");
   }
 }
 
