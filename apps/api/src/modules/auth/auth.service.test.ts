@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   release: vi.fn(),
   sendMail: vi.fn(),
   verifySync: vi.fn(),
+  deleteObjects: vi.fn(),
 }));
 
 vi.mock("../../db/pool.js", () => ({
@@ -38,6 +39,10 @@ vi.mock("../../lib/mailer.js", () => ({
   buildPasswordResetEmail: ({ token }: { token: string }) => ({ subject: "reset", token }),
 }));
 
+vi.mock("../../lib/s3.js", () => ({
+  deleteObjectsByPrefix: mocks.deleteObjects,
+}));
+
 vi.mock("otplib", () => ({
   generateSecret: () => "TOTP_SECRET",
   generateURI: () => "otpauth://totp/Stem%20VS%20Studio:user@example.com",
@@ -47,15 +52,19 @@ vi.mock("otplib", () => ({
 import {
   AuthError,
   confirmTotp,
+  decideDeviceAuthorization,
+  deleteAccount,
   disableTotp,
   forgotPassword,
   getMe,
   login,
   logout,
+  pollDeviceToken,
   refresh,
   register,
   resetPassword,
   setupTotp,
+  startDeviceAuthorization,
   verifyEmail,
 } from "./auth.service.js";
 
@@ -81,6 +90,7 @@ beforeEach(() => {
   mocks.release.mockReset();
   mocks.sendMail.mockReset();
   mocks.verifySync.mockReset();
+  mocks.deleteObjects.mockReset();
   mocks.connect.mockResolvedValue(client());
   mocks.verifySync.mockReturnValue({ valid: true });
 });
@@ -285,6 +295,7 @@ describe("login", () => {
         expect.any(Date),
         "vitest",
         expect.any(String),
+        "web",
       ]
     );
   });
@@ -376,6 +387,7 @@ describe("refresh", () => {
             token_family_id: "family-1",
             revoked_at: new Date(),
             expires_at: new Date(Date.now() + 1000),
+            client_type: "web",
           },
         ],
       })
@@ -402,6 +414,7 @@ describe("refresh", () => {
             token_family_id: "family-1",
             revoked_at: null,
             expires_at: new Date(Date.now() + 1000),
+            client_type: "web",
           },
         ],
       })
@@ -434,6 +447,7 @@ describe("refresh", () => {
             token_family_id: "family-1",
             revoked_at: null,
             expires_at: new Date(Date.now() + 1000),
+            client_type: "web",
           },
         ],
       })
@@ -525,6 +539,89 @@ describe("forgotPassword / resetPassword", () => {
       expect.stringContaining("UPDATE refresh_tokens SET revoked_at=NOW() WHERE user_id=$1"),
       [userId]
     );
+    expect(mocks.query).toHaveBeenCalledWith("COMMIT");
+  });
+});
+
+describe("device authorization", () => {
+  it("creates a device and user code", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] });
+
+    const result = await startDeviceAuthorization({ clientName: "Desktop" }, meta);
+
+    expect(result.deviceCode).toHaveLength(43);
+    expect(result.userCode).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(result.verificationUri).toContain("/activate");
+    expect(mocks.query).toHaveBeenCalledWith(
+      expect.stringContaining("INSERT INTO device_authorizations"),
+      [
+        expect.stringMatching(/^[a-f0-9]{64}$/),
+        expect.stringMatching(/^[a-f0-9]{64}$/),
+        "Desktop",
+        600,
+      ]
+    );
+  });
+
+  it("rejects an unknown user code", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [] });
+
+    await expect(
+      decideDeviceAuthorization(userId, { userCode: "ABCD-EFGH", decision: "approve" }, meta)
+    ).rejects.toMatchObject({ code: "invalid_user_code" });
+  });
+
+  it("reports a pending device code without issuing tokens", async () => {
+    mocks.query
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "device-1",
+            user_id: null,
+            approved_at: null,
+            denied_at: null,
+            consumed_at: null,
+            expires_at: new Date(Date.now() + 60_000),
+            last_polled_at: null,
+            poll_interval_seconds: 5,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await expect(pollDeviceToken("device-code", meta)).rejects.toMatchObject({
+      code: "authorization_pending",
+    });
+  });
+});
+
+describe("deleteAccount", () => {
+  it("requires the account e-mail", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [dbUser] });
+
+    await expect(
+      deleteAccount(userId, { email: "other@example.com", password: "correct-password" }, meta)
+    ).rejects.toMatchObject({ code: "email_mismatch" });
+    expect(mocks.deleteObjects).not.toHaveBeenCalled();
+  });
+
+  it("deletes stored files and the account after re-authentication", async () => {
+    mocks.deleteObjects.mockResolvedValueOnce(3);
+    mocks.query
+      .mockResolvedValueOnce({ rows: [dbUser] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: userId }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await expect(
+      deleteAccount(userId, { email: "user@example.com", password: "correct-password" }, meta)
+    ).resolves.toEqual({ ok: true });
+    expect(mocks.deleteObjects).toHaveBeenCalledWith(`users/${userId}/`);
     expect(mocks.query).toHaveBeenCalledWith("COMMIT");
   });
 });

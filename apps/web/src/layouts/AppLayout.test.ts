@@ -30,6 +30,16 @@ function createTestRouter(): Router {
       },
       { path: "/logs", name: "logs", component: viewStub("logs", "LogsView") },
       {
+        path: "/activate",
+        name: "activate",
+        component: defineComponent({ setup: () => () => h("div") }),
+      },
+      {
+        path: "/account",
+        name: "account",
+        component: defineComponent({ setup: () => () => h("div") }),
+      },
+      {
         path: "/projects/:projectId",
         name: "project",
         component: viewStub("project", "ProjectWorkspaceView"),

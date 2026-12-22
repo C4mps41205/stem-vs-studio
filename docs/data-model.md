@@ -7,7 +7,8 @@
 - **users**: `id`, `email` (unique, citext), `password_hash` (Argon2id), `email_verified_at`, `is_active`, timestamps.
 - **email_verification_tokens**: `id`, `user_id` (FK), `token_hash` (unique), `expires_at`, `used_at`.
 - **password_reset_tokens**: `id`, `user_id` (FK), `token_hash` (unique), `expires_at`, `used_at`.
-- **refresh_tokens**: `id`, `user_id` (FK), `token_family_id`, `token_hash` (unique), `expires_at`, `revoked_at`, `user_agent`, `ip_hash`.
+- **refresh_tokens**: `id`, `user_id` (FK), `token_family_id`, `token_hash` (unique), `expires_at`, `revoked_at`, `user_agent`, `ip_hash`, `client_type` (`web|app`).
+- **device_authorizations**: `id`, `device_code_hash` (unique), `user_code_hash` (unique), `user_id` (nullable FK), `client_name`, `approved_at`, `denied_at`, `consumed_at`, `expires_at`, `last_polled_at`, `poll_interval_seconds`, timestamps. Short-lived device-code grants for app clients.
 - **user_two_factor_methods**: `id`, `user_id` (FK), `type` (`totp`), `secret_encrypted`, `is_enabled`, `confirmed_at`.
 - **two_factor_recovery_codes**: `id`, `user_id` (FK), `code_hash`, `used_at`.
 - **audit_logs**: `id`, `user_id` (nullable FK), `action`, `entity_type`, `entity_id`, `metadata_json`, `ip_hash`, `created_at`.
@@ -45,3 +46,4 @@ The migration numbering is not contiguous; there is no `005` file.
 - `007_recorded_tracks.sql`: `recorded_track` file purpose, `recorded` track type, `tracks.start_offset_ms`.
 - `008_recorded_track_unique_file.sql`: one recorded track per source file (partial unique index).
 - `009_demucs_guitar_stem.sql`: adds `guitar` to the `stem_kind` enum.
+- `012_app_auth.sql`: `refresh_tokens.client_type` and `device_authorizations` for app clients.

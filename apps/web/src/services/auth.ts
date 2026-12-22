@@ -146,6 +146,29 @@ export async function logout(): Promise<void> {
   }
 }
 
+export async function approveDeviceAuthorization(
+  userCode: string,
+  decision: "approve" | "deny"
+): Promise<{ status: "approved" | "denied" }> {
+  return authenticatedRequest("/api/auth/device/approve", {
+    method: "POST",
+    body: { userCode, decision },
+  });
+}
+
+export async function deleteAccount(input: {
+  email: string;
+  password: string;
+  totpCode?: string;
+  recoveryCode?: string;
+}): Promise<void> {
+  await authenticatedRequest("/api/auth/account", {
+    method: "DELETE",
+    body: input,
+  });
+  clearSession("anonymous");
+}
+
 export async function authenticatedRequest<T>(
   path: string,
   options: Omit<ApiRequestOptions, "accessToken"> = {}

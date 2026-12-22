@@ -106,6 +106,11 @@ Auth:
 - `POST /api/auth/verify-email`
 - `POST /api/auth/login`
 - `POST /api/auth/refresh`
+- `POST /api/auth/app/refresh` (app clients only; body refresh token)
+- `POST /api/auth/device/start`
+- `POST /api/auth/device/approve`
+- `POST /api/auth/device/token`
+- `DELETE /api/auth/account`
 - `POST /api/auth/logout`
 - `POST /api/auth/forgot-password`
 - `POST /api/auth/reset-password`

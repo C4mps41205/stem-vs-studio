@@ -10,6 +10,11 @@ import {
   resetPasswordSchema,
   totpConfirmSchema,
   totpDisableSchema,
+  deviceStartSchema,
+  deviceApproveSchema,
+  deviceTokenSchema,
+  appRefreshSchema,
+  deleteAccountSchema,
 } from "./auth.schemas.js";
 import * as authService from "./auth.service.js";
 import { AuthError } from "./auth.service.js";
@@ -27,6 +32,12 @@ const authLimiter = rateLimit({
 const strictLimiter = rateLimit({
   windowMs: 15 * 60_000,
   limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+const deviceLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 200,
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -147,6 +158,63 @@ authRouter.post("/reset-password", strictLimiter, async (req, res) => {
     handleError(err, res);
   }
 });
+
+authRouter.post("/device/start", strictLimiter, async (req, res) => {
+  try {
+    const body = deviceStartSchema.parse(req.body ?? {});
+    res.status(201).json(await authService.startDeviceAuthorization(body, meta(req)));
+  } catch (err) {
+    handleError(err, res);
+  }
+});
+
+authRouter.post(
+  "/device/approve",
+  requireAuth,
+  strictLimiter,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const body = deviceApproveSchema.parse(req.body);
+      res.json(await authService.decideDeviceAuthorization(req.user!.id, body, meta(req)));
+    } catch (err) {
+      handleError(err, res);
+    }
+  }
+);
+
+authRouter.post("/device/token", deviceLimiter, async (req, res) => {
+  try {
+    const body = deviceTokenSchema.parse(req.body);
+    res.json(await authService.pollDeviceToken(body.deviceCode, meta(req)));
+  } catch (err) {
+    handleError(err, res);
+  }
+});
+
+authRouter.post("/app/refresh", authLimiter, async (req, res) => {
+  try {
+    const body = appRefreshSchema.parse(req.body);
+    res.json(await authService.refresh(body.refreshToken, meta(req), "app"));
+  } catch (err) {
+    handleError(err, res);
+  }
+});
+
+authRouter.delete(
+  "/account",
+  requireAuth,
+  strictLimiter,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const body = deleteAccountSchema.parse(req.body);
+      await authService.deleteAccount(req.user!.id, body, meta(req));
+      clearRefreshCookie(res);
+      res.json({ ok: true });
+    } catch (err) {
+      handleError(err, res);
+    }
+  }
+);
 
 authRouter.get("/me", requireAuth, async (req: AuthenticatedRequest, res) => {
   try {

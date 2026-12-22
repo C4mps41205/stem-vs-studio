@@ -22,6 +22,8 @@ const router = createRouter({
         { path: "separate", name: "separation", component: routeLoaders.separation },
         { path: "logs", name: "logs", component: routeLoaders.logs },
         { path: "projects/:projectId", name: "project", component: routeLoaders.project },
+        { path: "activate", name: "activate", component: routeLoaders.activate },
+        { path: "account", name: "account", component: routeLoaders.account },
       ],
     },
     { path: "/login", name: "login", component: routeLoaders.login, meta: { guestOnly: true } },
