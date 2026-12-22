@@ -436,6 +436,26 @@ describe("refresh", () => {
     expect(mocks.query).toHaveBeenCalledWith("COMMIT");
   });
 
+  it("rejects a web refresh token on the app refresh path", async () => {
+    const token = signRefreshToken({ sub: userId, familyId: "family-1", tokenId: "token-1" });
+    mocks.query.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "token-1",
+          user_id: userId,
+          token_family_id: "family-1",
+          revoked_at: null,
+          expires_at: new Date(Date.now() + 1000),
+          client_type: "web",
+        },
+      ],
+    });
+
+    await expect(refresh(token, meta, "app")).rejects.toMatchObject({
+      code: "invalid_refresh_token",
+    });
+  });
+
   it("rolls back when the token was rotated concurrently", async () => {
     const token = signRefreshToken({ sub: userId, familyId: "family-1", tokenId: "token-1" });
     mocks.query
