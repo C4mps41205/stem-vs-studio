@@ -119,8 +119,9 @@ function configureCsp() {
   if (!app.isPackaged) return;
   const csp =
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-    "img-src 'self' data: blob: https:; media-src 'self' blob: https:; " +
-    "connect-src 'self' https: http://localhost:3000 http://127.0.0.1:3000; " +
+    "img-src 'self' data: blob: https:; " +
+    "media-src 'self' blob: https: http://localhost:9000 http://127.0.0.1:9000; " +
+    "connect-src 'self' https: http://localhost:3000 http://127.0.0.1:3000 http://localhost:9000 http://127.0.0.1:9000; " +
     "font-src 'self' data:; worker-src 'self' blob:; " +
     "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self';";
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
