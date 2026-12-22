@@ -8,7 +8,10 @@ type ElectronBridge = {
   };
   fileSaver: {
     saveBlob: (name: string, data: Uint8Array) => Promise<{ saved: boolean }>;
-    saveUrl: (url: string, name: string) => Promise<{ saved: boolean }>;
+    beginStream: (name: string) => Promise<{ id: string } | null>;
+    writeStream: (id: string, chunk: Uint8Array) => Promise<void>;
+    endStream: (id: string) => Promise<void>;
+    abortStream: (id: string) => Promise<void>;
   };
   externalLinks: {
     open: (url: string) => Promise<void>;
@@ -42,7 +45,24 @@ export function createElectronPlatform(): Platform {
         await bridge.fileSaver.saveBlob(fileName, new Uint8Array(await blob.arrayBuffer()));
       },
       async saveUrl(url, fileName) {
-        await bridge.fileSaver.saveUrl(url, fileName ?? "download");
+        const response = await fetch(url, { credentials: "omit" });
+        if (!response.ok || !response.body) {
+          throw new Error(`The file could not be downloaded (HTTP ${response.status}).`);
+        }
+        const stream = await bridge.fileSaver.beginStream(fileName ?? "download");
+        if (!stream) return;
+        try {
+          const reader = response.body.getReader();
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) await bridge.fileSaver.writeStream(stream.id, value);
+          }
+          await bridge.fileSaver.endStream(stream.id);
+        } catch (error) {
+          await bridge.fileSaver.abortStream(stream.id);
+          throw error;
+        }
       },
     },
     externalLinks: {

@@ -11,7 +11,10 @@ function installBridge() {
     },
     fileSaver: {
       saveBlob: vi.fn(async () => ({ saved: true })),
-      saveUrl: vi.fn(async () => ({ saved: true })),
+      beginStream: vi.fn(async () => ({ id: "stream-1" })),
+      writeStream: vi.fn(async () => undefined),
+      endStream: vi.fn(async () => undefined),
+      abortStream: vi.fn(async () => undefined),
     },
     externalLinks: { open: vi.fn(async () => undefined) },
   };
@@ -42,18 +45,61 @@ describe("electron platform adapter", () => {
     expect(bridge.tokenStorage.delete).toHaveBeenCalledOnce();
   });
 
-  it("saves blobs and URLs through the bridge", async () => {
+  it("saves blobs through the bridge", async () => {
     const bridge = installBridge();
-    const saver = createElectronPlatform().fileSaver;
-
-    await saver.saveBlob(new Blob(["abc"]), "stem.wav");
-    await saver.saveUrl("https://storage.example/export.zip", "export.zip");
-
+    await createElectronPlatform().fileSaver.saveBlob(new Blob(["abc"]), "stem.wav");
     expect(bridge.fileSaver.saveBlob).toHaveBeenCalledWith("stem.wav", expect.any(Uint8Array));
-    expect(bridge.fileSaver.saveUrl).toHaveBeenCalledWith(
+  });
+
+  it("streams a URL download through the bridge", async () => {
+    const bridge = installBridge();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array([1, 2]));
+            controller.close();
+          },
+        }),
+      }))
+    );
+
+    await createElectronPlatform().fileSaver.saveUrl(
       "https://storage.example/export.zip",
       "export.zip"
     );
+
+    expect(bridge.fileSaver.beginStream).toHaveBeenCalledWith("export.zip");
+    expect(bridge.fileSaver.writeStream).toHaveBeenCalledWith("stream-1", new Uint8Array([1, 2]));
+    expect(bridge.fileSaver.endStream).toHaveBeenCalledWith("stream-1");
+    vi.unstubAllGlobals();
+  });
+
+  it("aborts the stream when a chunk write fails", async () => {
+    const bridge = installBridge();
+    bridge.fileSaver.writeStream.mockRejectedValueOnce(new Error("disk full"));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array([1]));
+            controller.close();
+          },
+        }),
+      }))
+    );
+
+    await expect(
+      createElectronPlatform().fileSaver.saveUrl("https://storage.example/export.zip")
+    ).rejects.toThrow("disk full");
+    expect(bridge.fileSaver.abortStream).toHaveBeenCalledWith("stream-1");
+    vi.unstubAllGlobals();
   });
 
   it("opens external links through the bridge", async () => {

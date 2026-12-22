@@ -43,7 +43,11 @@ installer under `apps/desktop/release/`.
 - The preload exposes only token storage, save dialogs/streamed writes and
   HTTP(S) external links.
 - IPC handlers validate URLs and use user-selected save paths.
-- A strict CSP is injected for packaged `file://` content.
+- A strict CSP is injected for packaged `app://bundle` content. Allowed API and
+  storage origins come from `SVS_CONNECT_ORIGINS` (comma-separated); the default
+  is the local development origins. Deployments must set it to their HTTPS API
+  and storage origins.
+- API and storage CORS must allow the desktop origin `app://bundle`.
 - Refresh tokens are encrypted with Electron `safeStorage` (Windows DPAPI) in
   the app user-data directory.
 - Navigation and new windows are restricted; external HTTP(S) links go to the

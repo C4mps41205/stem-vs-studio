@@ -10,11 +10,10 @@ const {
   session,
   shell,
 } = require("electron");
+const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
 const fsSync = require("node:fs");
 const path = require("node:path");
-const { Readable } = require("node:stream");
-const { pipeline } = require("node:stream/promises");
 const { isHttpUrl, sanitizeDefaultName } = require("./util.cjs");
 
 const isDev = !app.isPackaged;
@@ -25,6 +24,7 @@ const webDist = isDev
 const tokenFile = () => path.join(app.getPath("userData"), "refresh-token.bin");
 
 let mainWindow = null;
+const openStreams = new Map();
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -115,13 +115,25 @@ function registerAppProtocol() {
   });
 }
 
+function connectOrigins() {
+  return (
+    process.env.SVS_CONNECT_ORIGINS ??
+    "http://localhost:3000,http://127.0.0.1:3000,http://localhost:9000,http://127.0.0.1:9000"
+  )
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
+
 function configureCsp() {
   if (!app.isPackaged) return;
+  const origins = connectOrigins().join(" ");
   const csp =
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-    "img-src 'self' data: blob: https:; " +
-    "media-src 'self' blob: https: http://localhost:9000 http://127.0.0.1:9000; " +
-    "connect-src 'self' https: http://localhost:3000 http://127.0.0.1:3000 http://localhost:9000 http://127.0.0.1:9000; " +
+    "default-src 'self'; script-src 'self'; script-src-attr 'none'; " +
+    "style-src 'self' 'unsafe-inline'; " +
+    `img-src 'self' data: blob: ${origins}; ` +
+    `media-src 'self' blob: ${origins}; ` +
+    `connect-src 'self' ${origins}; ` +
     "font-src 'self' data:; worker-src 'self' blob:; " +
     "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self';";
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
@@ -182,18 +194,38 @@ function registerIpc() {
     return { saved: true };
   });
 
-  ipcMain.handle("file:save-url", async (_event, url, name) => {
-    if (!isHttpUrl(url)) throw new Error("Only HTTP(S) downloads are allowed.");
+  ipcMain.handle("file:begin-stream", async (_event, name) => {
     const result = await dialog.showSaveDialog(mainWindow, {
       defaultPath: sanitizeDefaultName(name),
     });
-    if (result.canceled || !result.filePath) return { saved: false };
-    const response = await fetch(url, { redirect: "follow" });
-    if (!response.ok || !response.body) {
-      throw new Error(`The file could not be downloaded (HTTP ${response.status}).`);
-    }
-    await pipeline(Readable.fromWeb(response.body), fsSync.createWriteStream(result.filePath));
-    return { saved: true };
+    if (result.canceled || !result.filePath) return null;
+    const handle = await fs.open(result.filePath, "w");
+    const id = crypto.randomUUID();
+    openStreams.set(id, { handle, filePath: result.filePath });
+    return { id };
+  });
+
+  ipcMain.handle("file:write-stream", async (_event, id, chunk) => {
+    const stream = openStreams.get(id);
+    if (!stream) throw new Error("Save stream is not open.");
+    const bytes =
+      chunk instanceof ArrayBuffer ? Buffer.from(new Uint8Array(chunk)) : Buffer.from(chunk);
+    await stream.handle.write(bytes);
+  });
+
+  ipcMain.handle("file:end-stream", async (_event, id) => {
+    const stream = openStreams.get(id);
+    if (!stream) return;
+    openStreams.delete(id);
+    await stream.handle.close();
+  });
+
+  ipcMain.handle("file:abort-stream", async (_event, id) => {
+    const stream = openStreams.get(id);
+    if (!stream) return;
+    openStreams.delete(id);
+    await stream.handle.close().catch(() => undefined);
+    await fs.rm(stream.filePath, { force: true }).catch(() => undefined);
   });
 
   ipcMain.handle("link:open", async (_event, url) => {
