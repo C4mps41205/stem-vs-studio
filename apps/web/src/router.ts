@@ -1,4 +1,5 @@
-import { createRouter, createWebHistory } from "vue-router";
+import { createRouter, createWebHashHistory, createWebHistory } from "vue-router";
+import { isElectronRuntime } from "./platform/electron";
 import { authState, initializeSession } from "./services/auth";
 import { routeLoaders } from "./services/route-loaders";
 
@@ -9,8 +10,14 @@ declare module "vue-router" {
   }
 }
 
+// Desktop builds are served from file://, where the History API has no
+// server-backed paths. Hash history keeps deep links working inside Electron.
+const history = isElectronRuntime()
+  ? createWebHashHistory()
+  : createWebHistory(import.meta.env.BASE_URL);
+
 const router = createRouter({
-  history: createWebHistory(import.meta.env.BASE_URL),
+  history,
   routes: [
     {
       path: "/",
