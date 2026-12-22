@@ -2,13 +2,16 @@
 import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AuthShell from "../components/AuthShell.vue";
+import DesktopDeviceLogin from "../components/auth/DesktopDeviceLogin.vue";
 import BaseButton from "../components/ui/BaseButton.vue";
 import BaseInput from "../components/ui/BaseInput.vue";
+import { isElectronRuntime } from "../platform/electron";
 import { ApiError, errorMessage } from "../services/api";
 import { authState, initializeSession, login } from "../services/auth";
 
 const route = useRoute();
 const router = useRouter();
+const isDesktop = isElectronRuntime();
 const email = ref("");
 const password = ref("");
 const verificationCode = ref("");
@@ -106,7 +109,9 @@ async function submit() {
       {{ error }}
     </p>
 
-    <form class="grid gap-5" @submit.prevent="submit">
+    <DesktopDeviceLogin v-if="isDesktop" />
+
+    <form v-else class="grid gap-5" @submit.prevent="submit">
       <BaseInput
         id="login-email"
         v-model="email"

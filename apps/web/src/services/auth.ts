@@ -1,4 +1,6 @@
 import { reactive } from "vue";
+import { platform } from "../platform";
+import { isElectronRuntime } from "../platform/electron";
 import { ApiError, apiRequest, errorMessage, type ApiRequestOptions } from "./api";
 
 export type AuthUser = {
@@ -10,6 +12,7 @@ export type AuthStatus = "loading" | "anonymous" | "authenticated" | "unavailabl
 
 type SessionResponse = {
   accessToken: string;
+  refreshToken?: string;
   user: AuthUser;
 };
 
@@ -56,11 +59,40 @@ function clearSession(status: AuthStatus) {
 }
 
 async function refreshSession(): Promise<void> {
+  if (isElectronRuntime()) {
+    const stored = await platform.tokenStorage.getRefreshToken();
+    if (!stored) throw new ApiError(401, "no_app_session", "No app session.");
+    try {
+      const response = await apiRequest<SessionResponse>("/api/auth/app/refresh", {
+        method: "POST",
+        body: { refreshToken: stored },
+      });
+      if (response.refreshToken) {
+        await platform.tokenStorage.setRefreshToken(response.refreshToken);
+      }
+      setSession(response);
+      return;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        await platform.tokenStorage.setRefreshToken(null);
+      }
+      throw error;
+    }
+  }
   const response = await apiRequest<SessionResponse>("/api/auth/refresh", {
     method: "POST",
     body: {},
   });
   setSession(response);
+}
+
+export async function completeAppLogin(result: {
+  accessToken: string;
+  refreshToken: string;
+  user: AuthUser;
+}): Promise<void> {
+  await platform.tokenStorage.setRefreshToken(result.refreshToken);
+  setSession(result);
 }
 
 export function initializeSession(force = false): Promise<void> {
@@ -130,15 +162,17 @@ export async function resetPassword(token: string, newPassword: string): Promise
 
 export async function logout(): Promise<void> {
   let failure: unknown;
+  const stored = isElectronRuntime() ? await platform.tokenStorage.getRefreshToken() : null;
   try {
     await apiRequest("/api/auth/logout", {
       method: "POST",
-      body: {},
+      body: stored ? { refreshToken: stored } : {},
     });
   } catch (error) {
     failure = error;
     throw error;
   } finally {
+    if (stored) await platform.tokenStorage.setRefreshToken(null);
     clearSession("anonymous");
     authState.sessionError = failure
       ? errorMessage(failure, "The server could not confirm logout.")
