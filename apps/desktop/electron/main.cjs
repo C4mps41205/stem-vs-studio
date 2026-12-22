@@ -1,6 +1,15 @@
 "use strict";
 
-const { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  protocol,
+  safeStorage,
+  session,
+  shell,
+} = require("electron");
 const fs = require("node:fs/promises");
 const fsSync = require("node:fs");
 const path = require("node:path");
@@ -16,6 +25,19 @@ const webDist = isDev
 const tokenFile = () => path.join(app.getPath("userData"), "refresh-token.bin");
 
 let mainWindow = null;
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: "app",
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true,
+    },
+  },
+]);
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -38,7 +60,7 @@ function createWindow() {
     return { action: "deny" };
   });
   mainWindow.webContents.on("will-navigate", (event, url) => {
-    const allowed = devUrl ? url.startsWith(devUrl) : url.startsWith("file://");
+    const allowed = devUrl ? url.startsWith(devUrl) : url.startsWith("app://bundle/");
     if (allowed) return;
     event.preventDefault();
     if (isHttpUrl(url)) void shell.openExternal(url);
@@ -54,8 +76,43 @@ function createWindow() {
   if (devUrl) {
     void mainWindow.loadURL(devUrl);
   } else {
-    void mainWindow.loadFile(path.join(webDist, "index.html"));
+    void mainWindow.loadURL("app://bundle/index.html");
   }
+}
+
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".wasm": "application/wasm",
+};
+
+function registerAppProtocol() {
+  protocol.handle("app", async (request) => {
+    const url = new URL(request.url);
+    if (url.host !== "bundle") return new Response("Not found", { status: 404 });
+    const pathname = decodeURIComponent(url.pathname) || "/index.html";
+    const resolved = path.resolve(webDist, `.${pathname === "/" ? "/index.html" : pathname}`);
+    if (resolved !== webDist && !resolved.startsWith(webDist + path.sep)) {
+      return new Response("Forbidden", { status: 403 });
+    }
+    try {
+      const data = await fs.readFile(resolved);
+      return new Response(data, {
+        headers: {
+          "content-type":
+            MIME_TYPES[path.extname(resolved).toLowerCase()] ?? "application/octet-stream",
+        },
+      });
+    } catch {
+      return new Response("Not found", { status: 404 });
+    }
+  });
 }
 
 function configureCsp() {
@@ -63,10 +120,11 @@ function configureCsp() {
   const csp =
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
     "img-src 'self' data: blob: https:; media-src 'self' blob: https:; " +
-    "connect-src 'self' https:; font-src 'self' data:; worker-src 'self' blob:; " +
+    "connect-src 'self' https: http://localhost:3000 http://127.0.0.1:3000; " +
+    "font-src 'self' data:; worker-src 'self' blob:; " +
     "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self';";
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    if (!details.url.startsWith("file://")) {
+    if (!details.url.startsWith("app://bundle/")) {
       callback({ responseHeaders: details.responseHeaders });
       return;
     }
@@ -117,7 +175,8 @@ function registerIpc() {
       defaultPath: sanitizeDefaultName(name),
     });
     if (result.canceled || !result.filePath) return { saved: false };
-    const bytes = data instanceof ArrayBuffer ? Buffer.from(new Uint8Array(data)) : Buffer.from(data);
+    const bytes =
+      data instanceof ArrayBuffer ? Buffer.from(new Uint8Array(data)) : Buffer.from(data);
     await fs.writeFile(result.filePath, bytes);
     return { saved: true };
   });
@@ -151,6 +210,7 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
   app.whenReady().then(() => {
+    registerAppProtocol();
     configureCsp();
     registerIpc();
     createWindow();
