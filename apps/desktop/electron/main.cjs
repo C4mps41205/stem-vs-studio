@@ -17,7 +17,8 @@ const path = require("node:path");
 const { isHttpUrl, sanitizeDefaultName } = require("./util.cjs");
 
 const isDev = !app.isPackaged;
-const devUrl = process.env.SVS_DEV_URL;
+// Never honor a remote/dev URL from a packaged build.
+const devUrl = app.isPackaged ? undefined : process.env.SVS_DEV_URL;
 const webDist = isDev
   ? path.resolve(__dirname, "../../web/dist")
   : path.join(process.resourcesPath, "web");
@@ -25,6 +26,26 @@ const tokenFile = () => path.join(app.getPath("userData"), "refresh-token.bin");
 
 let mainWindow = null;
 const openStreams = new Map();
+
+function assertTrustedSender(event) {
+  const url = event.senderFrame?.url ?? "";
+  let allowed = url.startsWith("app://bundle/");
+  if (isDev && devUrl) {
+    try {
+      allowed = new URL(url).origin === new URL(devUrl).origin;
+    } catch {
+      allowed = false;
+    }
+  }
+  if (!allowed) throw new Error("Untrusted IPC sender");
+}
+
+function register(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    assertTrustedSender(event);
+    return handler(event, ...args);
+  });
+}
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -135,12 +156,26 @@ function registerAppProtocol() {
 }
 
 function connectOrigins() {
-  return (
+  const raw =
     process.env.SVS_CONNECT_ORIGINS ??
-    "http://localhost:3000,http://127.0.0.1:3000,http://localhost:9000,http://127.0.0.1:9000"
-  )
+    "http://localhost:3000,http://127.0.0.1:3000,http://localhost:9000,http://127.0.0.1:9000";
+  return raw
     .split(",")
     .map((origin) => origin.trim())
+    .filter(Boolean)
+    .map((origin) => {
+      try {
+        const url = new URL(origin);
+        const localHost = ["localhost", "127.0.0.1"].includes(url.hostname);
+        if (url.protocol === "https:" || (url.protocol === "http:" && localHost)) {
+          return url.origin;
+        }
+      } catch {
+        // fall through
+      }
+      process.stderr.write(`Ignoring invalid connect origin: ${origin}\n`);
+      return null;
+    })
     .filter(Boolean);
 }
 
@@ -206,11 +241,11 @@ async function cleanupStreams() {
 }
 
 function registerIpc() {
-  ipcMain.handle("token:get", () => readRefreshToken());
-  ipcMain.handle("token:set", (_event, token) => writeRefreshToken(token));
-  ipcMain.handle("token:delete", () => deleteRefreshToken());
+  register("token:get", () => readRefreshToken());
+  register("token:set", (_event, token) => writeRefreshToken(token));
+  register("token:delete", () => deleteRefreshToken());
 
-  ipcMain.handle("file:save-blob", async (_event, name, data) => {
+  register("file:save-blob", async (_event, name, data) => {
     const result = await dialog.showSaveDialog(mainWindow, {
       defaultPath: sanitizeDefaultName(name),
     });
@@ -221,7 +256,7 @@ function registerIpc() {
     return { saved: true };
   });
 
-  ipcMain.handle("file:begin-stream", async (_event, name) => {
+  register("file:begin-stream", async (_event, name) => {
     const result = await dialog.showSaveDialog(mainWindow, {
       defaultPath: sanitizeDefaultName(name),
     });
@@ -232,7 +267,7 @@ function registerIpc() {
     return { id };
   });
 
-  ipcMain.handle("file:write-stream", async (_event, id, chunk) => {
+  register("file:write-stream", async (_event, id, chunk) => {
     const stream = openStreams.get(id);
     if (!stream) throw new Error("Save stream is not open.");
     const bytes =
@@ -240,14 +275,14 @@ function registerIpc() {
     await stream.handle.write(bytes);
   });
 
-  ipcMain.handle("file:end-stream", async (_event, id) => {
+  register("file:end-stream", async (_event, id) => {
     const stream = openStreams.get(id);
     if (!stream) return;
     openStreams.delete(id);
     await stream.handle.close();
   });
 
-  ipcMain.handle("file:abort-stream", async (_event, id) => {
+  register("file:abort-stream", async (_event, id) => {
     const stream = openStreams.get(id);
     if (!stream) return;
     openStreams.delete(id);
@@ -255,7 +290,7 @@ function registerIpc() {
     await fs.rm(stream.filePath, { force: true }).catch(() => undefined);
   });
 
-  ipcMain.handle("link:open", async (_event, url) => {
+  register("link:open", async (_event, url) => {
     if (!isHttpUrl(url)) throw new Error("Only HTTP(S) links can be opened.");
     await shell.openExternal(url);
   });
