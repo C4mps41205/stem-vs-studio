@@ -1,7 +1,8 @@
 # ADR 0001: Desktop and mobile application shells
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
+- Approved: 2026-12-22 by the project owner
 - Decision owners: Tech Lead, Software Architect, Security Lead
 - Related issue: #137
 
