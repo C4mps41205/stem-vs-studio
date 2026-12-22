@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Security reports contain prose that looks like keys"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''security/reports/2026-12-18-pr-50-font-awesome\.md''', '''security/reports/2026-12-20-pr-90-zod-migration-security\.md''']
+regexes = ['''npm''']
+regexTarget = "line"

@@ -1,0 +1,78 @@
+name: Images
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: audio-worker
+            blocking: true
+          # Report only until the ML dependencies are upgraded.
+          - name: audio-processor
+            blocking: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: workers/${{ matrix.name }}/Dockerfile
+          failure-threshold: error
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: workers/${{ matrix.name }}
+          load: true
+          tags: local/${{ matrix.name }}:scan
+      - name: Scan image (Grype)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: local/${{ matrix.name }}:scan
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
+          fail-build: ${{ matrix.blocking }}
+      - name: Generate SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: local/${{ matrix.name }}:scan
+          artifact-name: sbom-${{ matrix.name }}.spdx.json
+      - name: Log in to GHCR
+        if: github.event_name == 'push'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the scanned image
+        if: github.event_name == 'push'
+        env:
+          NAME: ${{ matrix.name }}
+          CHANNEL: ${{ github.ref_name == 'main' && 'latest' || 'dev' }}
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}/$NAME"
+          for tag in "$CHANNEL" "sha-$GITHUB_SHA"; do
+            docker tag "local/$NAME:scan" "$repo:$tag"
+            docker push "$repo:$tag"
+          done

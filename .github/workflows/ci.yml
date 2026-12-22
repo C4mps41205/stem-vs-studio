@@ -2,59 +2,33 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
+    branches: [main, dev]
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-
-      - name: Install tooling dependencies
-        run: npm ci
-
-      - name: Lint (web, API, worker)
-        run: npm run lint
-
-      - name: Format check
-        run: npm run format:check
-
-  audit:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        directory: [".", "apps/api", "apps/web", "workers/audio-worker"]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Install dependencies (${{ matrix.directory }})
-        working-directory: ${{ matrix.directory }}
-        run: npm ci
-
-      - name: npm audit - fail on high or critical
-        working-directory: ${{ matrix.directory }}
-        run: npm audit --audit-level=high
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
 
   api:
     runs-on: ubuntu-latest
@@ -80,99 +54,82 @@ jobs:
       JWT_ACCESS_SECRET: ci-access-secret-long-enough
       JWT_REFRESH_SECRET: ci-refresh-secret-long-enough
       TOTP_ENCRYPTION_SECRET: ci-totp-encryption-secret-long-enough
+    defaults:
+      run:
+        working-directory: apps/api
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-
-      - name: Install dependencies (API)
-        working-directory: apps/api
-        run: npm ci
-
-      - name: Typecheck (API)
-        working-directory: apps/api
-        run: npm run typecheck
-
-      - name: Test with coverage (API, disposable Postgres integration included)
-        working-directory: apps/api
-        run: npm run test:coverage
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:coverage
+      - run: npm run build
 
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/web
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-
-      - name: Install dependencies (Web)
-        working-directory: apps/web
-        run: npm ci
-
-      - name: Test with coverage (Web)
-        working-directory: apps/web
-        run: npm run test:coverage
-
-      - name: Build (Web)
-        working-directory: apps/web
-        run: npm run build
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run test:coverage
+      - run: npm run build
 
   worker:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: workers/audio-worker
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-
-      - name: Install dependencies (Audio Worker)
-        working-directory: workers/audio-worker
-        run: npm ci
-
-      - name: Typecheck (Audio Worker)
-        working-directory: workers/audio-worker
-        run: npm run typecheck
-
-      - name: Test with coverage (Audio Worker)
-        working-directory: workers/audio-worker
-        run: npm run test:coverage
+          cache: npm
+          cache-dependency-path: workers/audio-worker/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:coverage
+      - run: npm run build
 
   audio-processor:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.10"
-
-      - name: Install test dependencies (Audio Processor)
+      - run: pip install "numpy==1.23.5" "librosa==0.10.2.post1" "soundfile==0.13.1"
+      - run: python -m unittest discover -s tests
         working-directory: workers/audio-processor
-        run: pip install "numpy==1.23.5" "librosa==0.10.2.post1" "soundfile==0.13.1"
 
-      - name: Test (Audio Processor)
-        working-directory: workers/audio-processor
-        run: python -m unittest discover -s tests
-
-  docker-build:
+  ci-ok:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 5
+    if: always()
+    needs: [lint, api, web, worker, audio-processor]
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Build audio worker image
-        run: docker build --tag stem-vs-studio/audio-worker:ci workers/audio-worker
-
-      - name: Build audio processor image
-        run: docker build --tag stem-vs-studio/audio-processor:ci workers/audio-processor
+      - name: Fail if any required job failed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
