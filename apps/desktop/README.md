@@ -37,13 +37,15 @@ must be allowed by the CSP and CORS configuration.
 
 ## Native surface
 
-- Save dialog and file write for stem/export downloads.
-- Opener for external links.
-- Refresh token in the OS credential store (Windows Credential Manager,
-  macOS Keychain) through the Rust `keyring` commands.
+- Save dialog and streamed file write for stem/export downloads.
+- Opener for HTTP(S) external links only.
+- Keyring commands and a platform adapter for the refresh token (Windows
+  Credential Manager, macOS Keychain). **Auth wiring is a separate task**; the
+  adapter is scaffolded but not yet consumed by the session flow.
 
-There is no shell execution, arbitrary filesystem scope, Node.js integration or
-remote privileged content.
+There is no shell execution, Node.js integration or remote privileged content.
+Filesystem writes are limited to user-selected paths under the configured
+download/document/desktop scopes.
 
 ## Verification status
 
