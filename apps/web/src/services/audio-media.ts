@@ -1,3 +1,4 @@
+import { platform } from "../platform";
 import { ApiError } from "./api";
 import { authenticatedRequest } from "./auth";
 
@@ -124,14 +125,6 @@ export async function downloadAudioFile(
   }
 
   const blob = await response.blob();
-  const objectUrl = URL.createObjectURL(blob);
-  const link = document.createElement("a");
   const safeName = fileName.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^[.-]+/, "");
-  link.href = objectUrl;
-  link.download = safeName || "stem.wav";
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  await platform.fileSaver.saveBlob(blob, safeName || "stem.wav");
 }

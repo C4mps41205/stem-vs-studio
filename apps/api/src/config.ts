@@ -6,6 +6,7 @@ const envSchema = z.object({
   API_PORT: z.coerce.number().int().positive().default(3000),
   API_BASE_URL: z.string().url().default("http://localhost:3000"),
   WEB_ORIGIN: z.string().url().default("http://localhost:5173"),
+  APP_ORIGINS: z.string().optional().default(""),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   REDIS_URL: z.string().min(1, "REDIS_URL is required"),
   S3_ENDPOINT: z.string().url().default("http://localhost:9000"),
@@ -52,6 +53,28 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     throw new Error(`Invalid environment configuration: ${issues}`);
   }
   return parsed.data;
+}
+
+/**
+ * Comma-separated origins for desktop/mobile app webviews. Kept separate from
+ * WEB_ORIGIN, which remains the browser origin used in e-mail links.
+ */
+export function parseAppOrigins(env: AppEnv): string[] {
+  return env.APP_ORIGINS.split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+    .map((origin) => {
+      if (origin === "*") throw new Error("APP_ORIGINS cannot contain a wildcard origin");
+      return origin.replace(/\/+$/, "");
+    });
+}
+
+export function isAllowedOrigin(origin: string | undefined, env: AppEnv): boolean {
+  if (!origin) return true;
+  const normalized = origin.replace(/\/+$/, "");
+  return (
+    normalized === env.WEB_ORIGIN.replace(/\/+$/, "") || parseAppOrigins(env).includes(normalized)
+  );
 }
 
 /**
