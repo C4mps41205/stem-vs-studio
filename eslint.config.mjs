@@ -8,6 +8,7 @@ export default tseslint.config(
     ignores: [
       "**/node_modules/**",
       "**/dist/**",
+      "**/release/**",
       "**/coverage/**",
       "**/.idea/**",
       "**/package-lock.json",
@@ -19,6 +20,16 @@ export default tseslint.config(
     files: ["apps/api/**/*.ts", "workers/**/*.ts"],
     languageOptions: {
       globals: globals.node,
+    },
+  },
+  {
+    files: ["apps/desktop/electron/**/*.cjs"],
+    languageOptions: {
+      globals: globals.node,
+    },
+    rules: {
+      "no-console": "off",
+      "@typescript-eslint/no-require-imports": "off",
     },
   },
   {

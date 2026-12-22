@@ -1,0 +1,46 @@
+{
+  "name": "@stem-vs-studio/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Stem VS Studio Windows desktop shell",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "electron electron/main.cjs",
+    "start": "electron electron/main.cjs",
+    "test": "node --test electron/*.test.cjs",
+    "build:web": "npm --prefix ../web run build:desktop",
+    "build": "npm run build:web && electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.stemvsstudio.desktop",
+    "productName": "Stem VS Studio",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../web/dist",
+        "to": "web"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

@@ -233,9 +233,12 @@ function stopExportPoll() {
 }
 
 function downloadExport() {
-  if (exportUrl.value?.url) {
-    void platform.fileSaver.saveUrl(exportUrl.value.url, "stem-vs-studio-export.zip");
-  }
+  if (!exportUrl.value?.url) return;
+  void platform.fileSaver
+    .saveUrl(exportUrl.value.url, "stem-vs-studio-export.zip")
+    .catch((caught) => {
+      exportError.value = errorMessage(caught, "The export could not be saved.");
+    });
 }
 
 const {

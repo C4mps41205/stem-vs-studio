@@ -1,12 +1,14 @@
-﻿# Stem VS Studio
+# Stem VS Studio
 
 SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Moises Studio.
 
 ## Status
+
 - Phase: Auth, project upload, separation jobs, playback workspace, lyrics persistence, recorded tracks, timeline editor, per-track chord analysis, click synthesis, and export ZIP implemented; M1 (Virtual Sound core) complete.
 - Tracking: GitHub Issues (see repo issues).
 
 ## Product Goal (MVP)
+
 - Upload audio (max 100 MB).
 - Separate stems with Spleeter (`2stems`, `4stems`, `5stems`), Demucs (`htdemucs`, `htdemucs_ft`, `htdemucs_6s`, `hdemucs_mmi`, `mdx`, `mdx_extra`, `mdx_q`, `mdx_extra_q`), or Audio Separator (`as_mdxnet_voc_ft`, `as_mdxnet_inst_hq_3`, `as_kim_vocal_1`, `as_vr_vocal_4`).
 - Detect tempo/grid and support manual fixed-BPM workflow.
@@ -16,7 +18,9 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 - Export ZIP (stems + click + guide, WAV 48 kHz / 24-bit).
 
 ## Confirmed Technical Decisions
+
 - Frontend: Vue 3 + TypeScript.
+- Desktop: Electron 45 (`apps/desktop`) for Windows. Mobile: Capacitor 9 for Android (planned). See `docs/adr/0001-desktop-mobile-shells.md`.
 - Backend: Node.js (TypeScript).
 - Database: PostgreSQL.
 - Queue: Redis + BullMQ.
@@ -27,6 +31,7 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 - Language policy: **everything in the project/code/docs is in English**.
 
 ## Architecture (high level)
+
 - `apps/web` (Vue/TS): library + editor UI (mixer, timeline, inspector).
 - `apps/api` (Node/TS): auth, projects, timeline, jobs, exports, signed URLs.
 - `workers/audio-worker` (Node/TypeScript): BullMQ queue consumer and PostgreSQL state transitions.
@@ -34,7 +39,9 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 - `PostgreSQL`: source of truth. `Redis/BullMQ`: job orchestration. `S3`: artifacts.
 
 ## Repository Layout
+
 - `apps/web` - Vue 3 + TypeScript web app (Vite)
+- `apps/desktop` - Electron desktop shell for Windows
 - `apps/api` - Node.js + TypeScript API (Express)
 - `workers/audio-worker` - Node.js/TypeScript BullMQ worker
 - `workers/audio-processor` - Python Spleeter, Demucs, and Audio Separator HTTP processor
@@ -42,12 +49,16 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 - `.ai-team/` - AI team protocol, context, and agent roles
 
 ## Getting Started (local)
+
 ### Prerequisites
+
 - Node.js >= 20 (CI uses Node 22; test tooling may require 22), npm
 - Docker + Docker Compose
 
 ### 0) Development tooling (lint/format)
+
 One ESLint + Prettier standard shared by web, API and worker:
+
 ```bash
 npm install        # root tooling only
 npm run lint       # ESLint over apps/ and workers/
@@ -66,6 +77,7 @@ Per-track chord recognition runs in the Python processor with the MIT-licensed l
 Lyrics are detected from the vocals stem produced by the project's existing separation model, then transcribed with local faster-whisper ASR and stored with timed segments. The right-side workspace panel synchronizes them with chords and offers guitar/piano diagrams. See [docs/lyrics-and-chords.md](docs/lyrics-and-chords.md).
 
 ### 1) Start infrastructure
+
 ```bash
 cp .env.example .env
 docker compose up -d
@@ -76,6 +88,7 @@ Replace `PROCESSOR_API_TOKEN` in `.env` with a random value before starting the 
 The root `.env` uses Compose service names for the worker's PostgreSQL and Redis connections. The host-run API uses `apps/api/.env`, whose example uses `localhost`.
 
 ### 2) Run API
+
 ```bash
 cd apps/api
 cp .env.example .env
@@ -86,22 +99,27 @@ npm run dev
 Health check: `GET http://localhost:3000/health`
 
 Apply database migrations:
+
 ```bash
 npm run migrate
 ```
 
 Run API unit tests:
+
 ```bash
 npm test
 ```
 
 Run API tests with coverage (integration tests against a disposable Postgres need `TEST_DATABASE_URL`):
+
 ```bash
 npm run test:coverage
 ```
 
 ### API endpoints
+
 Auth:
+
 - `POST /api/auth/register`
 - `POST /api/auth/verify-email`
 - `POST /api/auth/login`
@@ -120,6 +138,7 @@ Auth:
 - `POST /api/auth/two-factor/totp/disable`
 
 Projects, uploads and files:
+
 - `POST /api/uploads/source`
 - `POST /api/uploads/:fileId/complete`
 - `POST /api/projects`
@@ -130,11 +149,13 @@ Projects, uploads and files:
 - `GET /api/files/:fileId/waveform`
 
 Jobs:
+
 - `GET /api/projects/:projectId/jobs`
 - `POST /api/projects/:projectId/separation-jobs`
 - `GET /api/jobs/:jobId`
 
 Timeline and export:
+
 - `GET /api/projects/:projectId/timeline` (current version with markers and guide cues)
 - `GET /api/projects/:projectId/timeline/versions?limit=` (version history)
 - `POST /api/projects/:projectId/timeline` (creates an immutable version and makes it current)
@@ -144,6 +165,7 @@ Timeline and export:
 - `GET /exports/:exportId/url` (short-lived signed download URL, `410` when expired)
 
 Timeline payloads (versions are immutable: edits create a new version):
+
 - `POST .../timeline` body: `{ source?, bpmMode?, bpm?, beatOffsetMs?, timeSignatureNum?, timeSignatureDen?, tempoMap?, clickSettings?, markers?, guideCues? }`
   - `source`: `manual|auto|hybrid` (default `manual`); `bpmMode`: `fixed|auto_map` (default `fixed`; `fixed` requires `bpm`, `auto_map` requires `tempoMap`).
   - `bpm`: 40..240; `beatOffsetMs`: -60000..60000; time signature 1..16.
@@ -156,11 +178,13 @@ Timeline payloads (versions are immutable: edits create a new version):
 - `GET .../timeline/versions?limit=` returns version summaries (no markers/cues), newest first.
 
 Lyrics:
+
 - `GET /api/projects/:projectId/lyrics`
 - `PUT /api/projects/:projectId/lyrics`
 - `POST /api/projects/:projectId/lyrics-analysis`
 
 Recorded tracks:
+
 - `POST /api/projects/:projectId/recorded-tracks/uploads`
 - `POST /api/projects/:projectId/recorded-tracks/:fileId/complete`
 - `PATCH /api/tracks/:trackId`
@@ -168,6 +192,7 @@ Recorded tracks:
 - `POST /api/files/:fileId/waveform`
 
 System:
+
 - `GET /api/system/logs` (opt-in viewer)
 - `POST /api/system/logs/client`
 
@@ -176,6 +201,7 @@ Health: `GET /health`.
 Auth QA handoff: [`docs/auth-validation.md`](docs/auth-validation.md)
 
 ### 3) Run Web
+
 ```bash
 cd apps/web
 cp .env.example .env
@@ -184,6 +210,7 @@ npm run dev
 ```
 
 ### 4) Worker (Docker)
+
 ```bash
 docker compose up --build -d audio-processor audio-worker
 ```
@@ -191,10 +218,13 @@ docker compose up --build -d audio-processor audio-worker
 The worker communicates with the processor over the Compose network; the Docker daemon socket is not mounted into the worker. Processor requests have a bounded runtime and BullMQ retries transient failures three times.
 
 ## Core Job Pipeline
+
 `uploaded -> separating -> analyzing -> ready -> rendering -> done | failed`
+
 - Idempotent jobs, versioned artifacts by `project/version/job`, per-user isolation.
 
 ## Tests and CI
+
 - API: Vitest (unit, route, and integration against a disposable Postgres).
 - Web: Vitest (jsdom).
 - Worker: Node test runner.
@@ -202,11 +232,14 @@ The worker communicates with the processor over the Compose network; the Docker 
 - CI (GitHub Actions): lint, `npm audit` (fails on high), coverage, Docker image builds, and a PostgreSQL service for the API integration tests. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 ## Data Model
+
 See [`docs/data-model.md`](docs/data-model.md).
 
 ## AI Team Operating Context
+
 - Team protocol and agent roles: [`docs/ai-team-protocol.md`](docs/ai-team-protocol.md)
 - Project technical context (living): [`.ai-team/context/project-context.md`](.ai-team/context/project-context.md)
 
 ## Local Assets (reference)
+
 - Guide/click samples at `C:\Users\Lucas\Music\Click and Guide RavenSamples\Click and Guide RavenSamples` are reference only: they are NOT committed or bundled (license pending). The click is synthesized and `cue_assets` is ready for user-provided samples later.
