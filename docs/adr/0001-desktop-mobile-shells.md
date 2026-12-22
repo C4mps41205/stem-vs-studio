@@ -69,7 +69,7 @@ Windows, loading the bundled web assets locally and calling the hosted API.
 
 Alternatives rejected:
 
-- **Rust/system-webview shell** (for example, a Tauri-style wrapper): rejected
+- **Rust/system-webview shell**: rejected
   because the owner does not want to install or maintain a Rust/MSVC toolchain
   for this project, and the desktop shell is thin enough that Electron's
   Chromium consistency is worth the larger installer.
@@ -79,12 +79,12 @@ Alternatives rejected:
 
 ## Alternatives considered
 
-| Option | Pros | Cons | Decision |
-|---|---|---|---|
-| Capacitor + Electron | One Chromium engine on desktop, predictable Web Audio, TypeScript-only toolchain, one Vue UI | ~100 MB+ installer, Node in the main process, 8-week upgrade cadence | **Chosen** |
-| Capacitor + Rust system-webview shell | Small installer, OS webview | Rust/MSVC toolchain, WebView2 behavioral differences | Rejected by owner |
-| PWA only | No native wrappers | No OS secure storage, weak file-save/share, limited recording permissions | Rejected |
-| React Native / Flutter / native | Best native feel | Duplicate UI and business logic | Rejected |
+| Option                                | Pros                                                                                         | Cons                                                                      | Decision          |
+| ------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------- |
+| Capacitor + Electron                  | One Chromium engine on desktop, predictable Web Audio, TypeScript-only toolchain, one Vue UI | ~100 MB+ installer, Node in the main process, 8-week upgrade cadence      | **Chosen**        |
+| Capacitor + Rust system-webview shell | Small installer, OS webview                                                                  | Rust/MSVC toolchain, WebView2 behavioral differences                      | Rejected by owner |
+| PWA only                              | No native wrappers                                                                           | No OS secure storage, weak file-save/share, limited recording permissions | Rejected          |
+| React Native / Flutter / native       | Best native feel                                                                             | Duplicate UI and business logic                                           | Rejected          |
 
 ## Consequences and risks
 
