@@ -591,6 +591,68 @@ describe("device authorization", () => {
     ).rejects.toMatchObject({ code: "invalid_user_code" });
   });
 
+  it("approves a device code and audits it", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [{ id: "device-1" }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await expect(
+      decideDeviceAuthorization(userId, { userCode: "ABCD-EFGH", decision: "approve" }, meta)
+    ).resolves.toEqual({ status: "approved" });
+    expect(mocks.query).toHaveBeenLastCalledWith(
+      expect.stringContaining("INSERT INTO audit_logs"),
+      [userId, "auth.device.approved", "user", userId, "{}", expect.any(String)]
+    );
+  });
+
+  it("denies a device code and audits it", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [{ id: "device-1" }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await expect(
+      decideDeviceAuthorization(userId, { userCode: "ABCD-EFGH", decision: "deny" }, meta)
+    ).resolves.toEqual({ status: "denied" });
+    expect(mocks.query).toHaveBeenLastCalledWith(
+      expect.stringContaining("INSERT INTO audit_logs"),
+      [userId, "auth.device.denied", "user", userId, "{}", expect.any(String)]
+    );
+  });
+
+  it("consumes an approved code once and issues app tokens", async () => {
+    mocks.query
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "device-1",
+            user_id: userId,
+            approved_at: new Date(),
+            denied_at: null,
+            consumed_at: null,
+            expires_at: new Date(Date.now() + 60_000),
+            last_polled_at: null,
+            poll_interval_seconds: 5,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ user_id: userId }] })
+      .mockResolvedValueOnce({ rows: [dbUser] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await expect(pollDeviceToken("device-code", meta)).resolves.toMatchObject({
+      status: "approved",
+      refreshToken: expect.any(String),
+    });
+    expect(mocks.query).toHaveBeenCalledWith("COMMIT");
+    expect(mocks.query).toHaveBeenCalledWith(
+      expect.stringContaining("INSERT INTO refresh_tokens"),
+      expect.arrayContaining(["app"])
+    );
+  });
+
   it("reports a pending device code without issuing tokens", async () => {
     mocks.query
       .mockResolvedValueOnce({

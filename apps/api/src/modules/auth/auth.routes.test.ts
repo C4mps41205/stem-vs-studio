@@ -404,6 +404,7 @@ describe("app authentication routes", () => {
       .send({ email: "user@example.com", password: "Password123!" });
 
     expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, storageCleanupPending: false });
     expect(mocks.deleteAccount).toHaveBeenCalledWith(
       userId,
       expect.objectContaining({ email: "user@example.com" }),

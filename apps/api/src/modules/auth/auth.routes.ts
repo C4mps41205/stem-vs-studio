@@ -207,9 +207,9 @@ authRouter.delete(
   async (req: AuthenticatedRequest, res) => {
     try {
       const body = deleteAccountSchema.parse(req.body);
-      await authService.deleteAccount(req.user!.id, body, meta(req));
+      const result = await authService.deleteAccount(req.user!.id, body, meta(req));
       clearRefreshCookie(res);
-      res.json({ ok: true });
+      res.json(result);
     } catch (err) {
       handleError(err, res);
     }
