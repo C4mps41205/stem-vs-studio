@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Stem VS Studio</string>
+    <string name="title_activity_main">Stem VS Studio</string>
+    <string name="package_name">com.stemvsstudio.mobile</string>
+    <string name="custom_url_scheme">com.stemvsstudio.mobile</string>
+</resources>

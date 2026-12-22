@@ -1,0 +1,8 @@
+{
+  "appId": "com.stemvsstudio.mobile",
+  "appName": "Stem VS Studio",
+  "webDir": "../web/dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

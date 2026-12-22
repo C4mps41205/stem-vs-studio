@@ -1,0 +1,18 @@
+{
+  "name": "@stem-vs-studio/mobile",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Stem VS Studio Android shell",
+  "scripts": {
+    "sync": "npm --prefix ../web run build && cap sync android",
+    "open": "cap open android",
+    "build:debug": "cd android && gradlew.bat assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.7.2",
+    "@capacitor/core": "8.7.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.2"
+  }
+}

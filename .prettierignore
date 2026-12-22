@@ -1,6 +1,7 @@
 node_modules/
 dist/
 release/
+apps/mobile/android/
 coverage/
 package-lock.json
 *.tsbuildinfo
