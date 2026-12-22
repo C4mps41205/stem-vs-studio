@@ -611,6 +611,29 @@ describe("deleteAccount", () => {
       .mockResolvedValueOnce({ rows: [dbUser] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: "pending-1" }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: userId }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await expect(
+      deleteAccount(userId, { email: "user@example.com", password: "correct-password" }, meta)
+    ).resolves.toEqual({ ok: true, storageCleanupPending: false });
+    expect(mocks.deleteObjects).toHaveBeenCalledWith(`users/${userId}/`);
+    expect(mocks.query).toHaveBeenCalledWith("COMMIT");
+  });
+
+  it("keeps a pending storage cleanup record when S3 deletion fails", async () => {
+    mocks.deleteObjects.mockRejectedValueOnce(new Error("S3 unavailable"));
+    mocks.query
+      .mockResolvedValueOnce({ rows: [dbUser] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: "pending-1" }] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
@@ -620,9 +643,11 @@ describe("deleteAccount", () => {
 
     await expect(
       deleteAccount(userId, { email: "user@example.com", password: "correct-password" }, meta)
-    ).resolves.toEqual({ ok: true });
-    expect(mocks.deleteObjects).toHaveBeenCalledWith(`users/${userId}/`);
-    expect(mocks.query).toHaveBeenCalledWith("COMMIT");
+    ).resolves.toEqual({ ok: true, storageCleanupPending: true });
+    expect(mocks.query).not.toHaveBeenCalledWith(
+      expect.stringContaining("UPDATE pending_storage_deletions"),
+      expect.anything()
+    );
   });
 });
 

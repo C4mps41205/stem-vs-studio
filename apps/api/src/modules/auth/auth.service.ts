@@ -69,20 +69,28 @@ async function findUserByEmail(email: string): Promise<DbUser | null> {
   );
   return r.rows[0] ?? null;
 }
-async function findUserById(id: string): Promise<DbUser | null> {
-  const r = await pool.query<DbUser>(
+async function findUserById(
+  id: string,
+  client: { query: typeof pool.query } = pool
+): Promise<DbUser | null> {
+  const r = await client.query<DbUser>(
     `SELECT id,email,password_hash,email_verified_at,is_active FROM users WHERE id=$1 LIMIT 1`,
     [id]
   );
   return r.rows[0] ?? null;
 }
 
-async function issueTokens(user: DbUser, meta: RequestMeta, clientType: "web" | "app" = "web") {
+async function issueTokens(
+  user: DbUser,
+  meta: RequestMeta,
+  clientType: "web" | "app" = "web",
+  client: { query: typeof pool.query } = pool
+) {
   const fid = crypto.randomUUID();
   const refreshRowId = crypto.randomUUID();
   const accessToken = signAccessToken({ sub: user.id, email: user.email });
   const refreshToken = signRefreshToken({ sub: user.id, familyId: fid, tokenId: refreshRowId });
-  await pool.query(
+  await client.query(
     `INSERT INTO refresh_tokens (id, user_id, token_family_id, token_hash, expires_at, user_agent, ip_hash, client_type)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
     [
@@ -344,15 +352,25 @@ function generateUserCode(): string {
 }
 
 export async function startDeviceAuthorization(input: { clientName?: string }, meta: RequestMeta) {
-  const { token: deviceCode, tokenHash: deviceCodeHash } = randomTokenPair(32);
-  const userCode = generateUserCode();
   const expiresIn = 600;
-  await pool.query(
-    `INSERT INTO device_authorizations
-       (device_code_hash,user_code_hash,client_name,expires_at)
-     VALUES ($1,$2,$3,NOW() + ($4 * INTERVAL '1 second'))`,
-    [deviceCodeHash, sha256(normalizeUserCode(userCode)), input.clientName ?? null, expiresIn]
-  );
+  let deviceCode = "";
+  let userCode = "";
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const pair = randomTokenPair(32);
+    deviceCode = pair.token;
+    userCode = generateUserCode();
+    try {
+      await pool.query(
+        `INSERT INTO device_authorizations
+           (device_code_hash,user_code_hash,client_name,expires_at)
+         VALUES ($1,$2,$3,NOW() + ($4 * INTERVAL '1 second'))`,
+        [pair.tokenHash, sha256(normalizeUserCode(userCode)), input.clientName ?? null, expiresIn]
+      );
+      break;
+    } catch (error) {
+      if ((error as { code?: string }).code !== "23505" || attempt === 2) throw error;
+    }
+  }
   await audit(null, "auth.device.started", "device", null, {}, meta);
   return {
     deviceCode,
@@ -381,6 +399,7 @@ export async function decideDeviceAuthorization(
     if (!denied.rows[0]) {
       throw new AuthError(400, "invalid_user_code", "This code is invalid or has expired.");
     }
+    await audit(userId, "auth.device.denied", "user", userId, {}, meta);
     return { status: "denied" as const };
   }
 
@@ -432,23 +451,33 @@ export async function pollDeviceToken(deviceCode: string, meta: RequestMeta) {
     throw new AuthError(400, "authorization_pending", "Authorization is still pending.");
   }
 
-  const consumed = await pool.query<{ user_id: string }>(
-    `UPDATE device_authorizations
-     SET consumed_at=NOW(),updated_at=NOW()
-     WHERE id=$1 AND consumed_at IS NULL
-     RETURNING user_id`,
-    [row.id]
-  );
-  if (!consumed.rows[0]) {
-    throw new AuthError(400, "expired_token", "This device code was already used.");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const consumed = await client.query<{ user_id: string }>(
+      `UPDATE device_authorizations
+       SET consumed_at=NOW(),updated_at=NOW()
+       WHERE id=$1 AND consumed_at IS NULL
+       RETURNING user_id`,
+      [row.id]
+    );
+    if (!consumed.rows[0]) {
+      throw new AuthError(400, "expired_token", "This device code was already used.");
+    }
+    const user = await findUserById(consumed.rows[0].user_id, client);
+    if (!user || !user.is_active) {
+      throw new AuthError(401, "invalid_refresh_token", "The account is unavailable.");
+    }
+    const tokens = await issueTokens(user, meta, "app", client);
+    await client.query("COMMIT");
+    await audit(user.id, "auth.device.login", "user", user.id, {}, meta);
+    return { status: "approved" as const, ...tokens, user: { id: user.id, email: user.email } };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
   }
-  const user = await findUserById(consumed.rows[0].user_id);
-  if (!user || !user.is_active) {
-    throw new AuthError(401, "invalid_refresh_token", "The account is unavailable.");
-  }
-  const tokens = await issueTokens(user, meta, "app");
-  await audit(user.id, "auth.device.login", "user", user.id, {}, meta);
-  return { status: "approved" as const, ...tokens, user: { id: user.id, email: user.email } };
 }
 
 export async function deleteAccount(
@@ -481,11 +510,15 @@ export async function deleteAccount(
     }
   }
 
-  await deleteObjectsByPrefix(`users/${userId}/`);
-
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    const pending = await client.query<{ id: string }>(
+      `INSERT INTO pending_storage_deletions (user_id,object_prefix)
+       VALUES ($1,$2)
+       RETURNING id`,
+      [userId, `users/${userId}/`]
+    );
     await client.query(
       `INSERT INTO audit_logs (user_id,action,entity_type,entity_id,metadata_json,ip_hash)
        VALUES (NULL,'auth.account.deleted','user',$1,'{}'::jsonb,$2)`,
@@ -497,13 +530,22 @@ export async function deleteAccount(
     const deleted = await client.query(`DELETE FROM users WHERE id=$1 RETURNING id`, [userId]);
     if (deleted.rowCount !== 1) throw new Error("Account could not be deleted");
     await client.query("COMMIT");
+
+    try {
+      await deleteObjectsByPrefix(`users/${userId}/`);
+      await pool.query(`UPDATE pending_storage_deletions SET completed_at=NOW() WHERE id=$1`, [
+        pending.rows[0].id,
+      ]);
+      return { ok: true, storageCleanupPending: false };
+    } catch {
+      return { ok: true, storageCleanupPending: true };
+    }
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
   } finally {
     client.release();
   }
-  return { ok: true };
 }
 
 export async function forgotPassword(email: string, meta: RequestMeta) {

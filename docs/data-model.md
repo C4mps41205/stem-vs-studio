@@ -4,6 +4,7 @@
 > Soft delete uses `deleted_at` where applicable. Tenant isolation: every domain row carries `user_id` or derives from `project.user_id`.
 
 ## Auth / Security
+
 - **users**: `id`, `email` (unique, citext), `password_hash` (Argon2id), `email_verified_at`, `is_active`, timestamps.
 - **email_verification_tokens**: `id`, `user_id` (FK), `token_hash` (unique), `expires_at`, `used_at`.
 - **password_reset_tokens**: `id`, `user_id` (FK), `token_hash` (unique), `expires_at`, `used_at`.
@@ -14,9 +15,11 @@
 - **audit_logs**: `id`, `user_id` (nullable FK), `action`, `entity_type`, `entity_id`, `metadata_json`, `ip_hash`, `created_at`.
 
 ## Storage
+
 - **file_objects**: `id`, `owner_user_id` (FK), `bucket`, `object_key`, `purpose` (`source_audio|stem|click_render|guide_render|export_zip|waveform_peaks|recorded_track`), `mime_type`, `size_bytes`, `checksum_sha256`, `duration_ms`, `sample_rate`, `channels`, `upload_status` (`pending|uploaded`), `deleted_at`. Waveform peak artifacts use the `waveform_peaks` purpose and are stored beside their source/stem audio object with the versioned suffix `.waveform-v1.json`; access is derived from the owned audio file.
 
 ## Project / Editor
+
 - **projects**: `id`, `user_id` (FK), `name`, `source_file_id` (FK file_objects), `status` (`draft|processing|ready|failed`), `duration_ms`, `current_timeline_version_id` (FK), `original_key` (nullable, max 8 chars), `pitch_offset` (integer, default `0`, range -12..12), timestamps, `deleted_at`.
 - **timeline_versions**: `id`, `project_id` (FK), `version_number`, `source` (`manual|auto|hybrid`), `bpm_mode` (`fixed|auto_map`), `bpm`, `beat_offset_ms`, `time_signature_num`, `time_signature_den`, `tempo_map_json`, `click_settings_json`, `created_by_user_id` (FK), `created_at`.
 - **timeline_markers**: `id`, `timeline_version_id` (FK), `project_id` (FK), `label`, `position_ms`, `bar`, `beat`, `color`, `sort_order`.
@@ -26,10 +29,12 @@
 - **guide_cues**: `id`, `project_id` (FK), `timeline_version_id` (FK), `track_id` (FK), `cue_asset_id` (FK), `start_ms`, `gain_db`, timestamps.
 
 ## Jobs / Exports
+
 - **jobs**: `id`, `user_id` (FK), `project_id` (FK), `timeline_version_id` (nullable FK), `type` (`separate|analyze_tempo|render_export`), `status` (`queued|running|succeeded|failed|canceled`), `idempotency_key` (unique per user and type), `input_json`, `output_json`, `error_code`, `error_message`, `attempts`, `started_at`, `finished_at`, timestamps.
 - **exports**: `id`, `project_id` (FK), `timeline_version_id` (FK), `job_id` (FK), `file_object_id` (FK), `format` (`wav48_24_zip`), `expires_at`, `created_at`. Exports expire 7 days after creation; signed download URLs are short-lived and return `410` after expiration.
 
 ## Key Constraints
+
 - `users.email` unique (citext).
 - Tokens stored as hashes only (never plaintext).
 - 1 active job per user: unique partial index on `jobs(user_id)` where `status in ('queued','running')`.
@@ -37,7 +42,9 @@
 - `timeline_versions` are immutable snapshots; edits create a new version.
 
 ## Migrations
+
 The migration numbering is not contiguous; there is no `005` file.
+
 - `001_auth.sql`: users, verification/reset tokens, refresh tokens, 2FA methods and recovery codes, audit logs.
 - `002_core_projects_jobs.sql`: file objects, projects, timeline versions/markers, tracks, cue assets, guide cues, jobs, exports.
 - `003_upload_state.sql`: `file_objects.upload_status` (`pending|uploaded`) plus owner/status index.

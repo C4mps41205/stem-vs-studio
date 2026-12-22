@@ -28,6 +28,13 @@ export class ObjectSizeLimitError extends Error {
   }
 }
 
+export class S3DeleteError extends Error {
+  constructor(readonly failedCount: number) {
+    super(`S3 failed to delete ${failedCount} object(s)`);
+    this.name = "S3DeleteError";
+  }
+}
+
 function isMissingObjectError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   const candidate = error as {
@@ -139,12 +146,14 @@ export async function deleteObjectsByPrefix(prefix: string): Promise<number> {
       .filter((key): key is string => Boolean(key));
     for (let index = 0; index < keys.length; index += 1000) {
       const batch = keys.slice(index, index + 1000);
-      await client.send(
+      const response = await client.send(
         new DeleteObjectsCommand({
           Bucket: env.S3_BUCKET,
           Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
         })
       );
+      const failed = response.Errors?.length ?? 0;
+      if (failed > 0) throw new S3DeleteError(failed);
       deleted += batch.length;
     }
     continuationToken = listed.IsTruncated ? listed.NextContinuationToken : undefined;
