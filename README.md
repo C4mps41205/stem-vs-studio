@@ -1,4 +1,4 @@
-﻿# Stem VS Studio
+# Stem VS Studio
 
 SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Moises Studio.
 
@@ -20,7 +20,7 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 ## Confirmed Technical Decisions
 
 - Frontend: Vue 3 + TypeScript.
-- Desktop: Tauri 2 (`apps/desktop`) for Windows. Mobile: Capacitor 9 for Android (planned). See `docs/adr/0001-desktop-mobile-shells.md`.
+- Desktop: Electron 45 (`apps/desktop`) for Windows. Mobile: Capacitor 9 for Android (planned). See `docs/adr/0001-desktop-mobile-shells.md`.
 - Backend: Node.js (TypeScript).
 - Database: PostgreSQL.
 - Queue: Redis + BullMQ.
@@ -41,7 +41,7 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 ## Repository Layout
 
 - `apps/web` - Vue 3 + TypeScript web app (Vite)
-- `apps/desktop` - Tauri 2 desktop shell for Windows
+- `apps/desktop` - Electron desktop shell for Windows
 - `apps/api` - Node.js + TypeScript API (Express)
 - `workers/audio-worker` - Node.js/TypeScript BullMQ worker
 - `workers/audio-processor` - Python Spleeter, Demucs, and Audio Separator HTTP processor

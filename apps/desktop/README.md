@@ -1,52 +1,59 @@
-# Stem VS Studio Desktop
+# Stem VS Studio Desktop (Windows)
 
-Tauri 2 shell for the shared `apps/web` Vue application.
+Electron shell for the shared `apps/web` Vue application.
 
 ## Prerequisites
 
-- Node 22+ for the repository tooling.
-- Rust stable (`rustup`) with the platform target.
-- Windows: WebView2 Runtime and the MSVC build tools (Desktop development with C++).
+- Node 22+ and npm.
+- Windows 10/11.
+- No Rust or MSVC toolchain is required for the Electron shell.
 
 ## Development
 
 ```powershell
+# terminal 1: web UI with HMR
+cd apps/web
+npm run dev
+
+# terminal 2: desktop shell pointed at Vite
 cd apps/desktop
 npm install
+$env:SVS_DEV_URL = "http://localhost:5173"
 npm run dev
 ```
 
-`beforeDevCommand` starts the web Vite server, and `devUrl` points Tauri at
-`http://localhost:5173`.
+Without `SVS_DEV_URL`, the shell loads the built assets from `apps/web/dist`.
 
 ## Production build
 
 ```powershell
-cd apps/web
+cd apps/desktop
 npm install
-npm run build
-cd ../desktop
 npm run build
 ```
 
-The desktop shell bundles `apps/web/dist`; it does not load remote application
-code. The webview still talks to the hosted API and signed storage URLs, which
-must be allowed by the CSP and CORS configuration.
+This builds `apps/web`, packages the Electron app and creates the Windows NSIS
+installer under `apps/desktop/release/`.
 
-## Native surface
+## Security model
 
-- Save dialog and streamed file write for stem/export downloads.
-- Opener for HTTP(S) external links only.
-- Keyring commands and a platform adapter for the refresh token (Windows Credential Manager). **Auth wiring is a separate task**; the
-  adapter is scaffolded but not yet consumed by the session flow.
-
-There is no shell execution, Node.js integration or remote privileged content.
-Filesystem writes are limited to user-selected paths under the configured
-download/document/desktop scopes.
+- The renderer loads only bundled local content in production.
+- `contextIsolation`, sandboxing and `webSecurity` are enabled; Node integration
+  is disabled.
+- The preload exposes only token storage, save dialogs/streamed writes and
+  HTTP(S) external links.
+- IPC handlers validate URLs and use user-selected save paths.
+- A strict CSP is injected for packaged `file://` content.
+- Refresh tokens are encrypted with Electron `safeStorage` (Windows DPAPI) in
+  the app user-data directory.
+- Navigation and new windows are restricted; external HTTP(S) links go to the
+  system browser.
 
 ## Verification status
 
-- Frontend adapter tests: see `apps/web/src/platform/desktop.test.ts`.
-- Rust compile and real desktop run: **not yet verified in this environment**
-  because the Rust/MSVC toolchain is not installed. Do not claim a desktop build
-  until `npm run build` and the Windows acceptance matrix pass.
+- Windows NSIS installer build: **verified in this environment** with
+  `electron-builder 26.18.0` and Electron `45.8.2`.
+- Renderer adapter tests: `apps/web/src/platform/electron.test.ts`.
+- Main-process utility tests: `npm test` in this directory.
+- End-to-end interactive acceptance (login persistence, upload, separate, play,
+  record, export) still requires running the installed app on Windows.

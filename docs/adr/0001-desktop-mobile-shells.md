@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-22
 - Approved: 2026-12-22 by the project owner
-- Scope amended: 2026-12-22 to Windows desktop and Android mobile only
+- Amended: 2026-12-22 to use Electron on Windows and to remove non-Windows/non-Android targets
 - Decision owners: Tech Lead, Software Architect, Security Lead
 - Related issue: #137
 
@@ -16,8 +16,8 @@ recording, uploads, signed-URL media, ZIP export/downloads, lyrics, chords and
 save/share flows.
 
 The same `apps/web` codebase must serve web, desktop and mobile. The existing
-web experience must not change. The owner has limited access to non-Windows
-development environments, so the initial native targets are:
+web experience must not change. The owner develops on Windows and wants the
+initial native targets to be:
 
 - Desktop: **Windows**.
 - Mobile: **Android**.
@@ -46,43 +46,50 @@ Android shell.
 - The refresh token is stored in Android Keystore-backed secure storage, never
   `localStorage`.
 - Capacitor 9 requires Node 24+, Android Studio 2026.1.4+, and Android API 26+.
-  The repository's Node 22 CI will need a separate Node 24 job for the mobile
+  The repository's Node 22 CI needs a separate Node 24 job for the mobile
   wrapper.
 
 Alternatives rejected: React Native/Expo, Flutter and a fully native Android app
-would rewrite the shared Vue UI. Tauri mobile has a smaller Android plugin
-ecosystem for our needs.
+would rewrite the shared Vue UI.
 
-### Desktop: Tauri 2 for Windows
+### Desktop: Electron for Windows
 
-Use **Tauri 2.x** (`@tauri-apps/cli` 2.13.1 at the time of writing) for Windows,
-bundling the built web assets locally and calling the hosted API.
+Use **Electron 45.x** (`45.8.2` at the time of writing, Chromium 156) for
+Windows, loading the bundled web assets locally and calling the hosted API.
 
-- Windows uses WebView2 (Chromium-based).
-- The Rust core exposes only the minimum capabilities: save dialog, file write
-  to user-selected paths, and opening HTTP(S) links. No shell or arbitrary
-  filesystem access.
-- The webview loads bundled local assets, never arbitrary remote pages.
-  Navigation and new-window creation are restricted, and a strict CSP is set.
+- One Chromium engine on Windows gives predictable Web Audio and media
+  behavior.
+- Security baseline: `contextIsolation: true`, `sandbox: true`,
+  `nodeIntegration: false`, a narrow preload bridge, no remote privileged
+  content, restricted navigation/new windows, a strict CSP and IPC handlers that
+  validate every URL and path.
+- Native work stays in the main process: save dialogs, streamed file writes,
+  external links and OS-backed token encryption (`safeStorage`).
+- The Windows installer is produced with `electron-builder` (NSIS).
 
-Electron 45.x is the documented fallback if the Phase 2 audio spike shows that
-WebView2 cannot support the required Web Audio graph reliably. Electron bundles
-Chromium, so audio behavior is predictable, at the cost of a larger installer
-and a larger security surface.
+Alternatives rejected:
+
+- **Rust/system-webview shell** (for example, a Tauri-style wrapper): rejected
+  because the owner does not want to install or maintain a Rust/MSVC toolchain
+  for this project, and the desktop shell is thin enough that Electron's
+  Chromium consistency is worth the larger installer.
+- **PWA only**: no OS secure storage, weak file-save/share, limited recording
+  permissions.
+- **Native Windows app**: would duplicate the Vue UI and business logic.
 
 ## Alternatives considered
 
 | Option | Pros | Cons | Decision |
 |---|---|---|---|
-| Capacitor + Tauri | Small installers, secure-by-default Rust core, native dialogs, one Vue UI | Rust toolchain; WebView2 version differences | **Recommended** |
-| Capacitor + Electron | One Chromium engine on desktop, predictable Web Audio | ~100 MB+ installer, Node in the main process, larger attack surface, 8-week upgrade cadence | Fallback |
+| Capacitor + Electron | One Chromium engine on desktop, predictable Web Audio, TypeScript-only toolchain, one Vue UI | ~100 MB+ installer, Node in the main process, 8-week upgrade cadence | **Chosen** |
+| Capacitor + Rust system-webview shell | Small installer, OS webview | Rust/MSVC toolchain, WebView2 behavioral differences | Rejected by owner |
 | PWA only | No native wrappers | No OS secure storage, weak file-save/share, limited recording permissions | Rejected |
 | React Native / Flutter / native | Best native feel | Duplicate UI and business logic | Rejected |
 
 ## Consequences and risks
 
-- Both initial native targets use Chromium-based webviews: WebView2 on Windows
-  and Android WebView on Android. Audio behavior still needs real-device tests
+- Both initial native targets use Chromium-family webviews: Electron on Windows
+  and Android WebView on Android. Audio behavior still needs real-device tests,
   but the engine family is consistent.
 - `HTMLMediaElement.volume` behavior differs by platform; track/master volume
   and pan must move into the Web Audio graph with gain nodes. This is a Phase
@@ -92,14 +99,16 @@ and a larger security surface.
 - Full WAV stems are large (PCM16 44.1 kHz stereo is about 10.6 MB per minute
   per stem). Mobile memory needs a real-device spike and, if it fails, a
   compressed playback format while exports remain WAV 48 kHz/24-bit.
+- Electron's attack surface must be constrained with the security settings
+  above; it is not a browser sandbox by default.
 - Android Studio and the Android SDK are required for mobile builds; Windows
-  MSVC build tools and Rust are required for desktop builds.
+  MSVC is not required for the Electron desktop shell.
 - Store publishing, signing and production deployment remain out of scope.
 
 ## Revisit triggers
 
-- Phase 2 audio spike fails on Windows WebView2: switch to Electron before
-  building the full desktop app.
+- Electron audio spike fails on Windows: investigate a WebView2-based shell
+  before building the full desktop app.
 - Capacitor 9's Node 24 requirement conflicts with the project's toolchain: pin
   Capacitor 8 (maintenance) explicitly instead of mixing major versions.
 - Secure storage plugin is unmaintained or lacks a commercial-friendly
@@ -111,6 +120,5 @@ and a larger security surface.
 - Capacitor 9 support policy: https://capacitorjs.com/docs/main/reference/support-policy
 - Capacitor environment setup: https://capacitorjs.com/docs/getting-started/environment-setup
 - Capacitor Android documentation: https://capacitorjs.com/docs/android
-- Tauri webview versions: https://v2.tauri.app/reference/webview-versions/
 - Electron security checklist: https://www.electronjs.org/docs/latest/tutorial/security/
 - Electron releases: https://releases.electronjs.org/

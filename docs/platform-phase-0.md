@@ -27,7 +27,7 @@ Windows/Android scope.
 | ID | Task | Owner | Depends on | Main risks | Acceptance criteria |
 |---|---|---|---|---|---|
 | P0-1 | Verify findings and write this plan | Tech Lead | - | Missing a platform-specific constraint | Every finding has code evidence or is marked wrong |
-| P0-2 | ADR for Capacitor / Tauri / Electron | Software Architect | P0-1 | Webview audio differences | Recommendation, alternatives and risks documented |
+| P0-2 | ADR for Capacitor / Electron | Software Architect | P0-1 | Webview audio differences | Recommendation, alternatives and risks documented |
 | P1-1 | Refresh-token delivery for app clients | Software Architect + Security Lead | Approval | Token leakage, replay, insecure storage | Web keeps cookie-only flow; app flow is body-delivered over TLS, stored in OS secure storage, device/session revocable, failure paths tested |
 | P1-2 | App origin allowlist | Backend Developer | P1-1 | Over-broad CORS | `APP_ORIGINS` is separate from `WEB_ORIGIN`; storage CORS uses both; e-mail links still use `WEB_ORIGIN`; tests cover allowed/denied origins |
 | P1-3 | Platform abstraction module | Frontend Developer | P1-1 | Platform checks leaking into components | `apps/web/src/platform` exposes token storage, file save/share and external links; web adapter preserves current behavior |
@@ -54,6 +54,6 @@ Windows/Android scope.
 ## Approved decisions
 
 1. **Capacitor 9** for Android.
-2. **Tauri 2** for Windows; **Electron 45** is the documented audio fallback.
+2. **Electron 45** for Windows.
 3. Node 24 / Android Studio 2026.1.4 toolchain for the mobile wrapper.
 4. Hard delete for account deletion, with retryable S3 cleanup.
