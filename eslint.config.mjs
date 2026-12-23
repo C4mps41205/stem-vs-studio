@@ -9,6 +9,7 @@ export default tseslint.config(
       "**/node_modules/**",
       "**/dist/**",
       "**/release/**",
+      "**/android/**",
       "**/coverage/**",
       "**/.idea/**",
       "**/package-lock.json",

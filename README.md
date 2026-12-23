@@ -42,6 +42,7 @@ SaaS for audio stem separation and Virtual Sound (VS) creation, inspired by Mois
 
 - `apps/web` - Vue 3 + TypeScript web app (Vite)
 - `apps/desktop` - Electron desktop shell for Windows
+- `apps/mobile` - Capacitor Android shell
 - `apps/api` - Node.js + TypeScript API (Express)
 - `workers/audio-worker` - Node.js/TypeScript BullMQ worker
 - `workers/audio-processor` - Python Spleeter, Demucs, and Audio Separator HTTP processor
