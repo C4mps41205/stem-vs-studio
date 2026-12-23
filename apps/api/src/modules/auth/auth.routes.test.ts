@@ -68,6 +68,8 @@ import { authRouter } from "./auth.routes.js";
 const userId = "00000000-0000-4000-8000-000000000001";
 const accessToken = jwt.sign(
   { sub: userId, email: "user@example.com", type: "access" },
+  // Test-only fixture secret; no real credential.
+  // nosemgrep: javascript.jsonwebtoken.security.jwt-hardcode.hardcoded-jwt-secret
   "test-access-secret-long-enough"
 );
 

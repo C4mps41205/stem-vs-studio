@@ -35,7 +35,9 @@ export function decryptSecret(payload: string, secret: string): string {
   const [ivPart, tagPart, encryptedPart] = payload.split(".");
   if (!ivPart || !tagPart || !encryptedPart) throw new Error("Invalid encrypted secret format");
   const key = crypto.createHash("sha256").update(secret).digest();
-  const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(ivPart, "base64url"));
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(ivPart, "base64url"), {
+    authTagLength: 16,
+  });
   decipher.setAuthTag(Buffer.from(tagPart, "base64url"));
   const decrypted = Buffer.concat([
     decipher.update(Buffer.from(encryptedPart, "base64url")),
