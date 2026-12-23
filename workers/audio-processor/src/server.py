@@ -101,6 +101,7 @@ class ProcessorHandler(BaseHTTPRequestHandler):
             self._handle_separation(raw_payload)
 
     def _handle_separation(self, raw_payload: str) -> None:
+        payload: dict[str, Any] = {}
         try:
             payload = parse_payload(raw_payload)
             _log("job_received", jobId=payload["jobId"], model=payload["model"])
@@ -113,7 +114,7 @@ class ProcessorHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             _log(
                 "job_failed",
-                jobId=locals().get("payload", {}).get("jobId"),
+                jobId=payload.get("jobId"),
                 errorCode="processor_failed",
                 errorMessage=str(exc)[:1000],
             )
@@ -135,6 +136,7 @@ class ProcessorHandler(BaseHTTPRequestHandler):
         self._send_json(200, {"ok": True, "jobId": payload["jobId"], "output": output})
 
     def _handle_tempo(self, raw_payload: str) -> None:
+        payload: dict[str, Any] = {}
         try:
             payload = parse_tempo_payload(raw_payload)
             _log("tempo_analysis_received", jobId=payload["jobId"], projectId=payload["projectId"])
@@ -149,7 +151,7 @@ class ProcessorHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             _log(
                 "tempo_analysis_failed",
-                jobId=locals().get("payload", {}).get("jobId"),
+                jobId=payload.get("jobId"),
                 errorCode="processor_failed",
                 errorMessage=str(exc)[:1000],
             )
@@ -160,6 +162,7 @@ class ProcessorHandler(BaseHTTPRequestHandler):
         self._send_json(200, {"ok": True, "jobId": payload["jobId"], "output": output})
 
     def _handle_chords(self, raw_payload: str) -> None:
+        payload: dict[str, Any] = {}
         try:
             payload = parse_chords_payload(raw_payload)
             _log(
@@ -178,7 +181,7 @@ class ProcessorHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             _log(
                 "chord_analysis_failed",
-                jobId=locals().get("payload", {}).get("jobId"),
+                jobId=payload.get("jobId"),
                 errorCode="processor_failed",
                 errorMessage=str(exc)[:1000],
             )
@@ -194,6 +197,7 @@ class ProcessorHandler(BaseHTTPRequestHandler):
         self._send_json(200, {"ok": True, "jobId": payload["jobId"], "output": output})
 
     def _handle_lyrics(self, raw_payload: str) -> None:
+        payload: dict[str, Any] = {}
         try:
             payload = parse_lyrics_payload(raw_payload)
             _log(
@@ -212,7 +216,7 @@ class ProcessorHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             _log(
                 "lyrics_analysis_failed",
-                jobId=locals().get("payload", {}).get("jobId"),
+                jobId=payload.get("jobId"),
                 errorCode="processor_failed",
                 errorMessage=str(exc)[:1000],
             )
@@ -229,6 +233,7 @@ class ProcessorHandler(BaseHTTPRequestHandler):
         self._send_json(200, {"ok": True, "jobId": payload["jobId"], "output": output})
 
     def _handle_export(self, raw_payload: str) -> None:
+        payload: dict[str, Any] = {}
         try:
             payload = parse_export_payload(raw_payload)
             _log(
@@ -246,7 +251,7 @@ class ProcessorHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             _log(
                 "export_render_failed",
-                jobId=locals().get("payload", {}).get("jobId"),
+                jobId=payload.get("jobId"),
                 errorCode="processor_failed",
                 errorMessage=str(exc)[:1000],
             )

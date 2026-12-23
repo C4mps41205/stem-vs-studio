@@ -7,6 +7,7 @@ import os
 import shutil
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -69,9 +70,18 @@ def _download_verified(
     if destination.exists() and _sha256(destination) == expected_sha256:
         return destination
     destination.parent.mkdir(parents=True, exist_ok=True)
+    parsed_url = urllib.parse.urlparse(url)
+    if parsed_url.scheme != "https" or not parsed_url.netloc:
+        raise JobProcessingError(
+            "chord_model_unavailable",
+            f"Chord artifact URL must be HTTPS: {destination.name}",
+        )
     request = urllib.request.Request(url, headers={"User-Agent": "stem-vs-studio-audio-processor"})
     temporary_path: Path | None = None
     try:
+        # URL is built from the hardcoded HTTPS HuggingFace revision above and the
+        # downloaded artifact is verified against its expected SHA256 below.
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         with urllib.request.urlopen(request, timeout=120) as response:
             with tempfile.NamedTemporaryFile(
                 dir=destination.parent, delete=False, suffix=".part"

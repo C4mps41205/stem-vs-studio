@@ -56,6 +56,8 @@ const userId = "00000000-0000-0000-0000-000000000001";
 const projectId = "00000000-0000-0000-0000-000000000004";
 const token = jwt.sign(
   { sub: userId, email: "user@example.com", type: "access" },
+  // Test-only fixture secret; no real credential.
+  // nosemgrep: javascript.jsonwebtoken.security.jwt-hardcode.hardcoded-jwt-secret
   "test-access-secret-long-enough"
 );
 
