@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AuthShell from "../components/AuthShell.vue";
 import DesktopDeviceLogin from "../components/auth/DesktopDeviceLogin.vue";
@@ -16,6 +16,7 @@ const email = ref("");
 const password = ref("");
 const verificationCode = ref("");
 const requiresTwoFactor = ref(false);
+const useRecoveryCode = ref(false);
 const busy = ref(false);
 const error = ref("");
 
@@ -29,28 +30,76 @@ const notice = computed(() => {
   return "";
 });
 
+const title = computed(() =>
+  requiresTwoFactor.value ? "Two-factor authentication" : "Welcome back"
+);
+
+const description = computed(() =>
+  requiresTwoFactor.value
+    ? "Confirm the second factor to finish signing in to your account."
+    : "Sign in to access your projects and separated tracks."
+);
+
+async function focusInput(id: string) {
+  await nextTick();
+  document.getElementById(id)?.focus();
+}
+
+function backToCredentials() {
+  requiresTwoFactor.value = false;
+  useRecoveryCode.value = false;
+  verificationCode.value = "";
+  error.value = "";
+  void focusInput("login-password");
+}
+
+function toggleRecoveryCode() {
+  useRecoveryCode.value = !useRecoveryCode.value;
+  verificationCode.value = "";
+  void focusInput(useRecoveryCode.value ? "login-recovery-code" : "login-two-factor");
+}
+
 async function retrySession() {
   await initializeSession(true);
 }
 
 async function submit() {
   if (busy.value) return;
-  busy.value = true;
   error.value = "";
 
+  const code = verificationCode.value.trim();
+  if (requiresTwoFactor.value) {
+    if (!code) {
+      error.value = "Enter your two-factor code to continue.";
+      return;
+    }
+    if (!useRecoveryCode.value && !/^\d{6}$/.test(code)) {
+      error.value =
+        "Enter the six-digit code from your authenticator app, or switch to a recovery code.";
+      return;
+    }
+  }
+
+  busy.value = true;
+
   try {
-    const code = verificationCode.value.trim();
     const result = await login({
       email: email.value,
       password: password.value,
-      ...(requiresTwoFactor.value && /^\d{6}$/.test(code)
-        ? { totpCode: code }
-        : requiresTwoFactor.value && code
+      ...(requiresTwoFactor.value
+        ? useRecoveryCode.value
           ? { recoveryCode: code }
-          : {}),
+          : { totpCode: code }
+        : {}),
     });
     if (result.requiresTwoFactor) {
+      const enteringTwoFactor = !requiresTwoFactor.value;
       requiresTwoFactor.value = true;
+      if (enteringTwoFactor) {
+        void focusInput(useRecoveryCode.value ? "login-recovery-code" : "login-two-factor");
+      } else {
+        error.value = "Verification is still required. Check your code and try again.";
+      }
       return;
     }
 
@@ -74,12 +123,9 @@ async function submit() {
 </script>
 
 <template>
-  <AuthShell
-    title="Welcome back"
-    description="Sign in to access your projects and separated tracks."
-  >
+  <AuthShell :description="description" :title="title">
     <p
-      v-if="notice"
+      v-if="notice && !requiresTwoFactor"
       class="mb-5 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2 text-sm text-accent"
       role="status"
     >
@@ -112,47 +158,89 @@ async function submit() {
     <DesktopDeviceLogin v-if="isDesktop" />
 
     <form v-else class="grid gap-5" @submit.prevent="submit">
-      <BaseInput
-        id="login-email"
-        v-model="email"
-        autocomplete="email"
-        label="Email"
-        name="email"
-        required
-        type="email"
-      />
-      <BaseInput
-        id="login-password"
-        v-model="password"
-        autocomplete="current-password"
-        label="Password"
-        name="password"
-        required
-        type="password"
-      />
-      <BaseInput
-        v-if="requiresTwoFactor"
-        id="login-two-factor"
-        v-model="verificationCode"
-        autocomplete="one-time-code"
-        described-by="two-factor-help"
-        label="Authenticator or recovery code"
-        name="verificationCode"
-        required
-      />
-      <p v-if="requiresTwoFactor" id="two-factor-help" class="-mt-3 text-xs leading-5 text-muted">
-        Enter a six-digit authenticator code or an unused recovery code.
-      </p>
-      <div class="-mt-2 text-right">
-        <RouterLink
-          class="text-sm font-medium text-accent underline-offset-4 hover:underline"
-          to="/forgot-password"
+      <template v-if="requiresTwoFactor">
+        <div
+          class="flex items-center justify-between gap-3 rounded-lg border border-line bg-canvas px-3 py-2.5 text-sm"
         >
-          Forgot password?
-        </RouterLink>
-      </div>
+          <span class="truncate text-muted">{{ email }}</span>
+          <button
+            aria-label="Change account email"
+            class="shrink-0 rounded text-xs font-semibold text-accent underline-offset-4 hover:underline"
+            type="button"
+            @click="backToCredentials"
+          >
+            Change account
+          </button>
+        </div>
+        <BaseInput
+          :id="useRecoveryCode ? 'login-recovery-code' : 'login-two-factor'"
+          v-model="verificationCode"
+          :autocomplete="useRecoveryCode ? 'off' : 'one-time-code'"
+          described-by="two-factor-help"
+          :inputmode="useRecoveryCode ? undefined : 'numeric'"
+          :label="useRecoveryCode ? 'Recovery code' : 'Authenticator code'"
+          :max-length="useRecoveryCode ? undefined : 6"
+          name="verificationCode"
+          :placeholder="useRecoveryCode ? 'One of your saved recovery codes' : '000000'"
+          required
+        />
+        <p id="two-factor-help" class="-mt-3 text-xs leading-5 text-muted">
+          {{
+            useRecoveryCode
+              ? "Each recovery code works once. Use one of the codes you saved when you enabled two-factor authentication."
+              : "Open your authenticator app and enter the current six-digit code."
+          }}
+        </p>
+        <div class="-mt-2 text-right">
+          <button
+            class="rounded text-sm font-medium text-accent underline-offset-4 hover:underline"
+            type="button"
+            @click="toggleRecoveryCode"
+          >
+            {{ useRecoveryCode ? "Use an authenticator code" : "Use a recovery code" }}
+          </button>
+        </div>
+      </template>
+
+      <template v-else>
+        <BaseInput
+          id="login-email"
+          v-model="email"
+          autocomplete="email"
+          label="Email"
+          name="email"
+          required
+          type="email"
+        />
+        <BaseInput
+          id="login-password"
+          v-model="password"
+          autocomplete="current-password"
+          label="Password"
+          name="password"
+          required
+          type="password"
+        />
+        <div class="-mt-2 text-right">
+          <RouterLink
+            class="rounded text-sm font-medium text-accent underline-offset-4 hover:underline"
+            to="/forgot-password"
+          >
+            Forgot password?
+          </RouterLink>
+        </div>
+      </template>
+
       <BaseButton class="w-full" :disabled="busy" type="submit" variant="primary">
-        {{ busy ? "Signing in..." : requiresTwoFactor ? "Verify and sign in" : "Sign in" }}
+        {{
+          busy
+            ? requiresTwoFactor
+              ? "Verifying..."
+              : "Signing in..."
+            : requiresTwoFactor
+              ? "Verify and sign in"
+              : "Sign in"
+        }}
       </BaseButton>
     </form>
 
