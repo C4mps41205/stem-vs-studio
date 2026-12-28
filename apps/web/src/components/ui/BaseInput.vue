@@ -9,6 +9,7 @@ const props = withDefaults(
     autocomplete?: string;
     describedBy?: string;
     disabled?: boolean;
+    inputmode?: "none" | "text" | "tel" | "url" | "email" | "numeric" | "decimal" | "search";
     name?: string;
     required?: boolean;
     minLength?: number;
@@ -21,6 +22,7 @@ const props = withDefaults(
     autocomplete: undefined,
     describedBy: undefined,
     disabled: false,
+    inputmode: undefined,
     name: undefined,
     required: false,
     minLength: undefined,
@@ -45,6 +47,7 @@ function updateValue(event: Event) {
       :autocomplete="props.autocomplete"
       :aria-describedby="props.describedBy"
       :disabled="props.disabled"
+      :inputmode="props.inputmode"
       :maxlength="props.maxLength"
       :minlength="props.minLength"
       :name="props.name"
